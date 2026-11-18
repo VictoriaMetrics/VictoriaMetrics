@@ -1147,6 +1147,7 @@ func QueryHandler(qt *querytracer.Tracer, startTime time.Time, at *auth.Token, w
 		},
 
 		DenyPartialResponse: httputil.GetDenyPartialResponse(r),
+		MergeLatestLabel:    r.FormValue("merge_latest_label"),
 	}
 	err = populateAuthTokens(ctx, qt, ec, at)
 	if err != nil {
@@ -1266,6 +1267,7 @@ func queryRangeHandler(qt *querytracer.Tracer, startTime time.Time, at *auth.Tok
 		},
 
 		DenyPartialResponse: httputil.GetDenyPartialResponse(r),
+		MergeLatestLabel:    r.FormValue("merge_latest_label"),
 	}
 
 	if err := populateAuthTokens(ctx, qt, ec, at); err != nil {

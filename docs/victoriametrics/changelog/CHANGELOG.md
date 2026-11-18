@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): add `merge_latest_label` query arg param, which applies updates to the original time series based on specified label. See [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#series-updates). See [#3992](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/3992). Feature back-ported from [enterprise](https://docs.victoriametrics.com/victoriametrics/enterprise/) version.
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
