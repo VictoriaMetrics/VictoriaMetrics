@@ -77,6 +77,14 @@ func (wru *WriteRequestUnmarshaler) UnmarshalProtobuf(src []byte) (*WriteRequest
 	mds := wru.wr.Metadata
 	labelsPool := wru.labelsPool
 	samplesPool := wru.samplesPool
+
+	defer func() {
+		wru.wr.Timeseries = tss
+		wru.wr.Metadata = mds
+		wru.labelsPool = labelsPool
+		wru.samplesPool = samplesPool
+	}()
+
 	var fc easyproto.FieldContext
 	for len(src) > 0 {
 		src, err = fc.NextField(src)
@@ -110,10 +118,6 @@ func (wru *WriteRequestUnmarshaler) UnmarshalProtobuf(src []byte) (*WriteRequest
 
 		}
 	}
-	wru.wr.Timeseries = tss
-	wru.wr.Metadata = mds
-	wru.labelsPool = labelsPool
-	wru.samplesPool = samplesPool
 	return &wru.wr, nil
 }
 
