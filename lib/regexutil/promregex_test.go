@@ -156,4 +156,8 @@ func TestPromRegex(t *testing.T) {
 	f("foo\\B.*", "foo bar", false)
 	f("fo\\Bo[x]*bar?", "foobar", true)
 	f("a(^foo|bar$)z", "afooz", false)
+
+	// Simplified regexp must not exceed nesting limit after anchoring
+	f("a{0,500}", "aaa", true)
+	f("a{0,500}", "aab", false)
 }
