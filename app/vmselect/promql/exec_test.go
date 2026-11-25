@@ -10916,6 +10916,25 @@ func TestExecError(t *testing.T) {
 
 	// check ValidateMaxPointsPerSeries after start/end aligment at alignStartEnd.
 	f(`count_over_time(time()[398984ms:7ms])`)
+
+	// Subquery window, step or offset must not move evaluation timestamps out of int64 range.
+	f(`sum_over_time(time()[700000000y:])`)
+	f(`sum_over_time(time()[5m:700000000y])`)
+	f(`sum_over_time(time()[5m:1s] offset 700000000y)`)
+	f(`sum_over_time(time()[1h:1000000s] @ 9223372035354776)`)
+	f(`sum_over_time(time()[700000000y:4611686018427386880ms])`)
+	f(`sum_over_time(time()[9223372036854474752ms:1s])`)
+	f(`sum_over_time(time()[5m:1s] offset -9223372036854774784ms)`)
+	f(`rollup_candlestick(time()[5m:1s] offset -9223372036854773760ms)`)
+	f(`m offset -9223372036854774784ms`)
+	f(`rollup_candlestick(m offset -9223372036854773760ms)`)
+	f(`sum_over_time(rollup_candlestick(m offset -700000000y)[5m:1s] offset 1000000y)`)
+	f(`sum_over_time(time()[5m:-1s])`)
+	f(`m @ 1e300`)
+	f(`m @ -1e300`)
+	f(`time() @ 9223372036 offset -9223372036854774s`)
+	f(`sum_over_time(m[700000000y] offset 1000y)`)
+	f(`sum_over_time(m[700000000y] @ 0)`)
 }
 
 func testResultsEqual(t *testing.T, result, resultExpected []netstorage.Result, verifyTenant bool) {
