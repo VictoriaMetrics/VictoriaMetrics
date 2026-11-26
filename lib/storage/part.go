@@ -1,15 +1,18 @@
 package storage
 
 import (
+	"path"
 	"path/filepath"
 	"sync"
 	"unsafe"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/blockcache"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/filestream"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 )
 
 var ibCache = blockcache.NewCache(getMaxIndexBlocksCacheSize)
@@ -82,6 +85,58 @@ func mustOpenFilePart(path string) *part {
 
 	size := timestampsSize + valuesSize + indexSize + metaindexSize
 	return newPart(&ph, path, size, metaindexFile, timestampsFile, valuesFile, indexFile)
+}
+
+// mustOpenRemotePart opens the part stored at partPath in objFS.
+//
+// files must contain sizes of the files in the parent directory of partPath.
+func mustOpenRemotePart(objFS objectstorage.FS, partPath string, files map[string]uint64) *part {
+	var ph partHeader
+	metadataPath := path.Join(partPath, metadataFilename)
+	metadataFile, err := objFS.ReadFile(metadataPath)
+	if err != nil {
+		logger.Panicf("FATAL: cannot open metadata file %q: %s", objFS.GetPath(metadataPath), err)
+	}
+	ph.mustUnmarshalJSON(metadataFile, objFS.GetPath(partPath))
+
+	metaindexPath := path.Join(partPath, metaindexFilename)
+	metaindexFile, err := objFS.ReadFile(metaindexPath)
+	if err != nil {
+		logger.Panicf("FATAL: cannot open metaindex file %q: %s", objFS.GetPath(metaindexPath), err)
+	}
+	metaindexSize := uint64(len(metaindexFile))
+	bb := &bytesutil.ByteBuffer{B: metaindexFile}
+	metaindexReader := bb.NewReader()
+
+	timestampsPath := path.Join(partPath, timestampsFilename)
+	valuesPath := path.Join(partPath, valuesFilename)
+	indexPath := path.Join(partPath, indexFilename)
+
+	timestampsReader := objectstorage.NewReaderAt(objFS, timestampsPath)
+	valuesReader := objectstorage.NewReaderAt(objFS, valuesPath)
+	indexReader := objectstorage.NewReaderAt(objFS, indexPath)
+
+	timestampsSize := mustGetRemoteFileSize(partPath, timestampsFilename, files)
+	valuesSize := mustGetRemoteFileSize(partPath, valuesFilename, files)
+	indexSize := mustGetRemoteFileSize(partPath, indexFilename, files)
+	size := timestampsSize + valuesSize + indexSize + metaindexSize
+
+	p := newPart(&ph, partPath, size, metaindexReader, timestampsReader, valuesReader, indexReader)
+	return p
+}
+
+// mustGetRemoteFileSize returns the size of the file with the given filename in the part at partPath.
+//
+// files must contain sizes of the files in the parent directory of partPath.
+func mustGetRemoteFileSize(partPath, filename string, files map[string]uint64) uint64 {
+	partName := path.Base(partPath)
+	name := path.Join(partName, filename)
+	size, ok := files[name]
+	if !ok {
+		filePath := path.Join(partPath, filename)
+		logger.Panicf("FATAL: cannot find %q in object storage", filePath)
+	}
+	return size
 }
 
 // newPart returns new part initialized with the given arguments.
