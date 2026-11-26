@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -12,8 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 )
 
 func TestLegacyStorage_SearchMetricNames(t *testing.T) {
@@ -1488,4 +1491,57 @@ func TestLegacyStorageGetTSDBStatus(t *testing.T) {
 		TotalSeries:          numMetricsPt,
 		TotalLabelValuePairs: numMetricsPt * 3,
 	})
+}
+
+func TestStorageOffloadLegacyIndexDBs(t *testing.T) {
+	defer testRemoveAll(t)
+	opts, objFS := newTestOffloadOptions(t)
+
+	now := time.Now().UTC()
+	oldMonth := time.Date(now.Year(), now.Month()-3, 1, 0, 0, 0, 0, time.UTC)
+	trOld := TimeRange{
+		MinTimestamp: oldMonth.UnixMilli(),
+		MaxTimestamp: oldMonth.Add(24*time.Hour).UnixMilli() - 1,
+	}
+	rng := rand.New(rand.NewSource(1))
+	mrs := testGenerateMetricRowsWithPrefix(rng, 1000, "legacy", trOld)
+
+	s := MustOpenStorage(t.Name(), OpenOptions{})
+	s.AddRows(mrs, defaultPrecisionBits)
+	s.DebugFlush()
+	s = mustConvertToLegacy(s)
+	s.MustClose()
+
+	s = MustOpenStorage(t.Name(), opts)
+	idbName := s.legacyIndexDBs.Load().idbPrev.idb.name
+	idbPath := filepath.Join(t.Name(), indexdbDirname, idbName)
+	partsFileRemote := path.Join(indexdbDirname, idbName, partsFilename)
+
+	if err := s.legacyOffloadIndexDBs(); err != nil {
+		t.Fatalf("cannot offload legacy indexDBs: %s", err)
+	}
+	assertPathsDoNotExist(t, idbPath)
+	assertRemoteFileExist(t, objFS, partsFileRemote)
+	testAssertSearchAll(t, s, trOld, mrs)
+	s.MustClose()
+
+	// The offloaded legacy indexDB must be opened from object storage after the restart.
+	s = MustOpenStorage(t.Name(), opts)
+	if !s.legacyIndexDBs.Load().idbPrev.idb.offloaded {
+		t.Fatalf("legacy indexDB %q must be opened from object storage", idbName)
+	}
+	assertPathsDoNotExist(t, idbPath)
+	testAssertSearchAll(t, s, trOld, mrs)
+	s.MustClose()
+}
+
+func assertRemoteFileExist(t *testing.T, objFS objectstorage.FS, path string) {
+	t.Helper()
+	ok, err := objFS.IsFileExist(path)
+	if err != nil {
+		t.Fatalf("cannot check %q: %s", path, err)
+	}
+	if !ok {
+		t.Fatalf("file %q must exist in object storage", path)
+	}
 }
