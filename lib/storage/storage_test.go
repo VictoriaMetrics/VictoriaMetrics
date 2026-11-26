@@ -1,11 +1,13 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
 	"math/rand"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -16,11 +18,13 @@ import (
 	"testing/quick"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fasttime"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/querytracer"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/uint64set"
-	"github.com/google/go-cmp/cmp"
 )
 
 var noDeadlineContext = context.Background()
@@ -4572,4 +4576,133 @@ func TestStorageSwitchingBetweenGlobalAndPerDayIndexes(t *testing.T) {
 	assertAllMetricNames(s, slices.Concat(mns2, mns4))
 
 	s.MustClose()
+}
+
+func TestStorageOffloadPartitions(t *testing.T) {
+	defer testRemoveAll(t)
+	opts, objFS := newTestOffloadOptions(t)
+
+	now := time.Now().UTC()
+	oldMonth := time.Date(now.Year(), now.Month()-3, 1, 0, 0, 0, 0, time.UTC)
+	trOld := TimeRange{
+		MinTimestamp: oldMonth.UnixMilli(),
+		MaxTimestamp: oldMonth.Add(24*time.Hour).UnixMilli() - 1,
+	}
+	trNew := TimeRange{
+		MinTimestamp: now.Add(-time.Hour).UnixMilli(),
+		MaxTimestamp: now.UnixMilli(),
+	}
+	rng := rand.New(rand.NewSource(1))
+	mrsOld := testGenerateMetricRowsWithPrefix(rng, 1000, "old", trOld)
+	mrsNew := testGenerateMetricRowsWithPrefix(rng, 1000, "new", trNew)
+
+	ptNameOld := timestampToPartitionName(trOld.MinTimestamp)
+	ptNameNew := timestampToPartitionName(trNew.MaxTimestamp)
+	ptPathsOld := []string{
+		filepath.Join(t.Name(), dataDirname, smallDirname, ptNameOld),
+		filepath.Join(t.Name(), dataDirname, bigDirname, ptNameOld),
+		filepath.Join(t.Name(), dataDirname, indexdbDirname, ptNameOld),
+	}
+	ptPathNew := filepath.Join(t.Name(), dataDirname, smallDirname, ptNameNew)
+
+	// Samples older than -offload.period are rejected when the offload is enabled, so add them without it.
+	s := MustOpenStorage(t.Name(), OpenOptions{})
+	var rows []MetricRow
+	rows = append(rows, mrsOld...)
+	rows = append(rows, mrsNew...)
+	s.AddRows(rows, defaultPrecisionBits)
+	s.DebugFlush()
+	s.MustClose()
+
+	s = MustOpenStorage(t.Name(), opts)
+
+	partsFileRemote := path.Join(dataDirname, smallDirname, ptNameOld, partsFilename)
+	if err := s.tb.offloadPartitions(); err != nil {
+		t.Fatalf("cannot offload partitions: %s", err)
+	}
+	ok, err := objFS.IsFileExist(partsFileRemote)
+	if err != nil {
+		t.Fatalf("cannot check %q: %s", partsFileRemote, err)
+	}
+	if !ok {
+		t.Fatalf("partition %q wasn't offloaded", ptNameOld)
+	}
+
+	assertPathsDoNotExist(t, ptPathsOld...)
+	assertPathsExist(t, ptPathNew)
+	testAssertSearchAll(t, s, trOld, mrsOld)
+	testAssertSearchAll(t, s, trNew, mrsNew)
+	s.MustClose()
+
+	// The offloaded partition must be opened from object storage after the restart.
+	s = MustOpenStorage(t.Name(), opts)
+	assertPathsDoNotExist(t, ptPathsOld...)
+	testAssertSearchAll(t, s, trOld, mrsOld)
+	testAssertSearchAll(t, s, trNew, mrsNew)
+	s.MustClose()
+}
+
+func TestStorageOffload_dropIncompleteRemoteData(t *testing.T) {
+	defer testRemoveAll(t)
+	opts, objFS := newTestOffloadOptions(t)
+
+	// The remains of interrupted offloads: files without parts.json marker and without local copies.
+	now := time.Now().UTC()
+	oldMonth := time.Date(now.Year(), now.Month()-3, 1, 0, 0, 0, 0, time.UTC)
+	ptName := timestampToPartitionName(oldMonth.UnixMilli())
+	remoteDirs := []string{
+		path.Join(dataDirname, smallDirname, ptName),
+		path.Join(dataDirname, bigDirname, ptName),
+		path.Join(dataDirname, indexdbDirname, ptName),
+		path.Join(indexdbDirname, "0000000000000001"),
+	}
+	for _, dir := range remoteDirs {
+		filePath := path.Join(dir, "1", indexFilename)
+		r := bytes.NewReader([]byte("foo"))
+		if err := objFS.WriteFile(filePath, r); err != nil {
+			t.Fatalf("cannot write: %s", err)
+		}
+	}
+
+	s := MustOpenStorage(t.Name(), opts)
+	s.MustClose()
+
+	assertRemoteDirsDoNotExist(t, objFS, remoteDirs...)
+}
+
+func newTestOffloadOptions(t *testing.T) (OpenOptions, objectstorage.FS) {
+	objOpts := objectstorage.Options{
+		Destination: "fs://" + t.TempDir(),
+	}
+	opts := OpenOptions{
+		Retention:     365 * 24 * time.Hour,
+		ObjectStorage: objOpts,
+		OffloadPeriod: 31 * 24 * time.Hour,
+	}
+	objFS := objectstorage.New("", objOpts)
+	return opts, objFS
+}
+
+func testAssertSearchAll(t *testing.T, s *Storage, tr TimeRange, want []MetricRow) {
+	t.Helper()
+	tfsAll := NewTagFilters()
+	if err := tfsAll.Add([]byte("__name__"), []byte(".*"), false, true); err != nil {
+		t.Fatalf("unexpected error in TagFilters.Add: %s", err)
+	}
+	if err := testAssertSearchResult(s, tr, tfsAll, want); err != nil {
+		t.Fatalf("unexpected search results: %s", err)
+	}
+}
+
+func assertRemoteDirsDoNotExist(t *testing.T, objFS objectstorage.FS, dirs ...string) {
+	t.Helper()
+	for _, dir := range dirs {
+		files, err := objFS.ListFilesRecursive(dir)
+		if err != nil {
+			t.Fatalf("cannot list files at %q: %s", dir, err)
+		}
+		if len(files) > 0 {
+			t.Fatalf("dir %q must not exist in object storage; got files %v", dir, files)
+		}
+	}
 }

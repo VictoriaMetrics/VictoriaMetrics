@@ -2,6 +2,10 @@ package storage
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -11,6 +15,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/querytracer"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/uint64set"
 )
 
@@ -85,16 +90,17 @@ func (dbs *legacyIndexDBs) getIDBCurr() *indexDB {
 }
 
 func (s *Storage) mustOpenLegacyIndexDBTables(path string) *legacyIndexDBs {
-	if !fs.IsPathExist(path) {
-		return nil
-	}
+	offloadedNames := s.mustListOffloadedLegacyIndexDBs(path)
 
 	// Search for the two most recent tables: prev and curr.
 
 	// Placing the regexp inside the func in order to keep legacy code close to
 	// each other and because this function is called only once on startup.
 	indexDBTableNameRegexp := regexp.MustCompile("^[0-9A-F]{16}$")
-	des := fs.MustReadDir(path)
+	var des []os.DirEntry
+	if fs.IsPathExist(path) {
+		des = fs.MustReadDir(path)
+	}
 	var tableNames []string
 	for _, de := range des {
 		if !fs.IsDirOrSymlink(de) {
@@ -113,6 +119,9 @@ func (s *Storage) mustOpenLegacyIndexDBTables(path string) *legacyIndexDBs {
 			fs.MustRemoveDir(tableDirPath)
 			continue
 		}
+		tableNames = append(tableNames, tableName)
+	}
+	for tableName := range offloadedNames {
 		tableNames = append(tableNames, tableName)
 	}
 	slices.Sort(tableNames)
@@ -146,16 +155,63 @@ func (s *Storage) mustOpenLegacyIndexDBTables(path string) *legacyIndexDBs {
 	}
 
 	if numIDBs > 1 {
-		currPath := filepath.Join(path, tableNames[1])
-		legacyIDBs.idbCurr = mustOpenLegacyIndexDB(currPath, s)
+		tableName := tableNames[1]
+		currPath := filepath.Join(path, tableName)
+		offloaded := offloadedNames[tableName]
+		legacyIDBs.idbCurr = mustOpenLegacyIndexDB(currPath, s, offloaded)
 	}
 
 	if numIDBs > 0 {
-		prevPath := filepath.Join(path, tableNames[0])
-		legacyIDBs.idbPrev = mustOpenLegacyIndexDB(prevPath, s)
+		tableName := tableNames[0]
+		prevPath := filepath.Join(path, tableName)
+		offloaded := offloadedNames[tableName]
+		legacyIDBs.idbPrev = mustOpenLegacyIndexDB(prevPath, s, offloaded)
 	}
 
 	return legacyIDBs
+}
+
+// mustListOffloadedLegacyIndexDBs returns names of legacy indexDBs at legacyIDBPath, which are offloaded to object storage.
+//
+// It removes local copies of the offloaded indexDBs and the remains of interrupted offloads from object storage.
+func (s *Storage) mustListOffloadedLegacyIndexDBs(legacyIDBPath string) map[string]bool {
+	offloaded := make(map[string]bool)
+	if s.objFS == nil {
+		return offloaded
+	}
+
+	objFS := s.objFS
+	legacyIDBPathRemote := mustGetRelPath(s.path, legacyIDBPath)
+	tableNames, err := objFS.ListDirs(legacyIDBPathRemote)
+	if err != nil {
+		logger.Panicf("FATAL: cannot list legacy indexDBs at %q: %s", objFS.GetPath(legacyIDBPathRemote), err)
+	}
+	for _, tableName := range tableNames {
+		tablePath := filepath.Join(legacyIDBPath, tableName)
+		tablePathRemote := path.Join(legacyIDBPathRemote, tableName)
+		partsFileRemote := path.Join(tablePathRemote, partsFilename)
+
+		isOffloaded, err := objFS.IsFileExist(partsFileRemote)
+		if err != nil {
+			logger.Panicf("FATAL: cannot check whether legacy indexDB %q is offloaded: %s", tableName, err)
+		}
+		isLocal := fs.IsPathExist(tablePath)
+
+		switch {
+		case isOffloaded:
+			if isLocal {
+				// Local data may remain if the process was stopped before removing it after the offload.
+				logger.Warnf("removing local data at %q, since the indexDB %q is already offloaded to object storage", tablePath, tableName)
+				fs.MustRemoveDir(tablePath)
+			}
+			offloaded[tableName] = true
+		case !isLocal:
+			// The remains of the interrupted offload or drop.
+			logger.Infof("removing incomplete indexDB %q from object storage", tableName)
+			mustDropRemoteLegacyIndexDB(objFS, tablePathRemote)
+		}
+	}
+	return offloaded
 }
 
 func (s *Storage) hasLegacyIndexDBs() bool {
@@ -196,6 +252,81 @@ func (s *Storage) legacyRetentionWatcher() {
 			}
 		}
 	}
+}
+
+func (s *Storage) startLegacyOffloadWatcher() {
+	if s.offloadMsecs <= 0 || !s.hasLegacyIndexDBs() {
+		return
+	}
+	s.legacyOffloadWatcherWG.Go(s.legacyOffloadWatcher)
+}
+
+// legacyOffloadWatcher offloads legacy indexDBs to object storage.
+//
+// It runs separately from offloadWatcher, since legacy indexDBs may be big and their offload may take a lot of time.
+func (s *Storage) legacyOffloadWatcher() {
+	const d = time.Minute
+	ticker := time.NewTicker(timeutil.AddJitterToDuration(d))
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case <-ticker.C:
+		}
+		if err := s.legacyOffloadIndexDBs(); err != nil {
+			if errors.Is(err, errForciblyStopped) {
+				return
+			}
+			logger.Errorf("cannot offload legacy indexDBs to object storage; retrying in %s: %s", d, err)
+		}
+	}
+}
+
+// legacyOffloadIndexDBs offloads legacy indexDBs to object storage.
+//
+// Legacy indexDBs are read-only, so they are offloaded without waiting for -offload.period.
+func (s *Storage) legacyOffloadIndexDBs() error {
+	// Hold the lock during the whole offload, so the rotation cannot drop indexDBs concurrently.
+	s.legacyIndexDBsLock.Lock()
+	defer s.legacyIndexDBsLock.Unlock()
+
+	legacyIDBs := s.getLegacyIndexDBs()
+	defer s.putLegacyIndexDBs(legacyIDBs)
+
+	if legacyIDBs == nil {
+		return nil
+	}
+
+	if db := legacyIDBs.idbPrev; db != nil && !db.idb.offloaded {
+		dbRemote, err := db.offload(s.stopCh)
+		if err != nil {
+			return fmt.Errorf("cannot offload legacy indexDB %q: %w", db.idb.name, err)
+		}
+		legacyIDBs = &legacyIndexDBs{
+			idbPrev: dbRemote,
+			idbCurr: legacyIDBs.idbCurr,
+		}
+		s.legacyIndexDBs.Store(legacyIDBs)
+		db.scheduleToDrop()
+		db.decRef()
+	}
+
+	if db := legacyIDBs.idbCurr; db != nil && !db.idb.offloaded {
+		dbRemote, err := db.offload(s.stopCh)
+		if err != nil {
+			return fmt.Errorf("cannot offload legacy indexDB %q: %w", db.idb.name, err)
+		}
+		legacyIDBs = &legacyIndexDBs{
+			idbPrev: legacyIDBs.idbPrev,
+			idbCurr: dbRemote,
+		}
+		s.legacyIndexDBs.Store(legacyIDBs)
+		db.scheduleToDrop()
+		db.decRef()
+	}
+	return nil
 }
 
 // LegacySetRetentionTimezoneOffset sets the offset, which is used for
@@ -240,23 +371,36 @@ func (s *Storage) legacyCreateSnapshot(ctx context.Context, snapshotName, srcDir
 
 	idbSnapshot := filepath.Join(srcDir, indexdbDirname, snapshotsDirname, snapshotName)
 	if idbPrev := legacyIDBs.getIDBPrev(); idbPrev != nil {
-		prevSnapshot := filepath.Join(idbSnapshot, idbPrev.name)
-		if err := idbPrev.tb.LegacyCreateSnapshotAt(ctx, prevSnapshot); err != nil {
-			return err
+		if idbPrev.offloaded {
+			logger.Warnf("skipping indexDB %q offloaded to object storage during snapshot creation", idbPrev.name)
+		} else {
+			prevSnapshot := filepath.Join(idbSnapshot, idbPrev.name)
+			if err := idbPrev.tb.LegacyCreateSnapshotAt(ctx, prevSnapshot); err != nil {
+				return err
+			}
 		}
 	}
 	if idbCurr := legacyIDBs.getIDBCurr(); idbCurr != nil {
-		currSnapshot := filepath.Join(idbSnapshot, idbCurr.name)
-		if err := idbCurr.tb.LegacyCreateSnapshotAt(ctx, currSnapshot); err != nil {
-			return err
+		if idbCurr.offloaded {
+			logger.Warnf("skipping indexDB %q offloaded to object storage during snapshot creation", idbCurr.name)
+		} else {
+			currSnapshot := filepath.Join(idbSnapshot, idbCurr.name)
+			if err := idbCurr.tb.LegacyCreateSnapshotAt(ctx, currSnapshot); err != nil {
+				return err
+			}
 		}
 	}
+	// idbSnapshot is missing if all the legacy indexDBs are offloaded.
+	fs.MustMkdirIfNotExist(idbSnapshot)
 	dstIdbDir := filepath.Join(dstDir, indexdbDirname)
 	fs.MustSymlinkRelative(idbSnapshot, dstIdbDir)
 	return nil
 }
 
 func (s *Storage) legacyMustRotateIndexDB(currentTime time.Time) {
+	s.legacyIndexDBsLock.Lock()
+	defer s.legacyIndexDBsLock.Unlock()
+
 	legacyIDBs := s.getLegacyIndexDBs()
 	defer s.putLegacyIndexDBs(legacyIDBs)
 

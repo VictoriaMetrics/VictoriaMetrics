@@ -79,18 +79,21 @@ func (ph *partHeader) CopyFrom(src *partHeader) {
 }
 
 func (ph *partHeader) MustReadMetadata(partPath string) {
-	ph.Reset()
-
 	// Read ph fields from metadata.
 	metadataPath := filepath.Join(partPath, metadataFilename)
 	metadata, err := os.ReadFile(metadataPath)
 	if err != nil {
 		logger.Panicf("FATAL: cannot read %q: %s", metadataPath, err)
 	}
+	ph.mustUnmarshalJSON(metadata, partPath)
+}
+
+func (ph *partHeader) mustUnmarshalJSON(metadata []byte, partPath string) {
+	ph.Reset()
 
 	var phj partHeaderJSON
 	if err := json.Unmarshal(metadata, &phj); err != nil {
-		logger.Panicf("FATAL: cannot parse %q: %s", metadataPath, err)
+		logger.Panicf("FATAL: cannot parse %s of part %q: %s", metadataFilename, partPath, err)
 	}
 
 	if phj.ItemsCount <= 0 {

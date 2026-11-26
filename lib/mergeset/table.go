@@ -19,6 +19,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/syncwg"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
 )
@@ -99,6 +100,8 @@ type Table struct {
 
 	prepareBlock PrepareBlockCallback
 	isReadOnly   *atomic.Bool
+	// isRemote is set for tables opened via MustOpenRemoteTable.
+	isRemote bool
 
 	// rawItems contains recently added items that haven't been converted to parts yet.
 	//
@@ -244,6 +247,27 @@ func MustOpenTable(path string, flushInterval time.Duration, flushCallback func(
 	return tb
 }
 
+// MustOpenRemoteTable opens a read-only table stored at path in objFS.
+//
+// The table cannot be modified. MustClose must be called when the table is no longer needed.
+func MustOpenRemoteTable(objFS objectstorage.FS, path string) *Table {
+	path = filepath.Clean(path)
+
+	pws := mustOpenRemoteParts(objFS, path)
+
+	tb := &Table{
+		path:                 path,
+		fileParts:            pws,
+		inmemoryPartsLimitCh: make(chan struct{}, maxInmemoryParts),
+		stopCh:               make(chan struct{}),
+		isRemote:             true,
+	}
+	tb.mergeIdx.Store(uint64(time.Now().UnixNano()))
+	tb.rawItems.Init(tb.flushBlocksToInmemoryParts)
+
+	return tb
+}
+
 func (tb *Table) startBackgroundWorkers() {
 	// Start file parts mergers, so they could start merging unmerged parts if needed.
 	// There is no need in starting in-memory parts mergers, since there are no in-memory parts yet.
@@ -252,6 +276,24 @@ func (tb *Table) startBackgroundWorkers() {
 	tb.startPendingItemsFlusher()
 	tb.startInmemoryPartsFlusher()
 	tb.startFlushCallbackWorker()
+}
+
+// stopBackgroundWorkers stops background workers of tb and waits until they are finished.
+//
+// Running merges are interrupted. It is safe to call the function multiple times.
+func (tb *Table) stopBackgroundWorkers() {
+	// The tb.partsLock is acquired in order to guarantee that tb.wg.Add() isn't called
+	// after tb.stopCh is closed and tb.wg.Wait() is called below.
+	tb.partsLock.Lock()
+	// Close the channel once.
+	select {
+	case <-tb.stopCh:
+	default:
+		close(tb.stopCh)
+	}
+	tb.partsLock.Unlock()
+	// Wait for background workers to stop.
+	tb.wg.Wait()
 }
 
 func (tb *Table) startInmemoryPartsMergers() {
@@ -348,15 +390,7 @@ func getFilePartsConcurrency() int {
 // This func must be called only when there are no goroutines using the
 // table, such as ones that ingest or retrieve index data.
 func (tb *Table) MustClose() {
-	// Notify background workers to stop.
-	// The tb.partsLock is acquired in order to guarantee that tb.wg.Add() isn't called
-	// after tb.stopCh is closed and tb.wg.Wait() is called below.
-	tb.partsLock.Lock()
-	close(tb.stopCh)
-	tb.partsLock.Unlock()
-
-	// Wait for background workers to stop.
-	tb.wg.Wait()
+	tb.stopBackgroundWorkers()
 
 	// Flush the remaining in-memory items to files.
 	tb.flushInmemoryItemsToFiles()
@@ -523,6 +557,9 @@ func (tb *Table) UpdateMetrics(m *TableMetrics) {
 // The function ignores items with length exceeding maxInmemoryBlockSize.
 // It logs the ignored items, so users could notice and fix the issue.
 func (tb *Table) AddItems(items [][]byte) {
+	if tb.isRemote {
+		logger.Panicf("BUG: cannot add items to the read-only table %q", tb.path)
+	}
 	tb.rawItems.AddItems(items)
 	tb.itemsAdded.Add(uint64(len(items)))
 	n := 0
@@ -901,6 +938,10 @@ func (tb *Table) getMaxFilePartSize() uint64 {
 
 // NotifyReadWriteMode notifies tb that it may be switched from read-only mode to read-write mode.
 func (tb *Table) NotifyReadWriteMode() {
+	if tb.isRemote {
+		// The table is read-only.
+		return
+	}
 	tb.startInmemoryPartsMergers()
 	tb.startFilePartsMergers()
 }
@@ -1166,6 +1207,30 @@ func (tb *Table) mergePartsInternal(dstPartPath string, bsw *blockStreamWriter, 
 	return &ph, nil
 }
 
+// PrepareForOffload stops background workers and flushes in-memory items to files.
+//
+// It returns paths to the file parts. The table must not be modified after the call.
+// MustClose must be called when the table is no longer needed.
+func (tb *Table) PrepareForOffload() []string {
+	if tb.isRemote {
+		logger.Panicf("BUG: cannot offload the remote table %q", tb.path)
+	}
+
+	tb.stopBackgroundWorkers()
+	tb.flushInmemoryItemsToFiles()
+
+	tb.partsLock.Lock()
+	if n := len(tb.inmemoryParts); n > 0 {
+		logger.Panicf("BUG: in-memory parts must be flushed before offload; got %d parts", n)
+	}
+	partPaths := make([]string, 0, len(tb.fileParts))
+	for _, pw := range tb.fileParts {
+		partPaths = append(partPaths, pw.p.path)
+	}
+	tb.partsLock.Unlock()
+	return partPaths
+}
+
 func (tb *Table) openCreatedPart(pws []*partWrapper, mpNew *inmemoryPart, dstPartPath string) *partWrapper {
 	// Open the created part.
 	if mpNew != nil {
@@ -1361,6 +1426,34 @@ func mustOpenParts(path string) []*partWrapper {
 	return pws
 }
 
+func mustOpenRemoteParts(objFS objectstorage.FS, path string) []*partWrapper {
+	partsFile := filepath.Join(path, partsFilename)
+	data, err := objFS.ReadFile(partsFile)
+	if err != nil {
+		logger.Panicf("FATAL: cannot read %q: %s", objFS.GetPath(partsFile), err)
+	}
+	var partNames []string
+	if err := json.Unmarshal(data, &partNames); err != nil {
+		logger.Panicf("FATAL: cannot parse %q: %s", objFS.GetPath(partsFile), err)
+	}
+
+	files, err := objFS.ListFilesRecursive(path)
+	if err != nil {
+		logger.Panicf("FATAL: cannot list files at %q: %s", objFS.GetPath(path), err)
+	}
+
+	pws := make([]*partWrapper, 0, len(partNames))
+	for _, partName := range partNames {
+		p := mustOpenRemotePart(objFS, partsFile, filepath.Join(path, partName), files)
+		pw := &partWrapper{
+			p: p,
+		}
+		pw.incRef()
+		pws = append(pws, pw)
+	}
+	return pws
+}
+
 // MustCreateSnapshotAt creates a table snapshot in the given dstDir.
 //
 // Deprecated: use CreateSnapshotAt instead.
@@ -1375,6 +1468,9 @@ func (tb *Table) MustCreateSnapshotAt(dstDir string) {
 // Snapshot is created using hard links, so it is usually created very quickly.
 // Cancellation returns the context error. Unrecoverable filesystem errors cause a panic.
 func (tb *Table) CreateSnapshotAt(ctx context.Context, dstDir string) error {
+	if tb.isRemote {
+		logger.Panicf("BUG: cannot create snapshot for the read-only table %q", tb.path)
+	}
 	srcDir, err := filepath.Abs(tb.path)
 	if err != nil {
 		logger.Panicf("FATAL: cannot obtain absolute dir for %q: %s", tb.path, err)

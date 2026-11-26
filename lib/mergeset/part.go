@@ -6,10 +6,12 @@ import (
 	"unsafe"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/blockcache"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/filestream"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 )
 
 var idxbCache = blockcache.NewCache(getMaxIndexBlocksCacheSize)
@@ -122,6 +124,44 @@ func mustOpenFilePart(path string) *part {
 
 	size := metaindexSize + indexSize + itemsSize + lensSize
 	return newPart(&ph, path, size, metaindexFile, indexFile, itemsFile, lensFile)
+}
+
+func mustOpenRemotePart(objFS objectstorage.FS, partsFile, path string, files map[string]uint64) *part {
+	partName := filepath.Base(path)
+	for _, filename := range []string{metadataFilename, metaindexFilename, indexFilename, itemsFilename, lensFilename} {
+		if _, ok := files[partName+"/"+filename]; !ok {
+			logger.Panicf("FATAL: part %q is listed in %q, but its file %q is missing in object storage; "+
+				"ensure the object storage contents isn't corrupted; remove %q from %q in order to restore access to the remaining data",
+				objFS.GetPath(path), objFS.GetPath(partsFile), filename, partName, objFS.GetPath(partsFile))
+		}
+	}
+
+	var ph partHeader
+	metadataPath := filepath.Join(path, metadataFilename)
+	metadata, err := objFS.ReadFile(metadataPath)
+	if err != nil {
+		logger.Panicf("FATAL: cannot read %q: %s", objFS.GetPath(metadataPath), err)
+	}
+	ph.mustUnmarshalJSON(metadata, objFS.GetPath(path))
+
+	metaindexPath := filepath.Join(path, metaindexFilename)
+	metaindex, err := objFS.ReadFile(metaindexPath)
+	if err != nil {
+		logger.Panicf("FATAL: cannot read %q: %s", objFS.GetPath(metaindexPath), err)
+	}
+	bb := &bytesutil.ByteBuffer{B: metaindex}
+	metaindexReader := bb.NewReader()
+
+	indexFile := objectstorage.NewReaderAt(objFS, filepath.Join(path, indexFilename))
+	itemsFile := objectstorage.NewReaderAt(objFS, filepath.Join(path, itemsFilename))
+	lensFile := objectstorage.NewReaderAt(objFS, filepath.Join(path, lensFilename))
+
+	indexSize := files[partName+"/"+indexFilename]
+	itemsSize := files[partName+"/"+itemsFilename]
+	lensSize := files[partName+"/"+lensFilename]
+
+	size := uint64(len(metaindex)) + indexSize + itemsSize + lensSize
+	return newPart(&ph, path, size, metaindexReader, indexFile, itemsFile, lensFile)
 }
 
 func newPart(ph *partHeader, path string, size uint64, metaindexReader filestream.ReadCloser, indexFile, itemsFile, lensFile fs.MustReadAtCloser) *part {
