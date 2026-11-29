@@ -526,7 +526,7 @@ func tryProcessingRequest(w http.ResponseWriter, r *http.Request, targetURL *url
 	ui.backendRequests.Inc()
 
 	bb, bbOK := r.Body.(*bufferedBody)
-	canRetry := r.Body == nil || r.Body == http.NoBody || (bbOK && bb.canRetry())
+	canRetry := !bbOK || bb.canRetry()
 
 	req := sanitizeRequestHeaders(r)
 	if bbOK && bb.canRetry() {
