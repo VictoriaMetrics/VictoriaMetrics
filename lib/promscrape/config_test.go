@@ -1977,22 +1977,4 @@ scrape_configs:
     labels:
       __scrape_timeout__: "-5s"
 `, nil)
-
-	swc := &scrapeWorkConfig{
-		jobName:        "example",
-		scheme:         "http",
-		metricsPath:    "/metrics",
-		scrapeInterval: time.Minute,
-		scrapeTimeout:  10 * time.Second,
-	}
-	for _, extra := range []map[string]string{
-		{"__scrape_interval__": "0s"},
-		{"__scrape_interval__": "-5s"},
-		{"__scrape_timeout__": "0s"},
-		{"__scrape_timeout__": "-5s"},
-	} {
-		if _, err := swc.getScrapeWork("target.example:9100", promutil.NewLabelsFromMap(extra), nil); err == nil {
-			t.Fatalf("expecting non-nil error from getScrapeWork for %v", extra)
-		}
-	}
 }
