@@ -1780,3 +1780,167 @@ scrape_configs:
 	})
 
 }
+
+func TestGetStaticScrapeWorkScrapeTimeout(t *testing.T) {
+	f := func(data string, want []*ScrapeWork) {
+		t.Helper()
+		got, err := getStaticScrapeWork([]byte(data), "non-existing-file")
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		checkEqualScrapeWorks(t, got, want)
+	}
+
+	// Job scrape_timeout longer than global scrape_interval, satisfied by per-target __scrape_interval__
+	f(`
+global:
+  scrape_interval: 1m
+  scrape_timeout: 1m
+scrape_configs:
+- job_name: example
+  scrape_timeout: 4m
+  static_configs:
+  - targets: ["target.example:9100"]
+    labels:
+      __scrape_interval__: "5m"
+`, []*ScrapeWork{
+		{
+			ScrapeURL:       "http://target.example:9100/metrics",
+			ScrapeInterval:  5 * time.Minute,
+			ScrapeTimeout:   4 * time.Minute,
+			MaxScrapeSize:   maxScrapeSize.N,
+			jobNameOriginal: "example",
+			Labels: promutil.NewLabelsFromMap(map[string]string{
+				"instance": "target.example:9100",
+				"job":      "example",
+			}),
+		},
+	})
+
+	// Job scrape_interval shorter than global scrape_timeout
+	f(`
+global:
+  scrape_interval: 1m
+  scrape_timeout: 1m
+scrape_configs:
+- job_name: example
+  scrape_interval: 30s
+  static_configs:
+  - targets: ["target.example:9100"]
+`, []*ScrapeWork{
+		{
+			ScrapeURL:       "http://target.example:9100/metrics",
+			ScrapeInterval:  30 * time.Second,
+			ScrapeTimeout:   30 * time.Second,
+			MaxScrapeSize:   maxScrapeSize.N,
+			jobNameOriginal: "example",
+			Labels: promutil.NewLabelsFromMap(map[string]string{
+				"instance": "target.example:9100",
+				"job":      "example",
+			}),
+		},
+	})
+
+	// Job scrape_timeout longer than resolved scrape_interval is capped
+	f(`
+global:
+  scrape_interval: 1m
+  scrape_timeout: 1m
+scrape_configs:
+- job_name: example
+  scrape_timeout: 2m
+  static_configs:
+  - targets: ["target.example:9100"]
+`, []*ScrapeWork{
+		{
+			ScrapeURL:       "http://target.example:9100/metrics",
+			ScrapeInterval:  time.Minute,
+			ScrapeTimeout:   time.Minute,
+			MaxScrapeSize:   maxScrapeSize.N,
+			jobNameOriginal: "example",
+			Labels: promutil.NewLabelsFromMap(map[string]string{
+				"instance": "target.example:9100",
+				"job":      "example",
+			}),
+		},
+	})
+
+	// Per-target __scrape_timeout__ longer than resolved scrape_interval is capped
+	f(`
+global:
+  scrape_interval: 1m
+  scrape_timeout: 1m
+scrape_configs:
+- job_name: example
+  static_configs:
+  - targets: ["target.example:9100"]
+    labels:
+      __scrape_timeout__: "5m"
+`, []*ScrapeWork{
+		{
+			ScrapeURL:       "http://target.example:9100/metrics",
+			ScrapeInterval:  time.Minute,
+			ScrapeTimeout:   time.Minute,
+			MaxScrapeSize:   maxScrapeSize.N,
+			jobNameOriginal: "example",
+			Labels: promutil.NewLabelsFromMap(map[string]string{
+				"instance": "target.example:9100",
+				"job":      "example",
+			}),
+		},
+	})
+
+	// Job scrape_interval shorter than global scrape_timeout, overridden by longer per-target __scrape_interval__
+	f(`
+global:
+  scrape_interval: 1m
+  scrape_timeout: 1m
+scrape_configs:
+- job_name: example
+  scrape_interval: 40s
+  static_configs:
+  - targets: ["target.example:9100"]
+    labels:
+      __scrape_interval__: "5m"
+`, []*ScrapeWork{
+		{
+			ScrapeURL:       "http://target.example:9100/metrics",
+			ScrapeInterval:  5 * time.Minute,
+			ScrapeTimeout:   time.Minute,
+			MaxScrapeSize:   maxScrapeSize.N,
+			jobNameOriginal: "example",
+			Labels: promutil.NewLabelsFromMap(map[string]string{
+				"instance": "target.example:9100",
+				"job":      "example",
+			}),
+		},
+	})
+
+	// Relabeling overriding __scrape_interval__ and __scrape_timeout__
+	f(`
+global:
+  scrape_interval: 1m
+  scrape_timeout: 1m
+scrape_configs:
+- job_name: example
+  relabel_configs:
+  - target_label: __scrape_interval__
+    replacement: "2m"
+  - target_label: __scrape_timeout__
+    replacement: "3m"
+  static_configs:
+  - targets: ["target.example:9100"]
+`, []*ScrapeWork{
+		{
+			ScrapeURL:       "http://target.example:9100/metrics",
+			ScrapeInterval:  2 * time.Minute,
+			ScrapeTimeout:   2 * time.Minute,
+			MaxScrapeSize:   maxScrapeSize.N,
+			jobNameOriginal: "example",
+			Labels: promutil.NewLabelsFromMap(map[string]string{
+				"instance": "target.example:9100",
+				"job":      "example",
+			}),
+		},
+	})
+}

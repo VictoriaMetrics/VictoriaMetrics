@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/VictoriaMetrics/metrics"
@@ -931,12 +932,6 @@ func getScrapeWorkConfig(sc *ScrapeConfig, baseDir string, globalCfg *GlobalConf
 			scrapeTimeout = defaultScrapeTimeout
 		}
 	}
-	if scrapeTimeout > scrapeInterval {
-		// Limit the `scrape_timeout` with `scrape_interval` like Prometheus does.
-		// This guarantees that the scraper can miss only a single scrape if the target sometimes responds slowly.
-		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/1281#issuecomment-840538907
-		scrapeTimeout = scrapeInterval
-	}
 	mss := maxScrapeSize.N
 	if sc.MaxScrapeSize != "" {
 		n, err := flagutil.ParseBytes(sc.MaxScrapeSize)
@@ -1070,6 +1065,7 @@ type scrapeWorkConfig struct {
 	scrapeOffset         time.Duration
 	seriesLimit          int
 	noStaleMarkers       bool
+	timeoutLimitWarnOnce sync.Once
 }
 
 func appendScrapeWorkForTargetLabels(dst []*ScrapeWork, swc *scrapeWorkConfig, targetLabels []*promutil.Labels, discoveryType string) []*ScrapeWork {
@@ -1292,6 +1288,15 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 			return nil, fmt.Errorf("cannot parse __scrape_timeout__=%q: %w", s, err)
 		}
 		scrapeTimeout = d
+	}
+	if scrapeTimeout > scrapeInterval {
+		// Limit the `scrape_timeout` with `scrape_interval` like Prometheus does.
+		// This guarantees that the scraper can miss only a single scrape if the target sometimes responds slowly.
+		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/1281#issuecomment-840538907
+		swc.timeoutLimitWarnOnce.Do(func() {
+			logger.Warnf("limiting scrape_timeout=%s to scrape_interval=%s for job_name=%q target=%q", scrapeTimeout, scrapeInterval, swc.jobName, target)
+		})
+		scrapeTimeout = scrapeInterval
 	}
 	// Read max_scrape_size option from __max_scrape_size__ label.
 	targetMaxScrapeSize := swc.maxScrapeSize
