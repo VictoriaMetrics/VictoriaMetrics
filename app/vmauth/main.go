@@ -526,13 +526,17 @@ func tryProcessingRequest(w http.ResponseWriter, r *http.Request, targetURL *url
 	ui.backendRequests.Inc()
 
 	bb, bbOK := r.Body.(*bufferedBody)
-	canRetry := !bbOK || bb.canRetry()
+	canRetry := r.Body == nil || r.Body == http.NoBody || (bbOK && bb.canRetry())
 
 	req := sanitizeRequestHeaders(r)
 	if bbOK && bb.canRetry() {
 		// It's not safe to use the same Body with multiple http requests.
 		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11508
 		req.Body = bb.newInmemoryReadCloser()
+	} else if !canRetry {
+		// RoundTrip owns the streaming body and may still read it after it returns.
+		// Don't let error or access logging parse the same body as a POST form.
+		r.Body = http.NoBody
 	}
 
 	req.URL = targetURL
