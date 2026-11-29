@@ -61,8 +61,9 @@ type AuthConfig struct {
 	UnauthorizedUser *UserInfo    `yaml:"unauthorized_user,omitempty"`
 	SSO              []*ssoConfig `yaml:"sso,omitempty"`
 
-	// ms holds all the metrics for the given AuthConfig
-	ms *metrics.Set
+	// ms is shared across successful reloads. metricUsers groups entries by their exported series.
+	ms          *metrics.Set
+	metricUsers map[userMetricKey][]*UserInfo
 }
 
 // UserInfo is user information read from authConfigPath
@@ -96,16 +97,20 @@ type UserInfo struct {
 
 	AccessLog *AccessLog `yaml:"access_log,omitempty"`
 
-	concurrencyLimitCh      chan struct{}
-	concurrencyLimitReached *metrics.Counter
+	concurrencyLimitCh chan struct{}
+	*userMetrics       `yaml:"-"`
 
 	rt http.RoundTripper
+}
 
-	requests         *metrics.Counter
-	requestErrors    *metrics.Counter
-	backendRequests  *metrics.Counter
-	backendErrors    *metrics.Counter
-	requestsDuration *metrics.Summary
+type userMetrics struct {
+	names                   []string
+	concurrencyLimitReached *metrics.Counter
+	requests                *metrics.Counter
+	requestErrors           *metrics.Counter
+	backendRequests         *metrics.Counter
+	backendErrors           *metrics.Counter
+	requestsDuration        *metrics.Summary
 }
 
 // AccessLog represents configuration for access log settings.
@@ -853,7 +858,7 @@ func initAuthConfig() {
 	// Register SIGHUP handler for config re-read just before readAuthConfig call.
 	// This guarantees that the config will be re-read if the signal arrives during readAuthConfig call.
 	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/1240
-	sighupCh := procutil.NewSighupChan()
+	sighupCh := authConfigSighupChan()
 
 	_, err := reloadAuthConfig()
 	if err != nil {
@@ -872,6 +877,24 @@ func initAuthConfig() {
 func stopAuthConfig() {
 	close(stopCh)
 	authConfigWG.Wait()
+	if ac := authConfig.Swap(nil); ac != nil {
+		ac.stopHealthChecks()
+		if ac.ms != nil {
+			metrics.UnregisterSet(ac.ms, true)
+		}
+	}
+	if jwtc := jwtAuthCache.Swap(nil); jwtc != nil {
+		jwtc.oidcDP.stopDiscovery()
+	}
+	authConfigData.Store(nil)
+	authUsers.Store(nil)
+}
+
+func (ac *AuthConfig) stopHealthChecks() {
+	ac.UnauthorizedUser.stopHealthChecks()
+	for i := range ac.Users {
+		ac.Users[i].stopHealthChecks()
+	}
 }
 
 func authConfigReloader(sighupCh <-chan os.Signal) {
@@ -930,8 +953,10 @@ var (
 	// jwt authentication cache
 	jwtAuthCache atomic.Pointer[jwtCache]
 
-	authConfigWG sync.WaitGroup
-	stopCh       chan struct{}
+	// NewSighupChan installs a process-lifetime subscription. Reuse it across init/stop.
+	authConfigSighupChan = sync.OnceValue(procutil.NewSighupChan)
+	authConfigWG         sync.WaitGroup
+	stopCh               chan struct{}
 )
 
 // reloadAuthConfig loads and applies the config from *authConfigPath.
@@ -982,7 +1007,6 @@ func reloadAuthConfigData(data []byte) (bool, error) {
 	for _, cfg := range ac.SSO {
 		oidcDP.subscribeToMetadata(cfg.OIDC.Issuer, &cfg.OIDC.pm)
 	}
-	oidcDP.startDiscovery()
 	jwtc := &jwtCache{
 		users:  jui,
 		oidcDP: oidcDP,
@@ -994,22 +1018,21 @@ func reloadAuthConfigData(data []byte) (bool, error) {
 	}
 
 	acPrev := authConfig.Load()
+	oidcDP.startDiscovery()
 	if acPrev != nil {
-		acPrev.UnauthorizedUser.stopHealthChecks()
-		for i := range acPrev.Users {
-			acPrev.Users[i].stopHealthChecks()
-		}
-
-		metrics.UnregisterSet(acPrev.ms, true)
+		acPrev.stopHealthChecks()
 	}
-	metrics.RegisterSet(ac.ms)
 
 	jwtcPrev := jwtAuthCache.Load()
 	if jwtcPrev != nil {
 		jwtcPrev.oidcDP.stopDiscovery()
 	}
 
+	ac.initMetrics(acPrev)
 	authConfig.Store(ac)
+	if acPrev == nil || acPrev.ms == nil {
+		metrics.RegisterSet(ac.ms)
+	}
 	authConfigData.Store(&data)
 	authUsers.Store(&m)
 	jwtAuthCache.Store(jwtc)
@@ -1020,7 +1043,7 @@ func reloadAuthConfigData(data []byte) (bool, error) {
 func parseAuthConfig(data []byte) (*AuthConfig, error) {
 	data = envtemplate.ReplaceBytes(data)
 	ac := &AuthConfig{
-		ms: metrics.NewSet(),
+		metricUsers: make(map[userMetricKey][]*UserInfo),
 	}
 	if err := yaml.UnmarshalStrict(data, ac); err != nil {
 		return nil, fmt.Errorf("cannot unmarshal AuthConfig data: %w", err)
@@ -1056,29 +1079,9 @@ func parseAuthConfig(data []byte) (*AuthConfig, error) {
 			}
 		}
 
-		metricLabels, err := ui.getMetricLabels()
-		if err != nil {
-			return nil, fmt.Errorf("cannot parse metric_labels for unauthorized_user: %w", err)
+		if err := ac.prepareUser(ui, "vmauth_unauthorized_user_"); err != nil {
+			return nil, fmt.Errorf("unauthorized_user: %w", err)
 		}
-		ui.requests = ac.ms.NewCounter(`vmauth_unauthorized_user_requests_total` + metricLabels)
-		ui.requestErrors = ac.ms.NewCounter(`vmauth_unauthorized_user_request_errors_total` + metricLabels)
-		ui.backendRequests = ac.ms.NewCounter(`vmauth_unauthorized_user_request_backend_requests_total` + metricLabels)
-		ui.backendErrors = ac.ms.NewCounter(`vmauth_unauthorized_user_request_backend_errors_total` + metricLabels)
-		ui.requestsDuration = ac.ms.NewSummary(`vmauth_unauthorized_user_request_duration_seconds` + metricLabels)
-		ui.concurrencyLimitCh = make(chan struct{}, ui.getMaxConcurrentRequests())
-		ui.concurrencyLimitReached = ac.ms.NewCounter(`vmauth_unauthorized_user_concurrent_requests_limit_reached_total` + metricLabels)
-		_ = ac.ms.NewGauge(`vmauth_unauthorized_user_concurrent_requests_capacity`+metricLabels, func() float64 {
-			return float64(cap(ui.concurrencyLimitCh))
-		})
-		_ = ac.ms.NewGauge(`vmauth_unauthorized_user_concurrent_requests_current`+metricLabels, func() float64 {
-			return float64(len(ui.concurrencyLimitCh))
-		})
-
-		rt, err := newRoundTripper(ui.TLSCAFile, ui.TLSCertFile, ui.TLSKeyFile, ui.TLSServerName, ui.TLSInsecureSkipVerify)
-		if err != nil {
-			return nil, fmt.Errorf("cannot initialize HTTP RoundTripper: %w", err)
-		}
-		ui.rt = rt
 	}
 	return ac, nil
 }
@@ -1117,36 +1120,94 @@ func parseAuthConfigUsers(ac *AuthConfig) (map[string]*UserInfo, error) {
 			return nil, err
 		}
 
-		metricLabels, err := ui.getMetricLabels()
-		if err != nil {
-			return nil, fmt.Errorf("cannot parse metric_labels: %w", err)
+		if err := ac.prepareUser(ui, "vmauth_user_"); err != nil {
+			return nil, err
 		}
-		ui.requests = ac.ms.GetOrCreateCounter(`vmauth_user_requests_total` + metricLabels)
-		ui.requestErrors = ac.ms.GetOrCreateCounter(`vmauth_user_request_errors_total` + metricLabels)
-		ui.backendRequests = ac.ms.GetOrCreateCounter(`vmauth_user_request_backend_requests_total` + metricLabels)
-		ui.backendErrors = ac.ms.GetOrCreateCounter(`vmauth_user_request_backend_errors_total` + metricLabels)
-		ui.requestsDuration = ac.ms.GetOrCreateSummary(`vmauth_user_request_duration_seconds` + metricLabels)
-		mcr := ui.getMaxConcurrentRequests()
-		ui.concurrencyLimitCh = make(chan struct{}, mcr)
-		ui.concurrencyLimitReached = ac.ms.GetOrCreateCounter(`vmauth_user_concurrent_requests_limit_reached_total` + metricLabels)
-		_ = ac.ms.GetOrCreateGauge(`vmauth_user_concurrent_requests_capacity`+metricLabels, func() float64 {
-			return float64(cap(ui.concurrencyLimitCh))
-		})
-		_ = ac.ms.GetOrCreateGauge(`vmauth_user_concurrent_requests_current`+metricLabels, func() float64 {
-			return float64(len(ui.concurrencyLimitCh))
-		})
-
-		rt, err := newRoundTripper(ui.TLSCAFile, ui.TLSCertFile, ui.TLSKeyFile, ui.TLSServerName, ui.TLSInsecureSkipVerify)
-		if err != nil {
-			return nil, fmt.Errorf("cannot initialize HTTP RoundTripper: %w", err)
-		}
-		ui.rt = rt
 
 		for _, at := range ats {
 			byAuthToken[at] = ui
 		}
 	}
 	return byAuthToken, nil
+}
+
+type userMetricKey struct {
+	prefix string
+	labels string
+}
+
+func (ac *AuthConfig) prepareUser(ui *UserInfo, prefix string) error {
+	labels, err := ui.getMetricLabels()
+	if err != nil {
+		return fmt.Errorf("cannot parse metric_labels: %w", err)
+	}
+	rt, err := newRoundTripper(ui.TLSCAFile, ui.TLSCertFile, ui.TLSKeyFile, ui.TLSServerName, ui.TLSInsecureSkipVerify)
+	if err != nil {
+		return fmt.Errorf("cannot initialize HTTP RoundTripper: %w", err)
+	}
+	ui.rt = rt
+	ui.concurrencyLimitCh = make(chan struct{}, ui.getMaxConcurrentRequests())
+	k := userMetricKey{prefix, labels}
+	ac.metricUsers[k] = append(ac.metricUsers[k], ui)
+	return nil
+}
+
+// initMetrics runs on the reload goroutine, only after the entire candidate is valid.
+func (ac *AuthConfig) initMetrics(prev *AuthConfig) {
+	var old map[userMetricKey][]*UserInfo
+	if prev == nil || prev.ms == nil {
+		ac.ms = metrics.NewSet()
+	} else {
+		ac.ms = prev.ms
+		old = prev.metricUsers
+	}
+	for key, users := range old {
+		if ac.metricUsers[key] == nil {
+			for _, name := range users[0].userMetrics.names {
+				ac.ms.UnregisterMetric(name)
+			}
+		}
+	}
+	for key, users := range ac.metricUsers {
+		var um *userMetrics
+		if prevUsers := old[key]; prevUsers != nil {
+			um = prevUsers[0].userMetrics
+		} else {
+			um = newUserMetrics(ac.ms, key)
+		}
+		for _, ui := range users {
+			ui.userMetrics = um
+		}
+	}
+}
+
+func newUserMetrics(ms *metrics.Set, key userMetricKey) *userMetrics {
+	um := &userMetrics{}
+	name := func(suffix string) string {
+		n := key.prefix + suffix + key.labels
+		um.names = append(um.names, n)
+		return n
+	}
+	um.requests = ms.NewCounter(name("requests_total"))
+	um.requestErrors = ms.NewCounter(name("request_errors_total"))
+	um.backendRequests = ms.NewCounter(name("request_backend_requests_total"))
+	um.backendErrors = ms.NewCounter(name("request_backend_errors_total"))
+	um.requestsDuration = ms.NewSummary(name("request_duration_seconds"))
+	um.concurrencyLimitReached = ms.NewCounter(name("concurrent_requests_limit_reached_total"))
+	ms.NewGauge(name("concurrent_requests_capacity"), func() float64 { return float64(cap(key.activeLimiter())) })
+	ms.NewGauge(name("concurrent_requests_current"), func() float64 { return float64(len(key.activeLimiter())) })
+	return um
+}
+
+// Look up the limiter at scrape time: a long-lived gauge must not retain an old user.
+// As before, entries with identical labels use the first registered entry's gauges.
+func (k userMetricKey) activeLimiter() chan struct{} {
+	if ac := authConfig.Load(); ac != nil {
+		if users := ac.metricUsers[k]; len(users) > 0 {
+			return users[0].concurrencyLimitCh
+		}
+	}
+	return nil
 }
 
 var labelNameRegexp = regexp.MustCompile("^[a-zA-Z_:.][a-zA-Z0-9_:.]*$")

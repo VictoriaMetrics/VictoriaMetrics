@@ -22,6 +22,69 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/netutil"
 )
 
+func TestRequestHandlerReloadMetrics(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(started)
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+	cfg := "users: [{username: inflight, url_prefix: '" + ts.URL + "'}]"
+	extra := strings.Replace(cfg, "]", ", {username: temporary, url_prefix: 'http://unused'}]", 1)
+	defer setAuthConfig(t, cfg)()
+	status := make(chan int, 1)
+	go func() {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.SetBasicAuth("inflight", "")
+		w := &fakeResponseWriter{}
+		requestHandler(w, r)
+		status <- w.statusCode
+	}()
+	select {
+	case <-started:
+	case got := <-status:
+		t.Fatalf("request returned %d without reaching backend", got)
+	}
+	// The request holds the old user's limiter while reloads add/remove a series group.
+	// Scrape from another goroutine, including during registration and unregistration.
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	firstScrape := make(chan string, 1)
+	go func() {
+		defer close(done)
+		firstScrape <- scrapeAuthMetrics()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				scrapeAuthMetrics()
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	defer func() {
+		close(release)
+		if got := <-status; got != http.StatusOK {
+			t.Errorf("unexpected response status: %d", got)
+		}
+		checkMetricLine(t, scrapeAuthMetrics(), `vmauth_user_request_duration_seconds_count{username="inflight"} 1`)
+	}()
+	checkMetricLine(t, <-firstScrape, `vmauth_user_concurrent_requests_current{username="inflight"} 1`)
+	for range 10 {
+		for _, data := range []string{extra, cfg} {
+			if ok, err := reloadAuthConfigData([]byte(data)); !ok || err != nil {
+				t.Fatalf("reload: updated=%t, err=%v", ok, err)
+			}
+		}
+	}
+	s := scrapeAuthMetrics()
+	checkMetricLine(t, s, `vmauth_user_requests_total{username="inflight"} 1`)
+	checkMetricLine(t, s, `vmauth_user_concurrent_requests_current{username="inflight"} 0`)
+}
+
 func TestRequestHandler(t *testing.T) {
 	f := func(cfgStr, requestURL string, backendHandler http.HandlerFunc, responseExpected string) {
 		t.Helper()

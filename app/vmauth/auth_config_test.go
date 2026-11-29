@@ -7,11 +7,14 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/VictoriaMetrics/metrics"
 	"gopkg.in/yaml.v2"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
@@ -378,7 +381,7 @@ func TestParseAuthConfigSuccess(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
-		removeMetrics(m)
+
 		if err := areEqualConfigs(m, expectedAuthConfig); err != nil {
 			t.Fatal(err)
 		}
@@ -790,6 +793,161 @@ unauthorized_user:
 	}
 }
 
+func scrapeAuthMetrics() string {
+	var b strings.Builder
+	metrics.WritePrometheus(&b, false)
+	return b.String()
+}
+
+func checkMetricLine(t *testing.T, scrape, line string) {
+	t.Helper()
+	n := 0
+	for s := range strings.SplitSeq(scrape, "\n") {
+		if s == line {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("got %d copies of metric line %q; want one", n, line)
+	}
+}
+
+func TestReloadAuthConfigMetrics(t *testing.T) {
+	const configTemplate = `
+unauthorized_user:
+  metric_labels: {group: public}
+  max_concurrent_requests: %d
+users:
+- username: unchanged
+  url_prefix: http://first
+- username: changed
+  url_prefix: http://%s
+`
+	cfg := fmt.Sprintf(configTemplate, 2, "first") + `- username: removed
+  url_prefix: http://first
+`
+	defer setAuthConfig(t, cfg)()
+	old := authConfig.Load()
+	for _, ui := range []*UserInfo{&old.Users[0], &old.Users[1], &old.Users[2], old.UnauthorizedUser} {
+		ui.requests.Add(3)
+		ui.requestErrors.Inc()
+		ui.backendRequests.Add(4)
+		ui.backendErrors.Add(2)
+		ui.concurrencyLimitReached.Inc()
+		ui.requestsDuration.Update(7)
+	}
+	old.UnauthorizedUser.concurrencyLimitCh <- struct{}{}
+	newCfg := fmt.Sprintf(configTemplate, 5, "second")
+	if ok, err := reloadAuthConfigData([]byte(newCfg)); !ok || err != nil {
+		t.Fatalf("reload: updated=%t, err=%v", ok, err)
+	}
+	s := scrapeAuthMetrics()
+	checkGroup := func(prefix, labels string) {
+		t.Helper()
+		for suffix, value := range map[string]string{
+			"requests_total": "3", "request_errors_total": "1", "request_backend_requests_total": "4",
+			"request_backend_errors_total": "2", "concurrent_requests_limit_reached_total": "1",
+			"request_duration_seconds_sum": "7", "request_duration_seconds_count": "1",
+		} {
+			checkMetricLine(t, s, prefix+suffix+labels+" "+value)
+		}
+	}
+	checkGroup("vmauth_user_", `{username="unchanged"}`)
+	checkGroup("vmauth_user_", `{username="changed"}`)
+	checkGroup("vmauth_unauthorized_user_", `{group="public"}`)
+	checkMetricLine(t, s, `vmauth_user_request_duration_seconds{username="changed",quantile="0.5"} 7`)
+	checkMetricLine(t, s, `vmauth_unauthorized_user_concurrent_requests_capacity{group="public"} 5`)
+	checkMetricLine(t, s, `vmauth_unauthorized_user_concurrent_requests_current{group="public"} 0`)
+	if strings.Contains(s, `username="removed"`) {
+		t.Fatal("removed user's series still exported")
+	}
+	active := authConfig.Load()
+	active.UnauthorizedUser.concurrencyLimitCh <- struct{}{}
+	active.UnauthorizedUser.concurrencyLimitCh <- struct{}{}
+	// First fail during YAML decoding, then after several valid entries were prepared.
+	for _, bad := range []string{"users: [", cfg + "- username: removed\n  url_prefix: http://duplicate"} {
+		if ok, err := reloadAuthConfigData([]byte(bad)); ok || err == nil || authConfig.Load() != active {
+			t.Fatalf("bad reload: updated=%t, err=%v", ok, err)
+		}
+		s = scrapeAuthMetrics()
+		checkGroup("vmauth_user_", `{username="changed"}`)
+		checkGroup("vmauth_unauthorized_user_", `{group="public"}`)
+		checkMetricLine(t, s, `vmauth_unauthorized_user_concurrent_requests_capacity{group="public"} 5`)
+		checkMetricLine(t, s, `vmauth_unauthorized_user_concurrent_requests_current{group="public"} 2`)
+		if strings.Contains(s, `username="removed"`) {
+			t.Fatal("failed config leaked series")
+		}
+	}
+	if _, err := reloadAuthConfigData([]byte(cfg)); err != nil {
+		t.Fatal(err)
+	}
+	// A late completion on the removed object must not resurrect its history.
+	old.Users[2].requests.Inc()
+	old.Users[2].requestsDuration.Update(99)
+	s = scrapeAuthMetrics()
+	checkMetricLine(t, s, `vmauth_user_requests_total{username="removed"} 0`)
+	if strings.Contains(s, `request_duration_seconds_count{username="removed"}`) {
+		t.Fatal("re-added user's summary is not empty")
+	}
+	authConfig.Load().Users[2].requestsDuration.Update(2)
+	checkMetricLine(t, scrapeAuthMetrics(), `vmauth_user_request_duration_seconds_sum{username="removed"} 2`)
+}
+
+func TestReloadAuthConfigSharedMetricLabels(t *testing.T) {
+	const basic = `- username: first
+  name: shared
+  metric_labels: {team: ops}
+  max_concurrent_requests: 4
+  url_prefix: http://first
+`
+	const jwt = `- jwt: {skip_verify: true}
+  name: shared
+  metric_labels: {team: ops}
+  max_concurrent_requests: 2
+  url_prefix: http://second
+`
+	defer setAuthConfig(t, "users:\n"+basic+jwt)()
+	// JWT users are initialized before static users, regardless of YAML order.
+	jui := jwtAuthCache.Load().users[0]
+	jui.requests.Inc()
+	jui.concurrencyLimitCh <- struct{}{}
+	authConfig.Load().Users[0].requests.Inc()
+	s := scrapeAuthMetrics()
+	const labels = `{team="ops",username="shared"}`
+	checkMetricLine(t, s, "vmauth_user_requests_total"+labels+" 2")
+	checkMetricLine(t, s, "vmauth_user_concurrent_requests_current"+labels+" 1")
+	checkMetricLine(t, s, "vmauth_user_concurrent_requests_capacity"+labels+" 2")
+	if _, err := reloadAuthConfigData([]byte("users:\n" + basic)); err != nil {
+		t.Fatal(err)
+	}
+	s = scrapeAuthMetrics()
+	checkMetricLine(t, s, "vmauth_user_requests_total"+labels+" 2")
+	checkMetricLine(t, s, "vmauth_user_concurrent_requests_current"+labels+" 0")
+	checkMetricLine(t, s, "vmauth_user_concurrent_requests_capacity"+labels+" 4")
+}
+
+func TestAuthMetricsStopStart(t *testing.T) {
+	defer setAuthConfig(t, "users: []")()
+	path := filepath.Join(t.TempDir(), "auth.yml")
+	if err := os.WriteFile(path, []byte("users: [{username: lifecycle, url_prefix: 'http://first'}]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	oldPath := *authConfigPath
+	*authConfigPath = path
+	defer func() { *authConfigPath = oldPath }()
+	for range 2 {
+		func() {
+			initAuthConfig()
+			defer stopAuthConfig()
+			checkMetricLine(t, scrapeAuthMetrics(), `vmauth_user_requests_total{username="lifecycle"} 0`)
+			authConfig.Load().Users[0].requests.Inc()
+		}()
+		if strings.Contains(scrapeAuthMetrics(), `username="lifecycle"`) {
+			t.Fatal("stopped config still exports user metrics")
+		}
+	}
+}
+
 func TestUserInfoGetMetricLabels(t *testing.T) {
 	t.Run("empty-labels", func(t *testing.T) {
 		ui := &UserInfo{
@@ -1156,12 +1314,6 @@ func getRegexs(paths []string) []*Regex {
 		sps = append(sps, mustNewRegex(path))
 	}
 	return sps
-}
-
-func removeMetrics(m map[string]*UserInfo) {
-	for _, info := range m {
-		info.requests = nil
-	}
 }
 
 func areEqualConfigs(a, b any) error {
