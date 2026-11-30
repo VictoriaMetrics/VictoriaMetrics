@@ -331,9 +331,9 @@ func (sw *scrapeWork) run(stopCh <-chan struct{}, globalStopCh <-chan struct{}) 
 		return
 	case <-timer.C:
 		timerpool.Put(timer)
-		prevTick = time.Now()
 		ticker = time.NewTicker(scrapeInterval)
-		timestamp = time.Now().UnixMilli()
+		prevTick = time.Now()
+		timestamp = prevTick.UnixMilli()
 		sw.scrapeAndLogError(timestamp, timestamp)
 	}
 	defer ticker.Stop()
