@@ -1227,8 +1227,9 @@ The limit can be enforced by setting the following command-line flags:
 * `-remoteWrite.maxDailySeries` - limits the number of unique time series `vmagent` can write to remote storage systems during the last day.
   Useful for limiting daily churn rate.
 
-It is possible to use `-1` as a value for these flags{{% available_from "v1.140.0" %}} in order to enable series tracking while setting the limit to the maximum possible value. 
+It is possible to use `-1` as a value for these flags{{% available_from "v1.140.0" %}} in order to enable series tracking while setting the limit to the maximum possible value.
 This is useful for estimating the number of unique series written to remote storage systems without enforcing limits.
+See [memory usage](#cardinality-limiter-memory-usage) before doing this, since the maximum possible value needs 4GiB of memory per flag.
 
 Both limits can be set simultaneously. If any of these limits are reached, then samples for the new time series are dropped instead of being sent to remote storage systems. A sample of dropped series is logged with a `WARNING` level message.
 
@@ -1247,6 +1248,56 @@ When cardinality limiter is enabled, `vmagent` exposes the following metrics at 
 * `vmagent_daily_series_limit_current_series` - the current number of unique series registered during the last day.
 
 These limits are approximate, so `vmagent` can underflow or overflow them by a small percentage (usually less than 1%).
+
+### Cardinality limiter memory usage
+
+The limiter keeps unique series in a Bloom filter in memory. The filter allocates 16 bits per each unit of the limit
+and is allocated at start, so memory usage depends on the configured limit and not on the actual number of series:
+
+```
+memory = 2 bytes * (-remoteWrite.maxHourlySeries + -remoteWrite.maxDailySeries)
+```
+
+For example, `-remoteWrite.maxHourlySeries=10000000 -remoteWrite.maxDailySeries=50000000` needs 120MB of memory on top of the memory
+`vmagent` uses for the rest of its work. Setting the flag to `-1` makes the filter take 4GiB (2 bytes * maximum int32 value).
+Set the limits to values close to the expected number of series. Note that at the end of every window `vmagent` allocates a new filter before the old one is freed, so memory usage can reach twice the size of the filter until the Go garbage collector releases the old one, so allow up to 8GiB per `-1` flag, plus memory for the rest of `vmagent`'s work.
+
+The memory is allocated lazily by the operating system, so resident memory of `vmagent` grows while series are registered
+and can approach the size of the filter only after enough distinct filter pages are touched; resident usage depends on the configured limit and the OS page size.
+
+### Estimating cardinality limits
+
+`vmagent` doesn't track series without the limits. In order to find the values for the limits:
+
+1. Start `vmagent` with `-remoteWrite.maxHourlySeries` and `-remoteWrite.maxDailySeries` set to values several times larger than the expected number of series,
+   so nothing is dropped. Make sure to account for the [memory usage](#cardinality-limiter-memory-usage).
+   Use `-1` only if `vmagent` has enough memory for it.
+1. Collect `vmagent_hourly_series_limit_current_series` and `vmagent_daily_series_limit_current_series` for several days, so peaks and daily churn are covered.
+   Since the values reset at the end of each window, use the maximum over a period:
+
+   ```metricsql
+   max_over_time(vmagent_hourly_series_limit_current_series[7d])
+   max_over_time(vmagent_daily_series_limit_current_series[7d])
+   ```
+
+1. Set the limits to the observed maximum plus a 20-50% headroom and lower the memory used for the limiter accordingly.
+
+The `vmagent` counters are the most accurate source, since the limiter counts these series directly.
+If `vmagent` metrics are not available, use the remote storage as an approximation:
+`max_over_time(vm_cache_entries{type="storage/hour_metric_ids"}[7d])` gives the hourly estimate in VictoriaMetrics,
+and `totalSeries` from `/api/v1/status/tsdb?date=YYYY-MM-DD` gives the series count for a day.
+Do not use `vm_new_timeseries_created_total`. It counts only series new to the storage, so it ignores series that already exist.
+
+Storage numbers differ from the limiter numbers:
+- Storage counts per calendar hour, while the limiter window starts when `vmagent` starts and resets every hour or day after that.
+  `vm_cache_entries{type="storage/hour_metric_ids"}` reports the larger of the current and the previous calendar hour,
+  so it can stay above the limiter value for up to an hour after the limiter window resets.
+- Storage counts series from all writers, while every `vmagent` instance has its own limiter.
+  Divide the number by the number of `vmagent` instances if each of them receives only a part of the data.
+- The limiter runs before [stream aggregation](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/) and per-URL relabeling
+  (see [Life of a sample](#life-of-a-sample)), so it counts series which are dropped or aggregated there and the storage numbers can be lower.
+
+The `-storage.maxHourlySeries` and `-storage.maxDailySeries` flags of VictoriaMetrics use the same limiter with the same memory usage.
 
 See also:
 - [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#cardinality-explorer).
