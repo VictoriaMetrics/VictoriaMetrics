@@ -415,6 +415,10 @@ func (a *Aggregators) Push(tss []prompb.TimeSeries, matchIdxs []uint32) []uint32
 		return matchIdxs
 	}
 
+	// See pushesInFlight.
+	gen := startPush()
+	defer finishPush(gen)
+
 	// Keep pushing time series to aggregators serially, since parallel calls may
 	// introduce CPU overhead while giving limited sample lag reduction.
 	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9878#issuecomment-5692311649
@@ -759,6 +763,7 @@ func newAggregator(cfg *Config, path string, pushFunc PushFunc, opts *Options, a
 	a.cs.Store(cs)
 
 	metrics.RegisterSet(ms)
+	labelsUsers.Store(a, nil)
 
 	a.wg.Go(func() {
 		a.runFlusher(pushFunc, alignFlushToInterval, isIncompleteFirstInterval, skipFlushOnShutdown, ignoreFirstIntervals)
@@ -1049,6 +1054,7 @@ func (a *aggregator) MustStop() {
 
 	close(a.stopCh)
 	a.wg.Wait()
+	labelsUsers.Delete(a)
 }
 
 // Push pushes tss to a.

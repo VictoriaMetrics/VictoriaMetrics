@@ -114,3 +114,9 @@ func (ac *increaseAggrConfig) getSuffix() string {
 	}
 	return "increase_prometheus"
 }
+
+func (av *increaseAggrValue) markInputKeys(mark func(key string)) {
+	for key := range av.shared {
+		mark(key)
+	}
+}

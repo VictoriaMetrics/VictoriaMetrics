@@ -123,3 +123,9 @@ func (ac *totalAggrConfig) getSuffix() string {
 	}
 	return "total_prometheus"
 }
+
+func (av *totalAggrValue) markInputKeys(mark func(key string)) {
+	for key := range av.shared.lastValues {
+		mark(key)
+	}
+}
