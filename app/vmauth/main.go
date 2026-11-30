@@ -170,9 +170,6 @@ func internalRequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		if !httpserver.CheckAuthFlag(w, r, reloadAuthKey) {
 			return true
 		}
-		if !httpserver.CheckModifyingRequest(w, r) {
-			return true
-		}
 		configReloadRequests.Inc()
 		procutil.SelfSIGHUP()
 		w.WriteHeader(http.StatusOK)
