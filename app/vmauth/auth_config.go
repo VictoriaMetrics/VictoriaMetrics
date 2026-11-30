@@ -581,13 +581,14 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second*time.Duration(intervalSec))
 	hostToAddrs := make(map[string][]string)
 	for _, bu := range up.busOriginal {
-		host := bu.Hostname()
-		port := bu.Port()
-		if hostToAddrs[host] != nil {
-			// ips for the given host have been already discovered
+		hostPortKey := bu.Host
+		if hostToAddrs[hostPortKey] != nil {
+			// ips for the given host:port have been already discovered
 			continue
 		}
 
+		host := bu.Hostname()
+		port := bu.Port()
 		var resolvedAddrs []string
 		if strings.HasPrefix(host, "srv+") {
 			// The host has the format 'srv+realhost'. Strip 'srv+' prefix before performing the lookup.
@@ -595,7 +596,7 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 			_, addrs, err := netutil.Resolver.LookupSRV(ctx, "", "", srvHost)
 			if err != nil {
 				logger.Warnf("cannot discover backend SRV records for %s: %s; use it literally", bu, err)
-				resolvedAddrs = []string{host}
+				resolvedAddrs = []string{bu.Host}
 			} else {
 				resolvedAddrs = make([]string, len(addrs))
 				for i, addr := range addrs {
@@ -610,7 +611,7 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 			addrs, err := netutil.Resolver.LookupIPAddr(ctx, host)
 			if err != nil {
 				logger.Warnf("cannot discover backend IPs for %s: %s; use it literally", bu, err)
-				resolvedAddrs = []string{host}
+				resolvedAddrs = []string{bu.Host}
 			} else {
 				resolvedAddrs = make([]string, 0, len(addrs))
 				for _, addr := range addrs {
@@ -630,15 +631,14 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 		}
 		// sort resolvedAddrs, so they could be compared below in areEqualBackendURLs()
 		sort.Strings(resolvedAddrs)
-		hostToAddrs[host] = resolvedAddrs
+		hostToAddrs[hostPortKey] = resolvedAddrs
 	}
 	cancel()
 
 	// generate new backendURLs for the resolved IPs
 	busNew := newBackendURLs()
 	for _, bu := range up.busOriginal {
-		host := bu.Hostname()
-		for _, addr := range hostToAddrs[host] {
+		for _, addr := range hostToAddrs[bu.Host] {
 			buCopy := *bu
 			buCopy.Host = addr
 			busNew.add(&buCopy)

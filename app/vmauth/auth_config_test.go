@@ -1037,6 +1037,47 @@ func TestDiscoverBackendIPsWithoutEnableTCP6(t *testing.T) {
 	f(t, "http://vminsert.local", "10.0.10.13:", fr)
 }
 
+func TestDiscoverBackendIPsLookupFailurePreservesPort(t *testing.T) {
+	fr := newFakeResolver(nil, nil)
+	f := testBackendIPDiscovery
+	f(t, "http://backend.invalid:9428", "backend.invalid:9428", fr)
+	f(t, "http://backend.invalid", "backend.invalid", fr)
+	f(t, "http://[2001:db8::1]:9428", "[2001:db8::1]:9428", fr)
+	f(t, "http://srv+_vmselect._tcp.missing.:8481", "srv+_vmselect._tcp.missing.:8481", fr)
+	f(t, "http://srv+_vmselect._tcp.missing.", "srv+_vmselect._tcp.missing.", fr)
+}
+
+func TestDiscoverBackendIPsMultiplePortsSameHost(t *testing.T) {
+	setTCP6EnabledForTest(t, false)
+	origResolver := netutil.Resolver
+	defer func() {
+		netutil.Resolver = origResolver
+	}()
+	netutil.Resolver = newFakeResolver(nil, map[string][]net.IPAddr{
+		"backend.local": {
+			{IP: net.ParseIP("10.0.10.13")},
+		},
+	})
+
+	up := mustParseURLs([]string{
+		"http://backend.local:8428",
+		"http://backend.local:9428",
+	})
+	up.discoverBackendIPs = true
+	up.discoverBackendAddrsIfNeeded()
+
+	bus := up.bus.Load().bus
+	if len(bus) != 2 {
+		t.Fatalf("expected 2 backend urls; got %d", len(bus))
+	}
+	if got := bus[0].url.Host; got != "10.0.10.13:8428" {
+		t.Fatalf("expected first url host %q; got %q", "10.0.10.13:8428", got)
+	}
+	if got := bus[1].url.Host; got != "10.0.10.13:9428" {
+		t.Fatalf("expected second url host %q; got %q", "10.0.10.13:9428", got)
+	}
+}
+
 func newFakeResolver(srvResults map[string][]*net.SRV, ipResults map[string][]net.IPAddr) *fakeResolver {
 	return &fakeResolver{
 		Resolver:            &net.Resolver{},
