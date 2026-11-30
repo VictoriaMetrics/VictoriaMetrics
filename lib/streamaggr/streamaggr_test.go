@@ -493,27 +493,30 @@ func TestCleanupLabelsWaitsForPushInFlight(t *testing.T) {
 	checkNoLabelsUsers(t)
 	labels := []prompb.Label{{Name: "job", Value: "inflight-job"}, {Name: "pod", Value: "inflight-pod"}}
 
-	// A Push that compressed a key but didn't store it yet, for example because it waits for a slow flush.
-	gen := startPush()
-	key := lc.Compress(nil, labels)
-	for range 3 {
-		cleanupLabels()
-	}
-	// New labels take the freed idxs, so a freed label would decode to another one.
-	for i := range 100 {
-		lc.Compress(nil, []prompb.Label{{Name: "other", Value: fmt.Sprintf("inflight-%d", i)}})
-	}
-	if got := lc.Decompress(nil, key); !slices.Equal(got, labels) {
-		t.Fatalf("labels of a key compressed by a Push in flight changed; got %s; want %s", got, labels)
-	}
-	finishPush(gen)
+	// Free the labels of previous tests, so the check at the end counts only the labels of this test.
+	cleanupLabels()
+	cleanupLabels()
 
-	// Once the Push is done and no state holds its key, its labels are freed.
-	freed := 0
-	for range 3 {
-		freed += cleanupLabels()
-	}
-	if freed < len(labels) {
-		t.Fatalf("Cleanup freed %d labels after the Push was done; want at least %d", freed, len(labels))
+	// A Push that compressed a key but didn't store it yet, for example because it waits for a slow flush.
+	func() {
+		gen := startPush()
+		defer finishPush(gen)
+		key := lc.Compress(nil, labels)
+		for range 3 {
+			cleanupLabels()
+		}
+		// New labels take the freed idxs, so a freed label would decode to another one.
+		for i := range 100 {
+			lc.Compress(nil, []prompb.Label{{Name: "other", Value: fmt.Sprintf("inflight-%d", i)}})
+		}
+		if got := lc.Decompress(nil, key); !slices.Equal(got, labels) {
+			t.Fatalf("labels of a key compressed by a Push in flight changed; got %s; want %s", got, labels)
+		}
+	}()
+
+	// Once the Push is done and no state holds its key, the next cleanup frees its labels.
+	// It keeps the other labels, because Compress used them since the previous cleanup.
+	if freed := cleanupLabels(); freed != len(labels) {
+		t.Fatalf("Cleanup freed %d labels after the Push was done; want %d", freed, len(labels))
 	}
 }

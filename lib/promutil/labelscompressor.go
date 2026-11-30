@@ -1,7 +1,6 @@
 package promutil
 
 import (
-	"slices"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -176,13 +175,16 @@ func (lc *LabelsCompressor) Cleanup(markLiveKeys func(mark func(compressedLabels
 		}
 		return true
 	})
+	freed := len(idxs)
 	// Free in batches, so inserts wait for a short time only.
-	for batch := range slices.Chunk(idxs, 4096) {
-		lc.idxToLabel.free(batch)
+	for len(idxs) > 0 {
+		n := min(len(idxs), 4096)
+		lc.idxToLabel.free(idxs[:n])
+		idxs = idxs[n:]
 	}
 	lc.totalSizeBytes.Add(-sizeBytes)
-	lc.itemsCount.Add(-uint64(len(idxs)))
-	return len(idxs)
+	lc.itemsCount.Add(-uint64(freed))
+	return freed
 }
 
 func cloneLabel(label prompb.Label) prompb.Label {

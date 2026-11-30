@@ -1513,7 +1513,11 @@ func TestAggregatorsOutputUnchangedByLabelsCompressorCleanup(t *testing.T) {
 					}
 					// A resource lives for four steps. The first three also take turns, so each comes back after 80 seconds.
 					// So new labels take the idxs of freed labels while the state of gone resources is not stale yet.
-					for _, id := range []int{step / 4, (step / 4) % 3} {
+					ids := []int{step / 4}
+					if id := (step / 4) % 3; id != step/4 {
+						ids = append(ids, id)
+					}
+					for _, id := range ids {
 						tss = append(tss, prompb.TimeSeries{
 							Labels:  []prompb.Label{{Name: "__name__", Value: "requests_total"}, {Name: "resource_id", Value: fmt.Sprintf("r-%d", id)}},
 							Samples: []prompb.Sample{{Value: float64(step), Timestamp: ts}},

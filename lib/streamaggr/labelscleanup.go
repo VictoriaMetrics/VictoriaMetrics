@@ -37,7 +37,14 @@ func cleanupLabels() int {
 	}
 	freed := lc.Cleanup(func(mark func([]byte)) {
 		labelsUsers.Range(func(u, _ any) bool {
-			u.(labelsUser).markLabels(mark)
+			switch u := u.(type) {
+			case *aggregator:
+				u.markLabels(mark)
+			case *Deduplicator:
+				u.markLabels(mark)
+			default:
+				logger.Panicf("BUG: unexpected type in labelsUsers: %T", u)
+			}
 			return true
 		})
 	})
@@ -71,12 +78,6 @@ func startPush() uint64 {
 // finishPush ends a Push that startPush counted in gen.
 func finishPush(gen uint64) {
 	pushesInFlight[gen%2].Add(-1)
-}
-
-// labelsUser stores keys compressed with lc.
-type labelsUser interface {
-	// markLabels calls mark for the compressed labels of every key it stores.
-	markLabels(mark func(compressedLabels []byte))
 }
 
 // labelsUsers holds every running aggregator and deduplicator.
@@ -115,11 +116,6 @@ func (da *dedupAggr) markKeys(mark func(key string)) {
 	}
 }
 
-// inputKeysHolder is an aggrValue that stores input keys. Every output that stores input keys must implement it.
-type inputKeysHolder interface {
-	markInputKeys(mark func(key string))
-}
-
 // markLabels calls mark for the labels of every output key and every input key stored in ao.
 func (ao *aggrOutputs) markLabels(mark func([]byte)) {
 	markInputKey := func(key string) {
@@ -135,8 +131,16 @@ func (ao *aggrOutputs) markLabels(mark func([]byte)) {
 		av.mu.Lock()
 		for _, outputs := range [][]aggrValue{av.blue, av.green} {
 			for _, o := range outputs {
-				if h, ok := o.(inputKeysHolder); ok {
-					h.markInputKeys(markInputKey)
+				// Every output that stores input keys must be here.
+				switch o := o.(type) {
+				case *totalAggrValue:
+					o.markInputKeys(markInputKey)
+				case *increaseAggrValue:
+					o.markInputKeys(markInputKey)
+				case *rateAggrValue:
+					o.markInputKeys(markInputKey)
+				case *countSeriesAggrValue:
+					o.markInputKeys(markInputKey)
 				}
 			}
 		}
