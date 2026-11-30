@@ -16,6 +16,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/common"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/fslocal"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/fsnil"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/fsremote"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/formatutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/snapshot/snapshotutil"
@@ -140,6 +141,11 @@ func runBackup(src *fslocal.FS, dst common.RemoteFS, origin common.OriginFS, con
 
 	partsToCopy := common.PartsDifference(srcParts, dstParts)
 	originPartsToCopy := common.PartsIntersect(originParts, partsToCopy)
+	if fsr, ok := dst.(*fsremote.FS); ok {
+		if err := checkPartsInsideDir(fsr.Dir, originPartsToCopy); err != nil {
+			return err
+		}
+	}
 	copySize := getPartsSize(originPartsToCopy)
 	if err := copySrcParts(origin, dst, originPartsToCopy, concurrency); err != nil {
 		return fmt.Errorf("cannot server-side copy origin parts to dst: %w", err)
