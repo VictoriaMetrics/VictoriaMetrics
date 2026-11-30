@@ -68,6 +68,8 @@ func NewDeduplicator(pushFunc PushFunc, enableWindows bool, interval time.Durati
 
 	metrics.RegisterSet(ms)
 
+	labelsUsers.Store(d, nil)
+
 	d.wg.Go(func() {
 		d.runFlusher(pushFunc)
 	})
@@ -82,10 +84,15 @@ func (d *Deduplicator) MustStop() {
 
 	close(d.stopCh)
 	d.wg.Wait()
+	labelsUsers.Delete(d)
 }
 
 // Push pushes tss to d.
 func (d *Deduplicator) Push(tss []prompb.TimeSeries) {
+	// See pushesInFlight.
+	gen := startPush()
+	defer finishPush(gen)
+
 	ctx := getDeduplicatorPushCtx()
 	labels := &ctx.labels
 	buf := ctx.buf

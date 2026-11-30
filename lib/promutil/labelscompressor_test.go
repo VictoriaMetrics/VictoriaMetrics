@@ -1,6 +1,7 @@
 package promutil
 
 import (
+	"bytes"
 	"fmt"
 	"sync"
 	"testing"
@@ -120,4 +121,100 @@ func newTestSeries(seriesCount, labelsPerSeries int) [][]prompb.Label {
 		series[i] = labels
 	}
 	return series
+}
+
+func noLiveKeys(func([]byte)) {}
+
+func TestLabelsCompressorCleanupFreesUnusedLabels(t *testing.T) {
+	var lc LabelsCompressor
+	for _, labels := range newTestSeries(1000, 10) {
+		lc.Compress(nil, labels)
+	}
+	itemsBefore, sizeBefore := lc.ItemsCount(), lc.SizeBytes()
+	if itemsBefore == 0 {
+		t.Fatalf("expected items after compressing")
+	}
+
+	// The first Cleanup sees the labels used since the previous one, so it keeps them.
+	if freed := lc.Cleanup(noLiveKeys); freed != 0 {
+		t.Fatalf("first Cleanup freed %d labels; want 0", freed)
+	}
+	if freed := lc.Cleanup(noLiveKeys); freed != int(itemsBefore) {
+		t.Fatalf("second Cleanup freed %d labels; want %d", freed, itemsBefore)
+	}
+	if n := lc.ItemsCount(); n != 0 {
+		t.Fatalf("ItemsCount after freeing everything = %d; want 0", n)
+	}
+	if lc.SizeBytes() >= sizeBefore {
+		t.Fatalf("SizeBytes did not shrink: before=%d after=%d", sizeBefore, lc.SizeBytes())
+	}
+
+	// New labels reuse the freed idxs and must decode correctly.
+	nextIdxBefore := lc.idxToLabel.nextIdx
+	for _, labels := range newTestSeries(100, 10) {
+		labels = append(labels, prompb.Label{Name: "generation", Value: "2"})
+		got := lc.Decompress(nil, lc.Compress(nil, labels))
+		if labelsToString(got) != labelsToString(labels) {
+			t.Fatalf("unexpected labels after reuse; got %s; want %s", labelsToString(got), labelsToString(labels))
+		}
+	}
+	if lc.idxToLabel.nextIdx != nextIdxBefore {
+		t.Fatalf("new labels allocated fresh idxs (%d -> %d) instead of reusing freed ones", nextIdxBefore, lc.idxToLabel.nextIdx)
+	}
+}
+
+func TestLabelsCompressorCleanupKeepsLabelsOfLiveKeys(t *testing.T) {
+	var lc LabelsCompressor
+	labels := []prompb.Label{{Name: "job", Value: "api"}, {Name: "pod", Value: "api-7d9f-x2"}}
+	key := lc.Compress(nil, labels)
+	markKey := func(mark func([]byte)) {
+		mark(key)
+	}
+	for i := range 10 {
+		if freed := lc.Cleanup(markKey); freed != 0 {
+			t.Fatalf("Cleanup #%d freed %d labels of a live key", i+1, freed)
+		}
+	}
+	if got := lc.Decompress(nil, key); labelsToString(got) != labelsToString(labels) {
+		t.Fatalf("unexpected labels; got %s; want %s", labelsToString(got), labelsToString(labels))
+	}
+	// The same labels get the same key while they are kept.
+	if got := lc.Compress(nil, labels); !bytes.Equal(got, key) {
+		t.Fatalf("key of kept labels changed")
+	}
+	// Once the key is gone, the labels are freed.
+	lc.Cleanup(noLiveKeys)
+	if freed := lc.Cleanup(noLiveKeys); freed != len(labels) {
+		t.Fatalf("Cleanup freed %d labels after the key was gone; want %d", freed, len(labels))
+	}
+}
+
+func TestLabelsCompressorCleanupKeepsKeysOfUsedLabels(t *testing.T) {
+	var lc LabelsCompressor
+	labels := []prompb.Label{{Name: "job", Value: "api"}, {Name: "instance", Value: "10.0.0.1:9100"}}
+	key := lc.Compress(nil, labels)
+	for i := range 10 {
+		lc.Cleanup(noLiveKeys)
+		if got := lc.Compress(nil, labels); !bytes.Equal(got, key) {
+			t.Fatalf("key of a label used every period changed after %d Cleanups", i+1)
+		}
+	}
+}
+
+func TestLabelsCompressorCompressReinsertsFreedLabel(t *testing.T) {
+	var lc LabelsCompressor
+	labels := []prompb.Label{{Name: "job", Value: "api"}}
+	key := lc.Compress(nil, labels)
+
+	// Cleanup marks an entry freed before it removes it from labelToIdx.
+	// A Compress that finds the entry in between must insert the label again with a new idx.
+	v, _ := lc.labelToIdx.Load(labels[0])
+	v.(*labelEntry).state.Store(labelFreed)
+	newKey := lc.Compress(nil, labels)
+	if bytes.Equal(newKey, key) {
+		t.Fatalf("Compress used the idx of a freed label")
+	}
+	if got := lc.Decompress(nil, newKey); labelsToString(got) != labelsToString(labels) {
+		t.Fatalf("unexpected labels; got %s; want %s", labelsToString(got), labelsToString(labels))
+	}
 }

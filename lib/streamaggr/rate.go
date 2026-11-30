@@ -217,3 +217,9 @@ func (ac *rateAggrConfig) getSuffix() string {
 	}
 	return "rate_sum"
 }
+
+func (av *rateAggrValue) markInputKeys(mark func(key string)) {
+	for key := range av.shared {
+		mark(key)
+	}
+}
