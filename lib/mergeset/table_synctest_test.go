@@ -14,6 +14,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs/fsutil"
 )
 
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11989
 func TestTableInmemoryMergeWithWaitingWriters(t *testing.T) {
 	path := t.TempDir()
 	// Initialize the process-wide filesystem channel outside the synctest bubble.
