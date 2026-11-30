@@ -132,6 +132,12 @@ func runBackup(src *fslocal.FS, dst common.RemoteFS, origin common.OriginFS, con
 	}
 	logger.Infof("obtained %d parts from origin %s", len(originParts), origin)
 
+	if fsr, ok := dst.(*fsremote.FS); ok {
+		if err := checkPartsInsideDir(fsr.Dir, originParts); err != nil {
+			return err
+		}
+	}
+
 	backupSize := getPartsSize(srcParts)
 	partsToDelete := common.PartsDifference(dstParts, srcParts)
 	deleteSize := getPartsSize(partsToDelete)
@@ -141,11 +147,6 @@ func runBackup(src *fslocal.FS, dst common.RemoteFS, origin common.OriginFS, con
 
 	partsToCopy := common.PartsDifference(srcParts, dstParts)
 	originPartsToCopy := common.PartsIntersect(originParts, partsToCopy)
-	if fsr, ok := dst.(*fsremote.FS); ok {
-		if err := checkPartsInsideDir(fsr.Dir, originPartsToCopy); err != nil {
-			return err
-		}
-	}
 	copySize := getPartsSize(originPartsToCopy)
 	if err := copySrcParts(origin, dst, originPartsToCopy, concurrency); err != nil {
 		return fmt.Errorf("cannot server-side copy origin parts to dst: %w", err)

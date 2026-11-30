@@ -71,6 +71,12 @@ func runCopy(src common.OriginFS, dst common.RemoteFS, concurrency int) error {
 	}
 	logger.Infof("obtained %d parts from src %s", len(srcParts), src)
 
+	if fsr, ok := dst.(*fsremote.FS); ok {
+		if err := checkPartsInsideDir(fsr.Dir, srcParts); err != nil {
+			return err
+		}
+	}
+
 	dstParts, err := dst.ListParts()
 	if err != nil {
 		return fmt.Errorf("cannot list dst parts: %w", err)
@@ -85,11 +91,6 @@ func runCopy(src common.OriginFS, dst common.RemoteFS, concurrency int) error {
 	}
 
 	partsToCopy := common.PartsDifference(srcParts, dstParts)
-	if fsr, ok := dst.(*fsremote.FS); ok {
-		if err := checkPartsInsideDir(fsr.Dir, partsToCopy); err != nil {
-			return err
-		}
-	}
 	copySize := getPartsSize(partsToCopy)
 	if err := copySrcParts(src, dst, partsToCopy, concurrency); err != nil {
 		return fmt.Errorf("cannot server-side copy parts from src to dst: %w", err)
