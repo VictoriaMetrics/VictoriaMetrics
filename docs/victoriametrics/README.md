@@ -1926,6 +1926,9 @@ The following service endpoints may require protection:
 * `-metricNamesStatsResetAuthKey` for protecting the `/api/v1/admin/status/metric_names_stats/reset` endpoint, used for [Metric Names Tracker](#track-ingested-metrics-usage).
 * `-denyQueryTracing` for disallowing [query tracing](#query-tracing).
 
+The auth key for `-*AuthKey` flags can be passed either via `authKey` query arg or via `Authorization: Bearer <authKey>` request header.
+The query arg takes precedence if both are set.
+
 Explicitly set internal network interface for TCP and UDP ports for data ingestion with Graphite and OpenTSDB formats.
 For example, substitute `-graphiteListenAddr=:2003` with `-graphiteListenAddr=<internal_iface_ip>:2003`. This protects from unexpected requests from untrusted network interfaces.
 
