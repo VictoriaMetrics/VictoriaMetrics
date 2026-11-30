@@ -150,7 +150,7 @@ func parseInstancesResponse(data []byte) (*InstancesResponse, error) {
 }
 
 func (inst *Instance) appendTargetLabels(ms []*promutil.Labels, ownerID, region string, port int, azMap map[string]string) []*promutil.Labels {
-	defaultIPv6Addr, _, ipv6Addrs := inst.getIPv6Addresses()
+	defaultIPv6Addr, primaryIPv6Addrs, ipv6Addrs := inst.getIPv6Addresses()
 	if len(inst.PrivateIPAddress) == 0 && len(defaultIPv6Addr) == 0 {
 		// Cannot scrape instance without IP address
 		return ms
@@ -166,6 +166,9 @@ func (inst *Instance) appendTargetLabels(ms []*promutil.Labels, ownerID, region 
 	m.Add("__meta_ec2_ami", inst.ImageID)
 	m.Add("__meta_ec2_availability_zone", inst.Placement.AvailabilityZone)
 	m.Add("__meta_ec2_availability_zone_id", azMap[inst.Placement.AvailabilityZone])
+	if len(defaultIPv6Addr) > 0 {
+		m.Add("__meta_ec2_default_ipv6_address", defaultIPv6Addr)
+	}
 	m.Add("__meta_ec2_instance_id", inst.ID)
 	m.Add("__meta_ec2_instance_lifecycle", inst.Lifecycle)
 	m.Add("__meta_ec2_instance_state", inst.State.Name)
@@ -195,6 +198,9 @@ func (inst *Instance) appendTargetLabels(ms []*promutil.Labels, ownerID, region 
 		// We surround the separated list with the separator as well. This way regular expressions
 		// in relabeling rules don't have to consider tag positions.
 		m.Add("__meta_ec2_subnet_id", ","+strings.Join(subnets, ",")+",")
+		if len(primaryIPv6Addrs) > 0 {
+			m.Add("__meta_ec2_primary_ipv6_addresses", ","+strings.Join(primaryIPv6Addrs, ",")+",")
+		}
 		if len(ipv6Addrs) > 0 {
 			m.Add("__meta_ec2_ipv6_addresses", ","+strings.Join(ipv6Addrs, ",")+",")
 		}
