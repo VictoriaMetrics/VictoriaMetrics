@@ -467,15 +467,22 @@ func (s *Storage) MustCreateSnapshot() string {
 }
 
 func (s *Storage) mustGetSnapshotsCount() int {
-	snapshotNames, _ := s.MustListSnapshots()
+	snapshotNames := s.MustListSnapshots()
 	return len(snapshotNames)
 }
 
-// MustListSnapshots returns sorted names of completed and partial snapshots.
+// MustListSnapshots returns the sorted names of complete snapshots.
+func (s *Storage) MustListSnapshots() []string {
+	snapshots, _ := s.MustListAllSnapshots()
+	return snapshots
+}
+
+// MustListAllSnapshots returns the sorted names of complete snapshots
+// and the sorted names of partial snapshots, respectively.
 //
 // The method panics in case of any error since it does not accept any user
 // input and therefore the error is not recoverable.
-func (s *Storage) MustListSnapshots() ([]string, []string) {
+func (s *Storage) MustListAllSnapshots() ([]string, []string) {
 	snapshotsPath := filepath.Join(s.path, snapshotsDirname)
 	d, err := os.Open(snapshotsPath)
 	if err != nil {
@@ -535,7 +542,7 @@ func (s *Storage) deleteSnapshotLocked(snapshotName string) {
 // input and indicates a bug in storage or a problem with the underlying file
 // system.
 func (s *Storage) MustDeleteStaleSnapshots(maxAge time.Duration) {
-	snapshots, partialSnapshots := s.MustListSnapshots()
+	snapshots, partialSnapshots := s.MustListAllSnapshots()
 	expireDeadline := time.Now().UTC().Add(-maxAge)
 	isExpired := func(snapshotName string) bool {
 		t, err := snapshotutil.Time(snapshotName)
@@ -547,7 +554,7 @@ func (s *Storage) MustDeleteStaleSnapshots(maxAge time.Duration) {
 	for _, snapshotName := range snapshots {
 		if isExpired(snapshotName) {
 			if err := s.DeleteSnapshot(snapshotName); err != nil {
-				// Panic because MustListSnapshots() is expected to return valid
+				// Panic because MustListAllSnapshots() returns valid
 				// snapshot names only and DeleteSnapshot() fails only if the
 				// snapshot name is invalid.
 				logger.Panicf("BUG: cannot delete snapshot %q: %v", snapshotName, err)

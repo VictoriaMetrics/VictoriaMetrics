@@ -513,7 +513,7 @@ func (vms *VMStorage) GetMetadataRecords(ctx context.Context, qt *querytracer.Tr
 //
 // Callers must wrap the call with wg.Add(1)...wg.Done().
 func (vms *VMStorage) deleteSnapshot(snapshotName string) error {
-	snapshots, partialSnapshots := vms.s.MustListSnapshots()
+	snapshots, partialSnapshots := vms.s.MustListAllSnapshots()
 	for _, snName := range append(snapshots, partialSnapshots...) {
 		if snName == snapshotName {
 			if err := vms.s.DeleteSnapshot(snName); err != nil {

@@ -1652,7 +1652,7 @@ func testStorageAddRows(rng *rand.Rand, s *Storage) error {
 	snapshotName := s.MustCreateSnapshot()
 
 	// Verify the snapshot is visible
-	snapshots, _ := s.MustListSnapshots()
+	snapshots := s.MustListSnapshots()
 	if !containsString(snapshots, snapshotName) {
 		return fmt.Errorf("cannot find snapshot %q in %q", snapshotName, snapshots)
 	}
@@ -1692,7 +1692,7 @@ func testStorageAddRows(rng *rand.Rand, s *Storage) error {
 	if err := s.DeleteSnapshot(snapshotName); err != nil {
 		return fmt.Errorf("cannot delete snapshot %q: %w", snapshotName, err)
 	}
-	snapshots, _ = s.MustListSnapshots()
+	snapshots = s.MustListSnapshots()
 	if containsString(snapshots, snapshotName) {
 		return fmt.Errorf("snapshot %q must be deleted, but is still visible in %q", snapshotName, snapshots)
 	}
@@ -1743,7 +1743,7 @@ func TestStorageSnapshots_CreateListDelete(t *testing.T) {
 
 	snapshotName := s.MustCreateSnapshot()
 	assertListSnapshots := func(want []string) {
-		got, _ := s.MustListSnapshots()
+		got := s.MustListSnapshots()
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Fatalf("unexpected snapshot list (-want, +got):\n%s", diff)
 		}
@@ -1842,7 +1842,7 @@ func TestStorageDeleteStaleSnapshots(t *testing.T) {
 	stalePartialPath := filepath.Join(path, snapshotsDirname, creatingSnapshotPrefix+stalePartialName)
 	fs.MustMkdirFailIfExist(stalePartialPath)
 
-	_, partialSnapshots := s.MustListSnapshots()
+	_, partialSnapshots := s.MustListAllSnapshots()
 	if !slices.Equal(partialSnapshots, []string{stalePartialName}) {
 		t.Fatalf("expecting partial snapshot %q; got %q", stalePartialName, partialSnapshots)
 	}
@@ -1850,7 +1850,7 @@ func TestStorageDeleteStaleSnapshots(t *testing.T) {
 	if fs.IsPathExist(stalePartialPath) {
 		t.Fatalf("stale partial snapshot directory %q still exists", stalePartialPath)
 	}
-	_, partialSnapshots = s.MustListSnapshots()
+	_, partialSnapshots = s.MustListAllSnapshots()
 	if len(partialSnapshots) != 0 {
 		t.Fatalf("expecting no partial snapshot; got %q", partialSnapshots)
 	}
@@ -1860,7 +1860,7 @@ func TestStorageDeleteStaleSnapshots(t *testing.T) {
 
 	s.MustDeleteStaleSnapshots(maxAge)
 
-	snapshots, _ := s.MustListSnapshots()
+	snapshots := s.MustListSnapshots()
 	if len(snapshots) != 1 {
 		t.Fatalf("expecting one snapshot; got %q", snapshots)
 	}
@@ -1872,7 +1872,7 @@ func TestStorageDeleteStaleSnapshots(t *testing.T) {
 	time.Sleep(2 * time.Nanosecond)
 	s.MustDeleteStaleSnapshots(time.Nanosecond)
 
-	snapshots, _ = s.MustListSnapshots()
+	snapshots = s.MustListSnapshots()
 	if len(snapshots) != 0 {
 		t.Fatalf("expecting zero snapshots; got %q", snapshots)
 	}
