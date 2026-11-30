@@ -41,6 +41,16 @@ groups:
           summary: "Vmagent fails to scrape one or more targets"
           description: "Job \"{{ $labels.job }}\" on instance {{ $labels.instance }} fails to scrape targets for last 15m"
 
+      - alert: TooManyMissedScrapes
+        expr: rate(vm_promscrape_scrapes_missed_total[5m]) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Vmagent on instance {{ $labels.instance }} is skipping scheduled scrapes"
+          description: "Job \"{{ $labels.job }}\" on instance {{ $labels.instance }} has been skipping scheduled scrapes for the last 15m because previous scrapes took too long to complete.
+            It can be caused by high CPU usage, the growing persistent queue, or high network latency between vmagent and the scrape targets."
+
       - alert: ScrapePoolHasNoTargets
         expr: sum(vm_promscrape_scrape_pool_targets) without (status, instance, pod) == 0
         for: 30m

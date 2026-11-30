@@ -26,6 +26,7 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/): add the `vm_promscrape_scrapes_missed_total` counter to track skipped scheduled scrapes across all targets. Add the `TooManyMissedScrapes` alert rule to detect the missed scrapes. See [#11882](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11882).
 * FEATURE: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): improve performance of the [MetricsQL](https://docs.victoriametrics.com/victoriametrics/metricsql/) `or` operator when both sides contain series with matching labels. The speedup is bigger for queries over many points and for queries like `a or on(job) b`, where many series share the same matching labels. See [#10374](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/10374).
 * FEATURE: [vmctl](https://docs.victoriametrics.com/victoriametrics/vmctl/): use the same HTTP auth implementation as other VictoriaMetrics components for the `--vm-*`, `--vm-native-src-*` and `--vm-native-dst-*` auth flags. A `Host` header set via `--vm-headers`, `--vm-native-src-headers` or `--vm-native-dst-headers` is now applied to requests. Previously it was silently ignored. See [#11954](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/11954).
 
