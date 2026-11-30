@@ -167,11 +167,61 @@ func TestParseInstancesResponse(t *testing.T) {
                                     </association>
                                 </item>
                             </privateIpAddressesSet>
+							<ipv6AddressesSet>
+								<item>
+									<ipv6Address>2001:db8:cfc3:103c:fd0f:b3a5:cdd0:a4b2</ipv6Address>
+									<isPrimaryIpv6>true</isPrimaryIpv6>
+								</item>
+								<item>
+									<ipv6Address>2001:db8:6fd7:fc29:64a3:dbea:2232:abc7</ipv6Address>
+									<isPrimaryIpv6>false</isPrimaryIpv6>
+								</item>
+							</ipv6AddressesSet>
+                        </item>
+                        <item>
+                            <networkInterfaceId>eni-b6d6b8557400796ab</networkInterfaceId>
+                            <subnetId>subnet-57044c3e</subnetId>
+                            <vpcId>vpc-f1eaad99</vpcId>
+                            <description/>
+                            <ownerId>793614593844</ownerId>
+                            <status>in-use</status>
+                            <macAddress>e4:d7:52:da:44:16</macAddress>
+                            <privateIpAddress/>
+                            <groupSet>
+                                <item>
+                                    <groupId>sg-05d74e4e8551bd020</groupId>
+                                    <groupName>launch-wizard-1</groupName>
+                                </item>
+                            </groupSet>
+                            <attachment>
+                                <attachmentId>eni-attach-36975bf35a621e5a0</attachmentId>
+                                <deviceIndex>3</deviceIndex>
+                                <status>attached</status>
+                                <attachTime>2020-04-27T09:19:26.000Z</attachTime>
+                                <deleteOnTermination>false</deleteOnTermination>
+                                <networkCardIndex>0</networkCardIndex>
+                            </attachment>
+							<privateIpAddressesSet/>
+							<ipv6AddressesSet>
+								<item>
+									<ipv6Address>2001:db8:b2eb:7c33:af23:6a89:312a:4694</ipv6Address>
+									<isPrimaryIpv6>true</isPrimaryIpv6>
+								</item>
+								<item>
+									<ipv6Address>2001:db8:3ab:1f77:f609:6ea:ecf0:86c1</ipv6Address>
+									<isPrimaryIpv6>false</isPrimaryIpv6>
+								</item>
+							</ipv6AddressesSet>
+                            <interfaceType>interface</interfaceType>
+                            <operator>
+                               <managed>false</managed>
+                            </operator>
                         </item>
                     </networkInterfaceSet>
                     <ebsOptimized>false</ebsOptimized>
-		    <instanceLifecycle>spot</instanceLifecycle>
-		    <platform>windows</platform>
+                    <instanceLifecycle>spot</instanceLifecycle>
+                    <platform>windows</platform>
+                    <ipv6Address>2001:db8:35e1:5a80:8dcb:7cda:a7e1:cbb7</ipv6Address>
                 </item>
             </instancesSet>
         </item>
@@ -212,6 +262,41 @@ func TestParseInstancesResponse(t *testing.T) {
 									Items: []NetworkInterface{
 										{
 											SubnetID: "subnet-57044c3e",
+											Attachment: NetworkInterfaceAttachment{
+												AttachmentID: "eni-attach-030cc2cdffe745682",
+												DeviceIndex:  0,
+											},
+											IPv6AddressesSet: Ipv6AddressesSet{
+												Items: []InstanceIPv6Address{
+													{
+														IPv6Address:   "2001:db8:cfc3:103c:fd0f:b3a5:cdd0:a4b2",
+														IsPrimaryIPv6: true,
+													},
+													{
+														IPv6Address:   "2001:db8:6fd7:fc29:64a3:dbea:2232:abc7",
+														IsPrimaryIPv6: false,
+													},
+												},
+											},
+										},
+										{
+											SubnetID: "subnet-57044c3e",
+											Attachment: NetworkInterfaceAttachment{
+												AttachmentID: "eni-attach-36975bf35a621e5a0",
+												DeviceIndex:  3,
+											},
+											IPv6AddressesSet: Ipv6AddressesSet{
+												Items: []InstanceIPv6Address{
+													{
+														IPv6Address:   "2001:db8:b2eb:7c33:af23:6a89:312a:4694",
+														IsPrimaryIPv6: true,
+													},
+													{
+														IPv6Address:   "2001:db8:3ab:1f77:f609:6ea:ecf0:86c1",
+														IsPrimaryIPv6: false,
+													},
+												},
+											},
 										},
 									},
 								},
@@ -252,6 +337,7 @@ func TestParseInstancesResponse(t *testing.T) {
 			"__meta_ec2_instance_lifecycle":   "spot",
 			"__meta_ec2_instance_state":       "running",
 			"__meta_ec2_instance_type":        "t2.micro",
+			"__meta_ec2_ipv6_addresses":       ",2001:db8:cfc3:103c:fd0f:b3a5:cdd0:a4b2,2001:db8:6fd7:fc29:64a3:dbea:2232:abc7,2001:db8:b2eb:7c33:af23:6a89:312a:4694,2001:db8:3ab:1f77:f609:6ea:ecf0:86c1,",
 			"__meta_ec2_owner_id":             "793614593844",
 			"__meta_ec2_platform":             "windows",
 			"__meta_ec2_primary_subnet_id":    "subnet-57044c3e",
@@ -266,4 +352,131 @@ func TestParseInstancesResponse(t *testing.T) {
 		}),
 	}
 	discoveryutil.TestEqualLabelss(t, labelss, expectedLabels)
+}
+
+func TestInstanceGetIPv6Addresses(t *testing.T) {
+	f := func(nis []NetworkInterface, defaultExpected string, primaryExpected, allExpected []string) {
+		t.Helper()
+
+		inst := Instance{
+			VPCID: "vpc-1",
+			NetworkInterfaceSet: NetworkInterfaceSet{
+				Items: nis,
+			},
+		}
+		defaultIPv6Addr, primaryIPv6Addrs, ipv6Addrs := inst.getIPv6Addresses()
+		if defaultIPv6Addr != defaultExpected {
+			t.Fatalf("unexpected default IPv6 address; got %q; want %q", defaultIPv6Addr, defaultExpected)
+		}
+		if !reflect.DeepEqual(primaryIPv6Addrs, primaryExpected) {
+			t.Fatalf("unexpected primary IPv6 addresses; got %q; want %q", primaryIPv6Addrs, primaryExpected)
+		}
+		if !reflect.DeepEqual(ipv6Addrs, allExpected) {
+			t.Fatalf("unexpected IPv6 addresses; got %q; want %q", ipv6Addrs, allExpected)
+		}
+	}
+	ni := func(subnetID string, deviceIndex int, addrs ...InstanceIPv6Address) NetworkInterface {
+		var attachment NetworkInterfaceAttachment
+		if deviceIndex >= 0 {
+			attachment = NetworkInterfaceAttachment{
+				AttachmentID: "some-id",
+				DeviceIndex:  deviceIndex,
+			}
+		}
+		return NetworkInterface{
+			SubnetID:   subnetID,
+			Attachment: attachment,
+			IPv6AddressesSet: Ipv6AddressesSet{
+				Items: addrs,
+			},
+		}
+	}
+	primary := func(addr string) InstanceIPv6Address {
+		return InstanceIPv6Address{IPv6Address: addr, IsPrimaryIPv6: true}
+	}
+	secondary := func(addr string) InstanceIPv6Address {
+		return InstanceIPv6Address{IPv6Address: addr}
+	}
+
+	// no network interfaces
+	f(nil, "", nil, nil)
+
+	// no IPv6 addresses
+	f([]NetworkInterface{ni("subnet-1", 0)}, "", nil, nil)
+
+	// no primary IPv6 address: the first IPv6 address is the default
+	f([]NetworkInterface{
+		ni("subnet-1", 0, secondary("2001:db8::1"), secondary("2001:db8::2")),
+	}, "2001:db8::1", nil, []string{"2001:db8::1", "2001:db8::2"})
+
+	// the primary IPv6 address takes precedence over other addresses
+	f([]NetworkInterface{
+		ni("subnet-1", 0, secondary("2001:db8::1"), primary("2001:db8::2")),
+	}, "2001:db8::2", []string{"2001:db8::2"}, []string{"2001:db8::1", "2001:db8::2"})
+
+	// primary IPv6 addresses are placed at their device index
+	f([]NetworkInterface{
+		ni("subnet-1", 2, primary("2001:db8::2")),
+		ni("subnet-1", 1, primary("2001:db8::1")),
+	}, "2001:db8::1", []string{"", "2001:db8::1", "2001:db8::2"}, []string{"2001:db8::2", "2001:db8::1"})
+
+	// primary IPv6 addresses without device index are not primary
+	f([]NetworkInterface{
+		ni("subnet-1", -1, primary("2001:db8::1")),
+		ni("subnet-1", -1, primary("2001:db8::2")),
+	}, "2001:db8::1", nil, []string{"2001:db8::1", "2001:db8::2"})
+
+	// network interfaces without subnet and empty addresses are skipped
+	f([]NetworkInterface{
+		ni("", 0, primary("2001:db8::1")),
+		ni("subnet-1", 1, primary("")),
+	}, "", nil, nil)
+}
+
+func TestInstanceAppendTargetLabelsAddress(t *testing.T) {
+	f := func(inst Instance, addrExpected string) {
+		t.Helper()
+
+		labelss := inst.appendTargetLabels(nil, "owner-1", "region-a", 80, nil)
+		if addrExpected == "" {
+			if len(labelss) != 0 {
+				t.Fatalf("expected no targets; got %d", len(labelss))
+			}
+			return
+		}
+		if len(labelss) != 1 {
+			t.Fatalf("expected 1 target; got %d", len(labelss))
+		}
+		if addr := labelss[0].Get("__address__"); addr != addrExpected {
+			t.Fatalf("unexpected __address__; got %q; want %q", addr, addrExpected)
+		}
+	}
+	ipv6NI := NetworkInterface{
+		SubnetID: "subnet-1",
+		Attachment: NetworkInterfaceAttachment{
+			AttachmentID: "eni-attach-1",
+			DeviceIndex:  0,
+		},
+		IPv6AddressesSet: Ipv6AddressesSet{
+			Items: []InstanceIPv6Address{
+				{IPv6Address: "2001:db8::1", IsPrimaryIPv6: true},
+			},
+		},
+	}
+
+	// no IPv4 and no IPv6 addresses
+	f(Instance{VPCID: "vpc-1"}, "")
+
+	// IPv6-only
+	f(Instance{
+		VPCID:               "vpc-1",
+		NetworkInterfaceSet: NetworkInterfaceSet{Items: []NetworkInterface{ipv6NI}},
+	}, "[2001:db8::1]:80")
+
+	// dual-stack instance
+	f(Instance{
+		PrivateIPAddress:    "10.0.0.1",
+		VPCID:               "vpc-1",
+		NetworkInterfaceSet: NetworkInterfaceSet{Items: []NetworkInterface{ipv6NI}},
+	}, "10.0.0.1:80")
 }

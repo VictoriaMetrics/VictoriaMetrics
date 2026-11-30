@@ -108,13 +108,26 @@ type NetworkInterfaceSet struct {
 
 // NetworkInterface represents NetworkInterface from https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceNetworkInterface.html
 type NetworkInterface struct {
-	SubnetID         string           `xml:"subnetId"`
-	IPv6AddressesSet Ipv6AddressesSet `xml:"ipv6AddressesSet"`
+	SubnetID         string                     `xml:"subnetId"`
+	Attachment       NetworkInterfaceAttachment `xml:"attachment"`
+	IPv6AddressesSet Ipv6AddressesSet           `xml:"ipv6AddressesSet"`
+}
+
+// NetworkInterfaceAttachment represents InstanceNetworkInterfaceAttachment from https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceNetworkInterfaceAttachment.html
+type NetworkInterfaceAttachment struct {
+	AttachmentID string `xml:"attachmentId"`
+	DeviceIndex  int    `xml:"deviceIndex"`
 }
 
 // Ipv6AddressesSet represents ipv6AddressesSet from https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceNetworkInterface.html
 type Ipv6AddressesSet struct {
-	Items []string `xml:"item"`
+	Items []InstanceIPv6Address `xml:"item"`
+}
+
+// InstanceIPv6Address represents InstanceIpv6Address from https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceIpv6Address.html
+type InstanceIPv6Address struct {
+	IPv6Address   string `xml:"ipv6Address"`
+	IsPrimaryIPv6 bool   `xml:"isPrimaryIpv6"`
 }
 
 // TagSet represents TagSet from https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_Instance.html
@@ -137,11 +150,16 @@ func parseInstancesResponse(data []byte) (*InstancesResponse, error) {
 }
 
 func (inst *Instance) appendTargetLabels(ms []*promutil.Labels, ownerID, region string, port int, azMap map[string]string) []*promutil.Labels {
-	if len(inst.PrivateIPAddress) == 0 {
-		// Cannot scrape instance without private IP address
+	defaultIPv6Addr, _, ipv6Addrs := inst.getIPv6Addresses()
+	if len(inst.PrivateIPAddress) == 0 && len(defaultIPv6Addr) == 0 {
+		// Cannot scrape instance without IP address
 		return ms
 	}
-	addr := discoveryutil.JoinHostPort(inst.PrivateIPAddress, port)
+	instanceAddr := inst.PrivateIPAddress
+	if len(instanceAddr) == 0 {
+		instanceAddr = defaultIPv6Addr
+	}
+	addr := discoveryutil.JoinHostPort(instanceAddr, port)
 	m := promutil.NewLabels(24)
 	m.Add("__address__", addr)
 	m.Add("__meta_ec2_architecture", inst.Architecture)
@@ -164,7 +182,6 @@ func (inst *Instance) appendTargetLabels(ms []*promutil.Labels, ownerID, region 
 	if len(inst.VPCID) > 0 {
 		subnets := make([]string, 0, len(inst.NetworkInterfaceSet.Items))
 		seenSubnets := make(map[string]bool, len(inst.NetworkInterfaceSet.Items))
-		var ipv6Addrs []string
 		for _, ni := range inst.NetworkInterfaceSet.Items {
 			if len(ni.SubnetID) == 0 {
 				continue
@@ -174,8 +191,6 @@ func (inst *Instance) appendTargetLabels(ms []*promutil.Labels, ownerID, region 
 				seenSubnets[ni.SubnetID] = true
 				subnets = append(subnets, ni.SubnetID)
 			}
-			// Collect ipv6 addresses
-			ipv6Addrs = append(ipv6Addrs, ni.IPv6AddressesSet.Items...)
 		}
 		// We surround the separated list with the separator as well. This way regular expressions
 		// in relabeling rules don't have to consider tag positions.
@@ -192,4 +207,40 @@ func (inst *Instance) appendTargetLabels(ms []*promutil.Labels, ownerID, region 
 	}
 	ms = append(ms, m)
 	return ms
+}
+
+// getIPv6Addresses returns IPv6 related information in Prometheus compatible way.
+// See https://github.com/prometheus/prometheus/blob/02e7eb9b76b6dbec913138a7c18d48967b06b025/discovery/aws/ec2.go#L487
+func (inst *Instance) getIPv6Addresses() (string, []string, []string) {
+	var primaryIPv6Addrss []string
+	var ipv6Addrss []string
+	for _, ni := range inst.NetworkInterfaceSet.Items {
+		if len(ni.SubnetID) == 0 {
+			continue
+		}
+		for _, a := range ni.IPv6AddressesSet.Items {
+			if len(a.IPv6Address) == 0 {
+				continue
+			}
+			ipv6Addrss = append(ipv6Addrss, a.IPv6Address)
+			if !a.IsPrimaryIPv6 || len(ni.Attachment.AttachmentID) == 0 || ni.Attachment.DeviceIndex < 0 {
+				continue
+			}
+			// AWS device index doesn't not depend on NetworkInterfaceSet.Items.
+			// But the order matters for Prometheus compatability, so extend slice size.
+			for len(primaryIPv6Addrss) <= ni.Attachment.DeviceIndex {
+				primaryIPv6Addrss = append(primaryIPv6Addrss, "")
+			}
+			primaryIPv6Addrss[ni.Attachment.DeviceIndex] = a.IPv6Address
+		}
+	}
+	if len(ipv6Addrss) == 0 {
+		return "", nil, nil
+	}
+	for _, addr := range primaryIPv6Addrss {
+		if len(addr) > 0 {
+			return addr, primaryIPv6Addrss, ipv6Addrss
+		}
+	}
+	return ipv6Addrss[0], primaryIPv6Addrss, ipv6Addrss
 }
