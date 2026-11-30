@@ -2,12 +2,14 @@ package flagutil
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"strings"
 	"sync/atomic"
+	"unicode"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fasttime"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs/fscore"
@@ -24,8 +26,7 @@ func NewPassword(name, description string) *Password {
 	p := &Password{
 		flagname: name,
 	}
-	s := ""
-	p.value.Store(&s)
+	p.storeValue("")
 	flag.Var(p, name, description)
 	return p
 }
@@ -37,7 +38,7 @@ func NewPassword(name, description string) *Password {
 type Password struct {
 	nextRefreshTimestamp atomic.Uint64
 
-	value atomic.Pointer[string]
+	values atomic.Pointer[[]string]
 
 	// flagname is the name of the flag
 	flagname string
@@ -51,14 +52,17 @@ func (p *Password) Name() string {
 	return p.flagname
 }
 
-// Get returns the current p value.
+// Get returns the first accepted p value.
 //
 // It re-reads p value from the file:///path/to/file or http://host/path
 // if they were passed to Password.Set.
 func (p *Password) Get() string {
 	p.maybeRereadPassword()
-	sPtr := p.value.Load()
-	return *sPtr
+	values := *p.values.Load()
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
 }
 
 func (p *Password) maybeRereadPassword() {
@@ -80,8 +84,47 @@ func (p *Password) maybeRereadPassword() {
 		// cannot use lib/logger, since it can be uninitialized yet
 		log.Printf("flagutil: fall back to the previous password for -%s, since failed to re-read it from %q: %s\n", p.flagname, p.sourcePath, err)
 	} else {
-		p.value.Store(&s)
+		p.storeSourceValue(s)
 	}
+}
+
+// IsEmpty returns true if p has no accepted values.
+func (p *Password) IsEmpty() bool {
+	p.maybeRereadPassword()
+	return len(*p.values.Load()) == 0
+}
+
+// Matches returns true if s equals to any of the accepted p values or if both s and p are empty.
+func (p *Password) Matches(s string) bool {
+	p.maybeRereadPassword()
+	values := *p.values.Load()
+	if len(values) == 0 {
+		return s == ""
+	}
+	ok := 0
+	for _, v := range values {
+		ok |= subtle.ConstantTimeCompare([]byte(v), []byte(s))
+	}
+	return ok == 1
+}
+
+func (p *Password) storeValue(s string) {
+	var values []string
+	if s != "" {
+		values = append(values, s)
+	}
+	p.values.Store(&values)
+}
+
+func (p *Password) storeSourceValue(s string) {
+	var values []string
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimRightFunc(line, unicode.IsSpace)
+		if line != "" {
+			values = append(values, line)
+		}
+	}
+	p.values.Store(&values)
 }
 
 // String implements flag.Value interface.
@@ -111,7 +154,7 @@ func (p *Password) Set(value string) error {
 		return nil
 	default:
 		p.sourcePath = ""
-		p.value.Store(&value)
+		p.storeValue(value)
 		return nil
 	}
 }
@@ -123,6 +166,5 @@ func (p *Password) initRandomValue() {
 		// cannot use lib/logger here, since it can be uninitialized yet
 		panic(fmt.Errorf("FATAL: cannot read random data: %w", err))
 	}
-	s := string(buf[:])
-	p.value.Store(&s)
+	p.storeValue(string(buf[:]))
 }

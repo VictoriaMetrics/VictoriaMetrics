@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -37,6 +40,15 @@ func TestGetQuotedRemoteAddr(t *testing.T) {
 	f("1.2.3.4", "", `"1.2.3.4"`)
 	f("1.2.3.4", "foo.bar", `"1.2.3.4, X-Forwarded-For: foo.bar"`)
 	f("1.2\n\"3.4", "foo\nb\"ar", `"1.2\n\"3.4, X-Forwarded-For: foo\nb\"ar"`)
+}
+
+func writeSecretsFile(t *testing.T, data string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "secrets.txt")
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatalf("cannot write secrets file: %s", err)
+	}
+	return path
 }
 
 func TestBasicAuthMetrics(t *testing.T) {
@@ -73,10 +85,21 @@ func TestBasicAuthMetrics(t *testing.T) {
 	f("wrong", "pass", 401)
 	f("wrong", "wrong", 401)
 
-	*httpAuthUsername = ""
 	if err := httpAuthPassword.Set(""); err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
+	f("test", "", 200)
+	f("test", "pass", 401)
+
+	if err := httpAuthPassword.Set("file://" + writeSecretsFile(t, "old\nnew\n")); err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	f("test", "old", 200)
+	f("test", "new", 200)
+	f("test", "wrong", 401)
+	f("test", "old\nnew", 401)
+
+	*httpAuthUsername = ""
 	f("test", "pass", 200)
 	f("test", "wrong", 200)
 	f("wrong", "pass", 200)
@@ -93,14 +116,14 @@ func TestAuthKeyMetrics(t *testing.T) {
 		*httpAuthUsername = origUsername
 	}()
 
-	tstWithAuthKey := func(key string, expCode int) {
+	tstWithAuthKey := func(expectedKey, key string, expCode int) {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPost, "/metrics", strings.NewReader("authKey="+key))
+		req := httptest.NewRequest(http.MethodPost, "/metrics", strings.NewReader("authKey="+url.QueryEscape(key)))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded;param=value")
 		w := httptest.NewRecorder()
 
 		p := &flagutil.Password{}
-		if err := p.Set("rightKey"); err != nil {
+		if err := p.Set(expectedKey); err != nil {
 			t.Fatalf("cannot set password: %s", err)
 		}
 		CheckAuthFlag(w, req, p)
@@ -112,8 +135,14 @@ func TestAuthKeyMetrics(t *testing.T) {
 		}
 	}
 
-	tstWithAuthKey("rightKey", 200)
-	tstWithAuthKey("wrongKey", 401)
+	tstWithAuthKey("rightKey", "rightKey", 200)
+	tstWithAuthKey("rightKey", "wrongKey", 401)
+
+	keysFile := "file://" + writeSecretsFile(t, "old\nnew\n")
+	tstWithAuthKey(keysFile, "old", 200)
+	tstWithAuthKey(keysFile, "new", 200)
+	tstWithAuthKey(keysFile, "wrong", 401)
+	tstWithAuthKey(keysFile, "old\nnew", 401)
 
 	tstWithOutAuthKey := func(user, pass string, expCode int) {
 		t.Helper()
