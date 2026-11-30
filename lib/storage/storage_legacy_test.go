@@ -508,7 +508,7 @@ func TestLegacyStorageSnapshots_CreateListDelete(t *testing.T) {
 
 	snapshot1Name := s.MustCreateSnapshot()
 	assertListSnapshots := func(want []string) {
-		got := s.MustListSnapshots()
+		got, _ := s.MustListSnapshots()
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Fatalf("unexpected snapshot list (-want, +got):\n%s", diff)
 		}

@@ -1652,7 +1652,7 @@ func testStorageAddRows(rng *rand.Rand, s *Storage) error {
 	snapshotName := s.MustCreateSnapshot()
 
 	// Verify the snapshot is visible
-	snapshots := s.MustListSnapshots()
+	snapshots, _ := s.MustListSnapshots()
 	if !containsString(snapshots, snapshotName) {
 		return fmt.Errorf("cannot find snapshot %q in %q", snapshotName, snapshots)
 	}
@@ -1692,7 +1692,7 @@ func testStorageAddRows(rng *rand.Rand, s *Storage) error {
 	if err := s.DeleteSnapshot(snapshotName); err != nil {
 		return fmt.Errorf("cannot delete snapshot %q: %w", snapshotName, err)
 	}
-	snapshots = s.MustListSnapshots()
+	snapshots, _ = s.MustListSnapshots()
 	if containsString(snapshots, snapshotName) {
 		return fmt.Errorf("snapshot %q must be deleted, but is still visible in %q", snapshotName, snapshots)
 	}
@@ -1743,7 +1743,7 @@ func TestStorageSnapshots_CreateListDelete(t *testing.T) {
 
 	snapshotName := s.MustCreateSnapshot()
 	assertListSnapshots := func(want []string) {
-		got := s.MustListSnapshots()
+		got, _ := s.MustListSnapshots()
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Fatalf("unexpected snapshot list (-want, +got):\n%s", diff)
 		}
@@ -1835,13 +1835,32 @@ func TestStorageDeleteStaleSnapshots(t *testing.T) {
 		mrs := testGenerateMetricRows(rng, rowsPerAdd, minTimestamp, maxTimestamp)
 		s.AddRows(mrs, defaultPrecisionBits)
 	}
+
+	// Try creating a partial snapshot.
+	const maxAge = 30 * 24 * time.Hour
+	stalePartialName := time.Now().UTC().Add(-maxAge).Format("20060102150405") + "-1"
+	stalePartialPath := filepath.Join(path, snapshotsDirname, creatingSnapshotPrefix+stalePartialName)
+	fs.MustMkdirFailIfExist(stalePartialPath)
+
+	_, partialSnapshots := s.MustListSnapshots()
+	if !slices.Equal(partialSnapshots, []string{stalePartialName}) {
+		t.Fatalf("expecting partial snapshot %q; got %q", stalePartialName, partialSnapshots)
+	}
+	s.MustDeleteStaleSnapshots(maxAge)
+	if fs.IsPathExist(stalePartialPath) {
+		t.Fatalf("stale partial snapshot directory %q still exists", stalePartialPath)
+	}
+	_, partialSnapshots = s.MustListSnapshots()
+	if len(partialSnapshots) != 0 {
+		t.Fatalf("expecting no partial snapshot; got %q", partialSnapshots)
+	}
+
 	// Try creating a snapshot from the storage.
 	snapshotName := s.MustCreateSnapshot()
 
-	// Delete snapshots older than 1 month
-	s.MustDeleteStaleSnapshots(30 * 24 * time.Hour)
+	s.MustDeleteStaleSnapshots(maxAge)
 
-	snapshots := s.MustListSnapshots()
+	snapshots, _ := s.MustListSnapshots()
 	if len(snapshots) != 1 {
 		t.Fatalf("expecting one snapshot; got %q", snapshots)
 	}
@@ -1853,7 +1872,7 @@ func TestStorageDeleteStaleSnapshots(t *testing.T) {
 	time.Sleep(2 * time.Nanosecond)
 	s.MustDeleteStaleSnapshots(time.Nanosecond)
 
-	snapshots = s.MustListSnapshots()
+	snapshots, _ = s.MustListSnapshots()
 	if len(snapshots) != 0 {
 		t.Fatalf("expecting zero snapshots; got %q", snapshots)
 	}
