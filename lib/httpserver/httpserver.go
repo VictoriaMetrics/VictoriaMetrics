@@ -572,6 +572,31 @@ func CheckBasicAuth(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+var crossOriginProtection = http.NewCrossOriginProtection()
+
+// CheckModifyingRequest verifies that r doesn't use a safe method (GET, HEAD or OPTIONS)
+// and that it isn't a cross-origin browser request.
+//
+// It must be called by handlers, which modify the state, in order to protect them from CSRF attacks.
+// Safe methods are rejected, since CrossOriginProtection doesn't check them.
+// Requests without Sec-Fetch-Site and Origin headers (e.g. from curl) are allowed.
+// See https://pkg.go.dev/net/http#CrossOriginProtection
+//
+// It returns false and writes the error response to w if the request must be rejected.
+func CheckModifyingRequest(w http.ResponseWriter, r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		w.Header().Set("Allow", "POST, PUT, PATCH, DELETE")
+		http.Error(w, fmt.Sprintf("%s method isn't allowed for state-changing requests. Use POST instead.", r.Method), http.StatusMethodNotAllowed)
+		return false
+	}
+	if err := crossOriginProtection.Check(r); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
 // EnableCORS enables https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS
 // on the response.
 func EnableCORS(w http.ResponseWriter, _ *http.Request) {

@@ -377,6 +377,9 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		if !httpserver.CheckAuthFlag(w, r, reloadAuthKey) {
 			return true
 		}
+		if !httpserver.CheckModifyingRequest(w, r) {
+			return true
+		}
 		promscrapeConfigReloadRequests.Inc()
 		procutil.SelfSIGHUP()
 		w.WriteHeader(http.StatusOK)

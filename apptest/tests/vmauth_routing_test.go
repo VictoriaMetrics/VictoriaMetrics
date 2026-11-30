@@ -215,16 +215,16 @@ unauthorized_user:
 		"--httpAuth.password=" + password}
 	vmauth := tc.MustStartVmauth("vmauth", flags, authConfig)
 
-	makeGetRequestExpectCode := func(prepareRequest func(*http.Request), expectCode int) {
+	makeRequestExpectCode := func(method string, prepareRequest func(*http.Request), expectCode int) {
 		t.Helper()
-		req, err := http.NewRequest("GET", fmt.Sprintf("http://%s", vmauth.GetHTTPListenAddr()), nil)
+		req, err := http.NewRequest(method, fmt.Sprintf("http://%s", vmauth.GetHTTPListenAddr()), nil)
 		if err != nil {
 			t.Fatalf("cannot build http.Request: %s", err)
 		}
 		prepareRequest(req)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
-			t.Fatalf("cannot make http.Get request for target=%q: %s", req.URL, err)
+			t.Fatalf("cannot make http %s request for target=%q: %s", method, req.URL, err)
 		}
 		responseText, err := io.ReadAll(resp.Body)
 		if err != nil {
@@ -243,7 +243,7 @@ unauthorized_user:
 	}
 
 	// authKey overrides basic auth
-	makeGetRequestExpectCode(func(r *http.Request) {
+	makeRequestExpectCode(http.MethodGet, func(r *http.Request) {
 		r.URL.Path = "/metrics"
 		q := r.URL.Query()
 		q.Add("authKey", authKey)
@@ -252,7 +252,7 @@ unauthorized_user:
 	assertBackendsRequestsCount(0)
 
 	// authKey overrides basic auth at pprof handler
-	makeGetRequestExpectCode(func(r *http.Request) {
+	makeRequestExpectCode(http.MethodGet, func(r *http.Request) {
 		r.URL.Path = "/debug/pprof/heap"
 		q := r.URL.Query()
 		q.Add("authKey", authKey)
@@ -261,7 +261,7 @@ unauthorized_user:
 	assertBackendsRequestsCount(0)
 
 	// authKey overrides basic auth at app internal router
-	makeGetRequestExpectCode(func(r *http.Request) {
+	makeRequestExpectCode(http.MethodPost, func(r *http.Request) {
 		r.URL.Path = "/-/reload"
 		q := r.URL.Query()
 		q.Add("authKey", authKey)
@@ -270,33 +270,33 @@ unauthorized_user:
 	assertBackendsRequestsCount(0)
 
 	// no auth request fails
-	makeGetRequestExpectCode(func(r *http.Request) {
+	makeRequestExpectCode(http.MethodGet, func(r *http.Request) {
 		r.URL.Path = "/metrics"
 	}, http.StatusUnauthorized)
 	assertBackendsRequestsCount(0)
 
 	// no auth request fails at app internal router
-	makeGetRequestExpectCode(func(r *http.Request) {
+	makeRequestExpectCode(http.MethodPost, func(r *http.Request) {
 		r.URL.Path = "/-/reload"
 	}, http.StatusUnauthorized)
 	assertBackendsRequestsCount(0)
 
 	// basic auth request ok
-	makeGetRequestExpectCode(func(r *http.Request) {
+	makeRequestExpectCode(http.MethodGet, func(r *http.Request) {
 		r.URL.Path = "/metrics"
 		r.URL.User = url.UserPassword(username, password)
 	}, http.StatusUnauthorized)
 	assertBackendsRequestsCount(0)
 
 	// basic auth request ok at app internal router
-	makeGetRequestExpectCode(func(r *http.Request) {
+	makeRequestExpectCode(http.MethodPost, func(r *http.Request) {
 		r.URL.Path = "/-/reload"
 		r.URL.User = url.UserPassword(username, password)
 	}, http.StatusUnauthorized)
 	assertBackendsRequestsCount(0)
 
 	// basic auth to backend ok
-	makeGetRequestExpectCode(func(r *http.Request) {
+	makeRequestExpectCode(http.MethodGet, func(r *http.Request) {
 		r.URL.Path = "/backend/health"
 		r.URL.User = url.UserPassword(username, password)
 	}, http.StatusOK)

@@ -177,6 +177,9 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		if !httpserver.CheckAuthFlag(w, r, resetCacheAuthKey) {
 			return true
 		}
+		if !httpserver.CheckModifyingRequest(w, r) {
+			return true
+		}
 		promql.ResetRollupResultCache()
 		return true
 	}
@@ -377,11 +380,10 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		}
 		return true
 	case "/tags/delSeries":
-		if r.Method != "POST" {
-			http.Error(w, fmt.Sprintf("Only POST method is allowed. Got %s.", r.Method), http.StatusMethodNotAllowed)
+		if !httpserver.CheckAuthFlag(w, r, deleteAuthKey) {
 			return true
 		}
-		if !httpserver.CheckAuthFlag(w, r, deleteAuthKey) {
+		if !httpserver.CheckModifyingRequest(w, r) {
 			return true
 		}
 		graphiteTagsDelSeriesRequests.Inc()
@@ -400,11 +402,10 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		}
 		return true
 	case "/api/v1/admin/tsdb/delete_series":
-		if r.Method != "POST" {
-			http.Error(w, fmt.Sprintf("Only POST method is allowed. Got %s.", r.Method), http.StatusMethodNotAllowed)
+		if !httpserver.CheckAuthFlag(w, r, deleteAuthKey) {
 			return true
 		}
-		if !httpserver.CheckAuthFlag(w, r, deleteAuthKey) {
+		if !httpserver.CheckModifyingRequest(w, r) {
 			return true
 		}
 		deleteRequests.Inc()
@@ -427,6 +428,9 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 	case "/api/v1/admin/status/metric_names_stats/reset":
 		metricNamesStatsResetRequests.Inc()
 		if !httpserver.CheckAuthFlag(w, r, metricNamesStatsResetAuthKey) {
+			return true
+		}
+		if !httpserver.CheckModifyingRequest(w, r) {
 			return true
 		}
 		if err := stats.ResetMetricNamesStatsHandler(startTime, qt, r); err != nil {
