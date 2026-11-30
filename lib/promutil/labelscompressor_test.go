@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
@@ -216,5 +217,69 @@ func TestLabelsCompressorCompressReinsertsFreedLabel(t *testing.T) {
 	}
 	if got := lc.Decompress(nil, newKey); labelsToString(got) != labelsToString(labels) {
 		t.Fatalf("unexpected labels; got %s; want %s", labelsToString(got), labelsToString(labels))
+	}
+}
+
+func TestLabelsCompressorCleanupConcurrent(t *testing.T) {
+	const concurrency = 5
+	var lc LabelsCompressor
+
+	// Every goroutine keeps its last key in a slot, and Cleanup marks the keys in the slots.
+	// A goroutine compresses while it holds the slot lock, so Cleanup can't miss a key that is compressed but not stored yet.
+	type slot struct {
+		mu  sync.Mutex
+		key []byte
+	}
+	var slots [concurrency]slot
+	markLiveKeys := func(mark func([]byte)) {
+		for i := range slots {
+			s := &slots[i]
+			s.mu.Lock()
+			if s.key != nil {
+				mark(s.key)
+			}
+			s.mu.Unlock()
+		}
+	}
+
+	var stop atomic.Bool
+	var cleanupWG sync.WaitGroup
+	cleanupWG.Go(func() {
+		for !stop.Load() {
+			lc.Cleanup(markLiveKeys)
+		}
+	})
+
+	var wg sync.WaitGroup
+	for i := range concurrency {
+		wg.Go(func() {
+			s := &slots[i]
+			for n := range 2000 {
+				// A pod comes back after 50 keys, so freed labels are inserted again.
+				labels := []prompb.Label{{Name: "env", Value: "prod"}, {Name: "pod", Value: fmt.Sprintf("pod-%d-%d", i, n%50)}}
+				s.mu.Lock()
+				s.key = lc.Compress(nil, labels)
+				s.mu.Unlock()
+				if got := lc.Decompress(nil, s.key); labelsToString(got) != labelsToString(labels) {
+					panic(fmt.Errorf("unexpected labels; got %s; want %s", labelsToString(got), labelsToString(labels)))
+				}
+			}
+		})
+	}
+	wg.Wait()
+	stop.Store(true)
+	cleanupWG.Wait()
+
+	// Two more cleanups free every label that no slot holds.
+	lc.Cleanup(markLiveKeys)
+	lc.Cleanup(markLiveKeys)
+	if n := lc.ItemsCount(); n != 1+concurrency {
+		t.Fatalf("unexpected ItemsCount after cleanup; got %d; want %d", n, 1+concurrency)
+	}
+	for i := range slots {
+		want := []prompb.Label{{Name: "env", Value: "prod"}, {Name: "pod", Value: fmt.Sprintf("pod-%d-%d", i, 1999%50)}}
+		if got := lc.Decompress(nil, slots[i].key); labelsToString(got) != labelsToString(want) {
+			t.Fatalf("unexpected labels; got %s; want %s", labelsToString(got), labelsToString(want))
+		}
 	}
 }
