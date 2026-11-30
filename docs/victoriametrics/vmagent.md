@@ -1232,7 +1232,12 @@ This is useful for estimating the number of unique series written to remote stor
 
 Both limits can be set simultaneously. If any of these limits are reached, then samples for the new time series are dropped instead of being sent to remote storage systems. A sample of dropped series is logged with a `WARNING` level message.
 
-`vmagent` exposes the following metrics at `http://vmagent:8429/metrics` page (see [monitoring docs](#monitoring) for details):
+The limits are global: they are applied to all the series received by `vmagent` before they are written to `-remoteWrite.url` destinations.
+The window is tumbling rather than sliding: `vmagent` resets the tracked series every hour (or every 24 hours for `-remoteWrite.maxDailySeries`) after the start,
+so the current number of series drops to zero at the end of each window and the series dropped before the reset are accepted again.
+The tracked series are stored in memory, so restarting `vmagent` also resets the tracked series.
+
+When cardinality limiter is enabled, `vmagent` exposes the following metrics at `http://vmagent:8429/metrics` page (see [monitoring docs](#monitoring) for details):
 
 * `vmagent_hourly_series_limit_rows_dropped_total` - the number of metrics dropped due to exceeding the hourly limit on the number of unique time series.
 * `vmagent_hourly_series_limit_max_series` - the hourly series limit set via `-remoteWrite.maxHourlySeries`.
