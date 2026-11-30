@@ -8,7 +8,6 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/promutil"
 )
 
-
 func TestDescribeAvailabilityZonesResponse(t *testing.T) {
 	data := `<DescribeAvailabilityZonesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/">
     <requestId>e23c5a54-a29c-43ee-8b55-0c13c26e9e01</requestId>
@@ -263,8 +262,9 @@ func TestParseInstancesResponse(t *testing.T) {
 									Items: []NetworkInterface{
 										{
 											SubnetID: "subnet-57044c3e",
-											Attachment: &NetworkInterfaceAttachment{
-												DeviceIndex: ptrInt(0),
+											Attachment: NetworkInterfaceAttachment{
+												AttachmentID: "eni-attach-030cc2cdffe745682",
+												DeviceIndex:  0,
 											},
 											IPv6AddressesSet: Ipv6AddressesSet{
 												Items: []InstanceIPv6Address{
@@ -281,8 +281,9 @@ func TestParseInstancesResponse(t *testing.T) {
 										},
 										{
 											SubnetID: "subnet-57044c3e",
-											Attachment: &NetworkInterfaceAttachment{
-												DeviceIndex: ptrInt(3),
+											Attachment: NetworkInterfaceAttachment{
+												AttachmentID: "eni-attach-36975bf35a621e5a0",
+												DeviceIndex:  3,
 											},
 											IPv6AddressesSet: Ipv6AddressesSet{
 												Items: []InstanceIPv6Address{
@@ -327,36 +328,30 @@ func TestParseInstancesResponse(t *testing.T) {
 	})
 	expectedLabels := []*promutil.Labels{
 		promutil.NewLabelsFromMap(map[string]string{
-			"__address__":                       "172.31.11.152:423",
-			"__meta_ec2_architecture":           "x86_64",
-			"__meta_ec2_availability_zone":      "eu-west-2c",
-			"__meta_ec2_availability_zone_id":   "foobar-zone",
-			"__meta_ec2_default_ipv6_address":   "2001:db8:cfc3:103c:fd0f:b3a5:cdd0:a4b2",
-			"__meta_ec2_ami":                    "ami-0eb89db7593b5d434",
-			"__meta_ec2_instance_id":            "i-0e730b692d9c15460",
-			"__meta_ec2_instance_lifecycle":     "spot",
-			"__meta_ec2_instance_state":         "running",
-			"__meta_ec2_instance_type":          "t2.micro",
-			"__meta_ec2_ipv6_addresses":         ",2001:db8:cfc3:103c:fd0f:b3a5:cdd0:a4b2,2001:db8:6fd7:fc29:64a3:dbea:2232:abc7,2001:db8:b2eb:7c33:af23:6a89:312a:4694,2001:db8:3ab:1f77:f609:6ea:ecf0:86c1,",
-			"__meta_ec2_owner_id":               "793614593844",
-			"__meta_ec2_platform":               "windows",
-			"__meta_ec2_primary_ipv6_addresses": ",2001:db8:cfc3:103c:fd0f:b3a5:cdd0:a4b2,,,2001:db8:b2eb:7c33:af23:6a89:312a:4694,",
-			"__meta_ec2_primary_subnet_id":      "subnet-57044c3e",
-			"__meta_ec2_private_dns_name":       "ip-172-31-11-152.eu-west-2.compute.internal",
-			"__meta_ec2_private_ip":             "172.31.11.152",
-			"__meta_ec2_public_dns_name":        "ec2-3-8-232-141.eu-west-2.compute.amazonaws.com",
-			"__meta_ec2_public_ip":              "3.8.232.141",
-			"__meta_ec2_region":                 "region-a",
-			"__meta_ec2_subnet_id":              ",subnet-57044c3e,",
-			"__meta_ec2_tag_foo":                "bar",
-			"__meta_ec2_vpc_id":                 "vpc-f1eaad99",
+			"__address__":                     "172.31.11.152:423",
+			"__meta_ec2_architecture":         "x86_64",
+			"__meta_ec2_availability_zone":    "eu-west-2c",
+			"__meta_ec2_availability_zone_id": "foobar-zone",
+			"__meta_ec2_ami":                  "ami-0eb89db7593b5d434",
+			"__meta_ec2_instance_id":          "i-0e730b692d9c15460",
+			"__meta_ec2_instance_lifecycle":   "spot",
+			"__meta_ec2_instance_state":       "running",
+			"__meta_ec2_instance_type":        "t2.micro",
+			"__meta_ec2_ipv6_addresses":       ",2001:db8:cfc3:103c:fd0f:b3a5:cdd0:a4b2,2001:db8:6fd7:fc29:64a3:dbea:2232:abc7,2001:db8:b2eb:7c33:af23:6a89:312a:4694,2001:db8:3ab:1f77:f609:6ea:ecf0:86c1,",
+			"__meta_ec2_owner_id":             "793614593844",
+			"__meta_ec2_platform":             "windows",
+			"__meta_ec2_primary_subnet_id":    "subnet-57044c3e",
+			"__meta_ec2_private_dns_name":     "ip-172-31-11-152.eu-west-2.compute.internal",
+			"__meta_ec2_private_ip":           "172.31.11.152",
+			"__meta_ec2_public_dns_name":      "ec2-3-8-232-141.eu-west-2.compute.amazonaws.com",
+			"__meta_ec2_public_ip":            "3.8.232.141",
+			"__meta_ec2_region":               "region-a",
+			"__meta_ec2_subnet_id":            ",subnet-57044c3e,",
+			"__meta_ec2_tag_foo":              "bar",
+			"__meta_ec2_vpc_id":               "vpc-f1eaad99",
 		}),
 	}
 	discoveryutil.TestEqualLabelss(t, labelss, expectedLabels)
-}
-
-func ptrInt(n int) *int {
-	return &n
 }
 
 func TestInstanceGetIPv6Addresses(t *testing.T) {
@@ -380,11 +375,12 @@ func TestInstanceGetIPv6Addresses(t *testing.T) {
 			t.Fatalf("unexpected IPv6 addresses; got %q; want %q", ipv6Addrs, allExpected)
 		}
 	}
-	ni := func(subnetID string, deviceIndex *int, addrs ...InstanceIPv6Address) NetworkInterface {
-		var attachment *NetworkInterfaceAttachment
-		if deviceIndex != nil {
-			attachment = &NetworkInterfaceAttachment{
-				DeviceIndex: deviceIndex,
+	ni := func(subnetID string, deviceIndex int, addrs ...InstanceIPv6Address) NetworkInterface {
+		var attachment NetworkInterfaceAttachment
+		if deviceIndex >= 0 {
+			attachment = NetworkInterfaceAttachment{
+				AttachmentID: "some-id",
+				DeviceIndex:  deviceIndex,
 			}
 		}
 		return NetworkInterface{
@@ -406,33 +402,81 @@ func TestInstanceGetIPv6Addresses(t *testing.T) {
 	f(nil, "", nil, nil)
 
 	// no IPv6 addresses
-	f([]NetworkInterface{ni("subnet-1", ptrInt(0))}, "", nil, nil)
+	f([]NetworkInterface{ni("subnet-1", 0)}, "", nil, nil)
 
 	// no primary IPv6 address: the first IPv6 address is the default
 	f([]NetworkInterface{
-		ni("subnet-1", ptrInt(0), secondary("2001:db8::1"), secondary("2001:db8::2")),
+		ni("subnet-1", 0, secondary("2001:db8::1"), secondary("2001:db8::2")),
 	}, "2001:db8::1", nil, []string{"2001:db8::1", "2001:db8::2"})
 
 	// the primary IPv6 address takes precedence over other addresses
 	f([]NetworkInterface{
-		ni("subnet-1", ptrInt(0), secondary("2001:db8::1"), primary("2001:db8::2")),
+		ni("subnet-1", 0, secondary("2001:db8::1"), primary("2001:db8::2")),
 	}, "2001:db8::2", []string{"2001:db8::2"}, []string{"2001:db8::1", "2001:db8::2"})
 
 	// primary IPv6 addresses are placed at their device index
 	f([]NetworkInterface{
-		ni("subnet-1", ptrInt(2), primary("2001:db8::2")),
-		ni("subnet-1", ptrInt(1), primary("2001:db8::1")),
+		ni("subnet-1", 2, primary("2001:db8::2")),
+		ni("subnet-1", 1, primary("2001:db8::1")),
 	}, "2001:db8::1", []string{"", "2001:db8::1", "2001:db8::2"}, []string{"2001:db8::2", "2001:db8::1"})
 
 	// primary IPv6 addresses without device index are not primary
 	f([]NetworkInterface{
-		ni("subnet-1", nil, primary("2001:db8::1")),
-		ni("subnet-1", ptrInt(-1), primary("2001:db8::2")),
+		ni("subnet-1", -1, primary("2001:db8::1")),
+		ni("subnet-1", -1, primary("2001:db8::2")),
 	}, "2001:db8::1", nil, []string{"2001:db8::1", "2001:db8::2"})
 
 	// network interfaces without subnet and empty addresses are skipped
 	f([]NetworkInterface{
-		ni("", ptrInt(0), primary("2001:db8::1")),
-		ni("subnet-1", ptrInt(1), primary("")),
+		ni("", 0, primary("2001:db8::1")),
+		ni("subnet-1", 1, primary("")),
 	}, "", nil, nil)
+}
+
+func TestInstanceAppendTargetLabelsAddress(t *testing.T) {
+	f := func(inst Instance, addrExpected string) {
+		t.Helper()
+
+		labelss := inst.appendTargetLabels(nil, "owner-1", "region-a", 80, nil)
+		if addrExpected == "" {
+			if len(labelss) != 0 {
+				t.Fatalf("expected no targets; got %d", len(labelss))
+			}
+			return
+		}
+		if len(labelss) != 1 {
+			t.Fatalf("expected 1 target; got %d", len(labelss))
+		}
+		if addr := labelss[0].Get("__address__"); addr != addrExpected {
+			t.Fatalf("unexpected __address__; got %q; want %q", addr, addrExpected)
+		}
+	}
+	ipv6NI := NetworkInterface{
+		SubnetID: "subnet-1",
+		Attachment: NetworkInterfaceAttachment{
+			AttachmentID: "eni-attach-1",
+			DeviceIndex:  0,
+		},
+		IPv6AddressesSet: Ipv6AddressesSet{
+			Items: []InstanceIPv6Address{
+				{IPv6Address: "2001:db8::1", IsPrimaryIPv6: true},
+			},
+		},
+	}
+
+	// no IPv4 and no IPv6 addresses
+	f(Instance{VPCID: "vpc-1"}, "")
+
+	// IPv6-only
+	f(Instance{
+		VPCID:               "vpc-1",
+		NetworkInterfaceSet: NetworkInterfaceSet{Items: []NetworkInterface{ipv6NI}},
+	}, "[2001:db8::1]:80")
+
+	// dual-stack instance
+	f(Instance{
+		PrivateIPAddress:    "10.0.0.1",
+		VPCID:               "vpc-1",
+		NetworkInterfaceSet: NetworkInterfaceSet{Items: []NetworkInterface{ipv6NI}},
+	}, "10.0.0.1:80")
 }

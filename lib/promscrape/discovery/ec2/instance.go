@@ -108,14 +108,15 @@ type NetworkInterfaceSet struct {
 
 // NetworkInterface represents NetworkInterface from https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceNetworkInterface.html
 type NetworkInterface struct {
-	SubnetID         string                      `xml:"subnetId"`
-	Attachment       *NetworkInterfaceAttachment `xml:"attachment"`
-	IPv6AddressesSet Ipv6AddressesSet            `xml:"ipv6AddressesSet"`
+	SubnetID         string                     `xml:"subnetId"`
+	Attachment       NetworkInterfaceAttachment `xml:"attachment"`
+	IPv6AddressesSet Ipv6AddressesSet           `xml:"ipv6AddressesSet"`
 }
 
 // NetworkInterfaceAttachment represents InstanceNetworkInterfaceAttachment from https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceNetworkInterfaceAttachment.html
 type NetworkInterfaceAttachment struct {
-	DeviceIndex *int `xml:"deviceIndex"`
+	AttachmentID string `xml:"attachmentId"`
+	DeviceIndex  int    `xml:"deviceIndex"`
 }
 
 // Ipv6AddressesSet represents ipv6AddressesSet from https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceNetworkInterface.html
@@ -149,21 +150,22 @@ func parseInstancesResponse(data []byte) (*InstancesResponse, error) {
 }
 
 func (inst *Instance) appendTargetLabels(ms []*promutil.Labels, ownerID, region string, port int, azMap map[string]string) []*promutil.Labels {
-	if len(inst.PrivateIPAddress) == 0 {
-		// Cannot scrape instance without private IP address
+	defaultIPv6Addr, _, ipv6Addrs := inst.getIPv6Addresses()
+	if len(inst.PrivateIPAddress) == 0 && len(defaultIPv6Addr) == 0 {
+		// Cannot scrape instance without IP address
 		return ms
 	}
-	addr := discoveryutil.JoinHostPort(inst.PrivateIPAddress, port)
-	defaultIPv6Addr, primaryIPv6Addrs, ipv6Addrs := inst.getIPv6Addresses()
+	instanceAddr := inst.PrivateIPAddress
+	if len(instanceAddr) == 0 {
+		instanceAddr = defaultIPv6Addr
+	}
+	addr := discoveryutil.JoinHostPort(instanceAddr, port)
 	m := promutil.NewLabels(24)
 	m.Add("__address__", addr)
 	m.Add("__meta_ec2_architecture", inst.Architecture)
 	m.Add("__meta_ec2_ami", inst.ImageID)
 	m.Add("__meta_ec2_availability_zone", inst.Placement.AvailabilityZone)
 	m.Add("__meta_ec2_availability_zone_id", azMap[inst.Placement.AvailabilityZone])
-	if len(defaultIPv6Addr) > 0 {
-		m.Add("__meta_ec2_default_ipv6_address", defaultIPv6Addr)
-	}
 	m.Add("__meta_ec2_instance_id", inst.ID)
 	m.Add("__meta_ec2_instance_lifecycle", inst.Lifecycle)
 	m.Add("__meta_ec2_instance_state", inst.State.Name)
@@ -193,9 +195,6 @@ func (inst *Instance) appendTargetLabels(ms []*promutil.Labels, ownerID, region 
 		// We surround the separated list with the separator as well. This way regular expressions
 		// in relabeling rules don't have to consider tag positions.
 		m.Add("__meta_ec2_subnet_id", ","+strings.Join(subnets, ",")+",")
-		if len(primaryIPv6Addrs) > 0 {
-			m.Add("__meta_ec2_primary_ipv6_addresses", ","+strings.Join(primaryIPv6Addrs, ",")+",")
-		}
 		if len(ipv6Addrs) > 0 {
 			m.Add("__meta_ec2_ipv6_addresses", ","+strings.Join(ipv6Addrs, ",")+",")
 		}
@@ -210,15 +209,11 @@ func (inst *Instance) appendTargetLabels(ms []*promutil.Labels, ownerID, region 
 	return ms
 }
 
-// getIPv6Addresses returns the IPv6 addresses of the instance network interfaces in the same way as Prometheus does.
-//
-// primaryIPv6Addrs contains the primary IPv6 address of every network interface at its device index,
-// with empty strings for network interfaces without a primary IPv6 address.
-// defaultIPv6Addr is the first primary IPv6 address if any, otherwise the first IPv6 address.
-func (inst *Instance) getIPv6Addresses() (defaultIPv6Addr string, primaryIPv6Addrs, ipv6Addrs []string) {
-	if len(inst.VPCID) == 0 {
-		return "", nil, nil
-	}
+// getIPv6Addresses returns IPv6 related information in Prometheus compatible way.
+// See https://github.com/prometheus/prometheus/blob/02e7eb9b76b6dbec913138a7c18d48967b06b025/discovery/aws/ec2.go#L487
+func (inst *Instance) getIPv6Addresses() (string, []string, []string) {
+	var primaryIPv6Addrss []string
+	var ipv6Addrss []string
 	for _, ni := range inst.NetworkInterfaceSet.Items {
 		if len(ni.SubnetID) == 0 {
 			continue
@@ -227,24 +222,25 @@ func (inst *Instance) getIPv6Addresses() (defaultIPv6Addr string, primaryIPv6Add
 			if len(a.IPv6Address) == 0 {
 				continue
 			}
-			ipv6Addrs = append(ipv6Addrs, a.IPv6Address)
-			if !a.IsPrimaryIPv6 || ni.Attachment == nil || ni.Attachment.DeviceIndex == nil || *ni.Attachment.DeviceIndex < 0 {
+			ipv6Addrss = append(ipv6Addrss, a.IPv6Address)
+			if !a.IsPrimaryIPv6 || len(ni.Attachment.AttachmentID) == 0 || ni.Attachment.DeviceIndex < 0 {
 				continue
 			}
-			idx := *ni.Attachment.DeviceIndex
-			for len(primaryIPv6Addrs) <= idx {
-				primaryIPv6Addrs = append(primaryIPv6Addrs, "")
+			// AWS device index doesn't not depend on NetworkInterfaceSet.Items.
+			// But the order matters for Prometheus compatability, so extend slice size.
+			for len(primaryIPv6Addrss) <= ni.Attachment.DeviceIndex {
+				primaryIPv6Addrss = append(primaryIPv6Addrss, "")
 			}
-			primaryIPv6Addrs[idx] = a.IPv6Address
+			primaryIPv6Addrss[ni.Attachment.DeviceIndex] = a.IPv6Address
 		}
 	}
-	for _, addr := range primaryIPv6Addrs {
+	if len(ipv6Addrss) == 0 {
+		return "", nil, nil
+	}
+	for _, addr := range primaryIPv6Addrss {
 		if len(addr) > 0 {
-			return addr, primaryIPv6Addrs, ipv6Addrs
+			return addr, primaryIPv6Addrss, ipv6Addrss
 		}
 	}
-	if len(ipv6Addrs) > 0 {
-		return ipv6Addrs[0], primaryIPv6Addrs, ipv6Addrs
-	}
-	return "", primaryIPv6Addrs, ipv6Addrs
+	return ipv6Addrss[0], primaryIPv6Addrss, ipv6Addrss
 }
