@@ -1406,16 +1406,15 @@ func (tb *Table) swapSrcWithDstParts(pws []*partWrapper, pwNew *partWrapper, dst
 		}
 	}()
 
-	// Update inmemoryPartsLimitCh accordingly to the number of the remaining in-memory parts.
-	for range removedInmemoryParts {
+	// Keep a source slot for an in-memory destination. Releasing all the source slots
+	// and acquiring one again can deadlock if waiting writers take all the released slots.
+	slotsToRelease := removedInmemoryParts
+	if dstPartType == partInmemory {
+		slotsToRelease--
+	}
+	for range slotsToRelease {
 		select {
 		case <-tb.inmemoryPartsLimitCh:
-		case <-tb.stopCh:
-		}
-	}
-	if dstPartType == partInmemory {
-		select {
-		case tb.inmemoryPartsLimitCh <- struct{}{}:
 		case <-tb.stopCh:
 		}
 	}
