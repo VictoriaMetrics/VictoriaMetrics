@@ -25,7 +25,7 @@ Please find the changelog for VictoriaMetrics Anomaly Detection below.
 ## v1.33.2
 Released: 2026-12-01
 
-- FEATURE: [AI Copilot](https://docs.victoriametrics.com/anomaly-detection/ui/#mcp-authentication) can connect to an [mcp-vmanomaly](https://github.com/VictoriaMetrics/mcp-vmanomaly) server that requires a token (`MCP_AUTH_TOKEN`, MCP v0.7.0 or later): set `VMANOMALY_MCP_AUTH_TOKEN` or `VMANOMALY_MCP_AUTH_TOKEN_FILE` to the same token. Previously Copilot was rejected and silently continued with built-in tools only.
+- FEATURE: [AI Copilot](https://docs.victoriametrics.com/anomaly-detection/ui/#mcp-authentication) can connect to an [mcp-vmanomaly](https://github.com/VictoriaMetrics/mcp-vmanomaly) server that requires a token (`MCP_AUTH_TOKEN`, MCP v0.7.0 or later): set `VMANOMALY_MCP_AUTH_TOKEN` or `VMANOMALY_MCP_AUTH_TOKEN_FILE` to the same token. Previously the MCP server rejected Copilot's unauthenticated requests, so Copilot silently continued with built-in tools only.
 
 ## v1.33.1
 Released: 2026-11-26

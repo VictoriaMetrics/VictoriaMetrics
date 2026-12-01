@@ -283,6 +283,7 @@ Supported providers and model formats:
   - Examples: `claude-haiku-5-5`, `claude-sonnet-5-5`. See [full list](https://platform.claude.com/docs/en/about-claude/models/overview#latest-models-comparison)
 - **OpenAI** - set `OPENAI_API_KEY`. Model format: `openai:<model>` or `openai-responses:<model>`
   - Examples: `gpt-6.1-terra`, `gpt-6.2-sol`. See [full list](https://developers.openai.com/api/docs/models)
+  - Use `openai-responses:<model>` for models that need the Responses API for tool calls, such as GPT-6.1 Terra. Copilot depends on tool calls
   - {{< available_from "v1.29.1" anomaly >}} OpenAI-compatible non-OpenAI providers are supported through `OPENAI_BASE_URL` + `OPENAI_API_KEY`
   - {{< available_from "v1.29.1" anomaly >}} Azure OpenAI is supported through `AZURE_OPENAI_ENDPOINT` + `OPENAI_API_VERSION` + `AZURE_OPENAI_API_KEY` (or `AZURE_OPENAI_AD_TOKEN`). Do not set both `OPENAI_BASE_URL` and `AZURE_OPENAI_ENDPOINT`
 - {{< available_from "v1.29.1" anomaly >}} **Google** - model format: `google-gla:<model>` or `google-vertex:<model>`
@@ -341,7 +342,7 @@ export AWS_DEFAULT_REGION=us-east-1
 Explicitly set the model Copilot should use:
 
 ```bash
-export VMANOMALY_COPILOT_MODEL=openai:gpt-6.1-terra  # or openai:gpt-6-luna for cost-sensitive, high-volume use
+export VMANOMALY_COPILOT_MODEL=openai-responses:gpt-6.1-terra  # or openai-responses:gpt-6-luna for cost-sensitive, high-volume use
 ```
 
 ### Copilot usage and estimated cost
@@ -438,7 +439,7 @@ docker run -it --rm \
   --network vmanomaly-network \
   -e VMANOMALY_COPILOT_ENABLED=true \
   -e OPENAI_API_KEY="$OPENAI_API_KEY" \
-  -e VMANOMALY_COPILOT_MODEL=openai:gpt-6.1-terra \
+  -e VMANOMALY_COPILOT_MODEL=openai-responses:gpt-6.1-terra \
   -e VMANOMALY_MCP_SERVER_URL=http://mcp-vmanomaly:8081/mcp \
   -p 8080:8080 \
   -p 8490:8490 \
@@ -496,7 +497,7 @@ docker run -it --rm \
   --network vmanomaly-network \
   -e VMANOMALY_COPILOT_ENABLED=true \
   -e OPENAI_API_KEY="$OPENAI_API_KEY" \
-  -e VMANOMALY_COPILOT_MODEL=openai:gpt-6.1-terra \
+  -e VMANOMALY_COPILOT_MODEL=openai-responses:gpt-6.1-terra \
   -e VMANOMALY_MCP_SERVER_URL=http://mcp-vmanomaly:8081/mcp \
   -e VMANOMALY_MCP_AUTH_TOKEN="$MCP_TOKEN" \
   -p 8080:8080 \
