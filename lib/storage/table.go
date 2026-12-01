@@ -135,7 +135,7 @@ func mustOpenTable(path string, s *Storage) *table {
 }
 
 // createSnapshot creates a table snapshot and returns paths to small parts, big
-// parts, and indexdb.
+// parts, indexdb and snapshot creation error.
 func (tb *table) createSnapshot(ctx context.Context, snapshotName string) (string, string, string, error) {
 	logger.Infof("creating table snapshot of %q...", tb.path)
 	startTime := time.Now()

@@ -1817,15 +1817,14 @@ func mustOpenParts(partsFile, path string, partNames []string) []*partWrapper {
 	return pws
 }
 
-// createSnapshotAt creates a partition snapshot in the given directories.
 func (pt *partition) createSnapshotAt(ctx context.Context, smallPath, bigPath, indexDBPath string) error {
 	logger.Infof("creating partition snapshot of %q, %q, and %q...", pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath)
 	startTime := time.Now()
 
-	// Flush inmemory data to disk.
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// Flush inmemory data to disk.
 	pt.flushInmemoryRowsToFiles()
 
 	pt.partsLock.Lock()
@@ -1865,7 +1864,6 @@ func (pt *partition) createSnapshotAt(ctx context.Context, smallPath, bigPath, i
 	return nil
 }
 
-// createSnapshot creates a snapshot from srcDir to dstDir.
 func (pt *partition) createSnapshot(ctx context.Context, srcDir, dstDir string, pws []*partWrapper) error {
 	// Make hardlinks for pws at dstDir
 	for _, pw := range pws {

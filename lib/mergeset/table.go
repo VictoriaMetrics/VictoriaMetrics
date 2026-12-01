@@ -1546,19 +1546,17 @@ func mustOpenParts(path string) []*partWrapper {
 }
 
 // MustCreateSnapshotAt creates a table snapshot in the given dstDir.
+//
+// Deprecated: use CreateSnapshotAt instead.
 func (tb *Table) MustCreateSnapshotAt(dstDir string) {
 	if err := tb.CreateSnapshotAt(context.Background(), dstDir); err != nil {
 		logger.Panicf("BUG: cannot create snapshot: %s", err)
 	}
 }
 
-// CreateSnapshotAt creates tb snapshot in the given dstDir.
+// CreateSnapshotAt creates tb snapshot in the given dstDir with given context.
 //
 // Snapshot is created using hard links, so it is usually created very quickly.
-//
-// The method returns ctx.Err() if cancellation is detected.
-// It panics on other errors. The storage provides the input, so these errors indicate either a bug
-// in storage or a problem with the underlying file system (such as insufficient permissions).
 func (tb *Table) CreateSnapshotAt(ctx context.Context, dstDir string) error {
 	srcDir, err := filepath.Abs(tb.path)
 	if err != nil {

@@ -317,7 +317,6 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		snapshotsCreateTotal.Inc()
 		w.Header().Set("Content-Type", "application/json")
 		snapshotName, err := vms.s.CreateSnapshot(r.Context())
-
 		if err != nil || r.Context().Err() != nil {
 			if snapshotName == "" {
 				return true

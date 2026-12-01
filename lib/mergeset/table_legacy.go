@@ -8,6 +8,8 @@ import (
 )
 
 // LegacyMustCreateSnapshotAt is used for creating snapshots for legacy IndexDBs.
+//
+// Deprecated: use LegacyCreateSnapshotAt instead.
 func (tb *Table) LegacyMustCreateSnapshotAt(dstDir string) {
 	if err := tb.LegacyCreateSnapshotAt(context.Background(), dstDir); err != nil {
 		logger.Panicf("BUG: cannot create legacy IndexDB snapshot: %s", err)
