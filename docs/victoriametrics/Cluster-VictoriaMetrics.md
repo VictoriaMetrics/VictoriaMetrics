@@ -695,6 +695,8 @@ Also in the cluster version the `/prometheus/api/v1` endpoint ingests  `jsonl`, 
   - `/snapshot/delete?snapshot=<id>` - delete the given snapshot.
   - `/snapshot/delete_all` - delete all the snapshots.
 
+  All the endpoints above except `/snapshot/list` change the state, so they accept only POST requests.
+
   Snapshots may be created independently on each `vmstorage` node. There is no need in synchronizing snapshots' creation
   across `vmstorage` nodes.
 
