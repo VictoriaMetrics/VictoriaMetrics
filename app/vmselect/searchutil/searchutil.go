@@ -215,10 +215,18 @@ func GetExtraTagFilters(r *http.Request) ([][]storage.TagFilter, error) {
 		}
 		// Merge the filters with "and" logic, so the extra_filters arg can only narrow down
 		// the already specified filters.
+		if n := max(len(etfs), 1) * len(tfss); n > maxExtraTagFilterss {
+			return nil, fmt.Errorf("too many filter sets after merging extra_label and extra_filters args: %d; the maximum allowed is %d; "+
+				"reduce the number of `or` filters in extra_filters args", n, maxExtraTagFilterss)
+		}
 		etfs = JoinTagFilterss(etfs, tfss)
 	}
 	return etfs, nil
 }
+
+// maxExtraTagFilterss is the maximum number of filter sets, which can be produced by merging extra_label and extra_filters args.
+// Every extra_filters arg with `or` filters multiplies the number of filter sets.
+const maxExtraTagFilterss = 200
 
 // JoinTagFilterss adds etfs to every src filter and returns the result.
 func JoinTagFilterss(src, etfs [][]storage.TagFilter) [][]storage.TagFilter {
