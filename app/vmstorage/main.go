@@ -330,6 +330,9 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		if !httpserver.CheckAuthFlag(w, r, forceMergeAuthKey) {
 			return true
 		}
+		if !httpserver.CheckCSRF(w, r) {
+			return true
+		}
 		// Run force merge in background
 		partitionNamePrefix := r.FormValue("partition_prefix")
 		go func() {
@@ -349,6 +352,9 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		if !httpserver.CheckAuthFlag(w, r, forceFlushAuthKey) {
 			return true
 		}
+		if !httpserver.CheckCSRF(w, r) {
+			return true
+		}
 		logger.Infof("flushing storage to make pending data available for reading")
 		vms.s.DebugFlush()
 		return true
@@ -356,6 +362,9 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 
 	if path == "/internal/log_new_series" {
 		if !httpserver.CheckAuthFlag(w, r, logNewSeriesAuthKey) {
+			return true
+		}
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		dealine := 60
@@ -384,6 +393,9 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 
 	switch path {
 	case "/create":
+		if !httpserver.CheckCSRF(w, r) {
+			return true
+		}
 		snapshotsCreateTotal.Inc()
 		w.Header().Set("Content-Type", "application/json")
 		snapshotName := vms.s.MustCreateSnapshot()
@@ -415,6 +427,9 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		fmt.Fprintf(w, `]}`)
 		return true
 	case "/delete":
+		if !httpserver.CheckCSRF(w, r) {
+			return true
+		}
 		snapshotsDeleteTotal.Inc()
 		w.Header().Set("Content-Type", "application/json")
 		snapshotName := r.FormValue("snapshot")
@@ -426,6 +441,9 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		fmt.Fprintf(w, `{"status":"ok"}`)
 		return true
 	case "/delete_all":
+		if !httpserver.CheckCSRF(w, r) {
+			return true
+		}
 		snapshotsDeleteAllTotal.Inc()
 		w.Header().Set("Content-Type", "application/json")
 		snapshots := vms.s.MustListSnapshots()
