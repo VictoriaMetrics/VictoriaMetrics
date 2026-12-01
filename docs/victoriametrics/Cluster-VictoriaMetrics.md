@@ -588,7 +588,7 @@ The precedence for applying filters for tenants follows this order:
 
 1. Filter tenants by `extra_label`, and `extra_filters` filters.
    These filters have the highest priority and are applied first when provided through the query arguments.
-   Multiple `extra_label` and `extra_filters` args are merged with `AND` logic {{% available_from "#" %}} - a tenant is selected only if it matches all of them.
+   Multiple `extra_label` and `extra_filters` args are merged with `AND` logic {{% available_from "#" %}} (previously `OR`) - a tenant is selected only if it matches all of them.
    To select multiple tenants, put them into a single `extra_filters` arg separated by [`or`](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering-by-multiple-or-filters),
    as shown in the example above.
 2. Filter tenants from labels selectors defined at metricsQL query expression.

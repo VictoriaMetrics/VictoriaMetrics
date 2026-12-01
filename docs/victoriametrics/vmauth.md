@@ -573,7 +573,7 @@ The following placeholders are supported:
 | `{{.LogsExtraFilters}}`       | `logs_extra_filters` string array                       |
 | `{{.LogsExtraStreamFilters}}` | `logs_extra_stream_filters` string array                |
 
-Multiple `metrics_extra_filters` items are merged with `and` logic {{% available_from "#" %}}, so a time series is selected only if it matches all of them.
+Multiple `metrics_extra_filters` items are merged with `and` logic {{% available_from "#" %}} (previously `or`), so a time series is selected only if it matches all of them.
 To select time series matching any of several filters, put them into a single item separated by [`or`](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering-by-multiple-or-filters),
 e.g. `["{team=\"a\" or team=\"b\"}"]`.
 
