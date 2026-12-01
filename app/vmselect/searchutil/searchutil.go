@@ -216,57 +216,8 @@ func GetExtraTagFilters(r *http.Request) ([][]storage.TagFilter, error) {
 		// Merge the filters with "and" logic, so the extra_filters arg can only narrow down
 		// the already specified filters.
 		etfs = JoinTagFilterss(etfs, tfss)
-		etfs = removeImpossibleTagFilterss(etfs)
 	}
 	return etfs, nil
-}
-
-// removeImpossibleTagFilterss removes filter sets from tfss, which cannot match any time series.
-//
-// If all the filter sets cannot match any time series, then the first one is returned,
-// since an empty result means "no filters", e.g. "match all the time series".
-func removeImpossibleTagFilterss(tfss [][]storage.TagFilter) [][]storage.TagFilter {
-	var dst [][]storage.TagFilter
-	for _, tfs := range tfss {
-		if !isImpossibleTagFilters(tfs) {
-			dst = append(dst, tfs)
-		}
-	}
-	if len(dst) == 0 && len(tfss) > 0 {
-		return tfss[:1]
-	}
-	return dst
-}
-
-// isImpossibleTagFilters returns true if tfs cannot match any time series.
-//
-// Only exact filters are checked:
-//
-//	{k="a",k="b"}
-//	{k="a",k!="a"}
-func isImpossibleTagFilters(tfs []storage.TagFilter) bool {
-	for i := range tfs {
-		a := &tfs[i]
-		if a.IsRegexp || a.IsNegative {
-			continue
-		}
-		for j := range tfs {
-			b := &tfs[j]
-			if i == j || b.IsRegexp || string(a.Key) != string(b.Key) {
-				continue
-			}
-			sameValue := string(a.Value) == string(b.Value)
-			if !b.IsNegative && !sameValue {
-				// {k="a",k="b"}
-				return true
-			}
-			if b.IsNegative && sameValue {
-				// {k="a",k!="a"}
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // JoinTagFilterss adds etfs to every src filter and returns the result.
