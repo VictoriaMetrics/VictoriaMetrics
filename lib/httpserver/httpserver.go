@@ -574,18 +574,18 @@ func CheckBasicAuth(w http.ResponseWriter, r *http.Request) bool {
 
 var crossOriginProtection = http.NewCrossOriginProtection()
 
-// CheckModifyingRequest verifies that r doesn't use a safe method (GET, HEAD or OPTIONS)
-// and that it isn't a cross-origin browser request.
+// CheckCSRF protects state-changing handlers from CSRF attacks.
 //
-// It must be called by handlers, which modify the state, in order to protect them from CSRF attacks.
-// Safe methods are rejected, since CrossOriginProtection doesn't check them.
-// Requests without Sec-Fetch-Site and Origin headers (e.g. from curl) are allowed.
-// See https://pkg.go.dev/net/http#CrossOriginProtection
+// It rejects requests with safe methods (GET, HEAD and OPTIONS) and cross-origin browser requests.
+// Non-browser requests without Sec-Fetch-Site and Origin headers (e.g. from curl) are allowed.
 //
-// It returns false and writes the error response to w if the request must be rejected.
-func CheckModifyingRequest(w http.ResponseWriter, r *http.Request) bool {
+// It returns false and writes an error response to w if r is rejected.
+// The caller must stop processing r in this case.
+func CheckCSRF(w http.ResponseWriter, r *http.Request) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		// CrossOriginProtection always allows safe methods, so they must be rejected explicitly.
+		// See https://pkg.go.dev/net/http#CrossOriginProtection
 		w.Header().Set("Allow", "POST, PUT, PATCH, DELETE")
 		http.Error(w, fmt.Sprintf("%s method isn't allowed for state-changing requests. Use POST instead.", r.Method), http.StatusMethodNotAllowed)
 		return false

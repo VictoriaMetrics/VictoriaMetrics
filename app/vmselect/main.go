@@ -177,7 +177,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		if !httpserver.CheckAuthFlag(w, r, resetCacheAuthKey) {
 			return true
 		}
-		if !httpserver.CheckModifyingRequest(w, r) {
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		promql.ResetRollupResultCache()
@@ -383,7 +383,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		if !httpserver.CheckAuthFlag(w, r, deleteAuthKey) {
 			return true
 		}
-		if !httpserver.CheckModifyingRequest(w, r) {
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		graphiteTagsDelSeriesRequests.Inc()
@@ -405,7 +405,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		if !httpserver.CheckAuthFlag(w, r, deleteAuthKey) {
 			return true
 		}
-		if !httpserver.CheckModifyingRequest(w, r) {
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		deleteRequests.Inc()
@@ -430,7 +430,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		if !httpserver.CheckAuthFlag(w, r, metricNamesStatsResetAuthKey) {
 			return true
 		}
-		if !httpserver.CheckModifyingRequest(w, r) {
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		if err := stats.ResetMetricNamesStatsHandler(startTime, qt, r); err != nil {

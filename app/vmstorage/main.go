@@ -253,7 +253,7 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		if !httpserver.CheckAuthFlag(w, r, forceMergeAuthKey) {
 			return true
 		}
-		if !httpserver.CheckModifyingRequest(w, r) {
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		// Run force merge in background
@@ -275,7 +275,7 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		if !httpserver.CheckAuthFlag(w, r, forceFlushAuthKey) {
 			return true
 		}
-		if !httpserver.CheckModifyingRequest(w, r) {
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		logger.Infof("flushing storage to make pending data available for reading")
@@ -287,7 +287,7 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		if !httpserver.CheckAuthFlag(w, r, logNewSeriesAuthKey) {
 			return true
 		}
-		if !httpserver.CheckModifyingRequest(w, r) {
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		dealine := 60
@@ -322,7 +322,7 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 
 	switch path {
 	case "/create":
-		if !httpserver.CheckModifyingRequest(w, r) {
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		snapshotsCreateTotal.Inc()
@@ -360,7 +360,7 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		fmt.Fprintf(w, `]}`)
 		return true
 	case "/delete":
-		if !httpserver.CheckModifyingRequest(w, r) {
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		snapshotsDeleteTotal.Inc()
@@ -374,7 +374,7 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		fmt.Fprintf(w, `{"status":"ok"}`)
 		return true
 	case "/delete_all":
-		if !httpserver.CheckModifyingRequest(w, r) {
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		snapshotsDeleteAllTotal.Inc()
