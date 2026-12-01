@@ -584,7 +584,7 @@ var crossOriginProtection = http.NewCrossOriginProtection()
 func CheckCSRF(w http.ResponseWriter, r *http.Request) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
-		// CrossOriginProtection always allows safe methods, so they must be rejected explicitly.
+		// crossOriginProtection always allows safe methods, so they must be rejected explicitly.
 		// See https://pkg.go.dev/net/http#CrossOriginProtection
 		w.Header().Set("Allow", "POST, PUT, PATCH, DELETE")
 		http.Error(w, fmt.Sprintf("%s method isn't allowed for state-changing requests. Use POST instead.", r.Method), http.StatusMethodNotAllowed)
