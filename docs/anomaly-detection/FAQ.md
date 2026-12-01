@@ -472,7 +472,7 @@ services:
   # ...
   vmanomaly:
     container_name: vmanomaly
-    image: victoriametrics/vmanomaly:v1.33.1
+    image: victoriametrics/vmanomaly:v1.33.2
     # ...
     restart: always
     volumes:
@@ -693,7 +693,7 @@ For a side-by-side comparison of all split modes and their resulting sub-configu
 Here’s an example of using the config splitter to divide configurations based on the `extra_filters` argument from the reader section:
 
 ```sh
-docker pull victoriametrics/vmanomaly:v1.33.1 && docker image tag victoriametrics/vmanomaly:v1.33.1 vmanomaly
+docker pull victoriametrics/vmanomaly:v1.33.2 && docker image tag victoriametrics/vmanomaly:v1.33.2 vmanomaly
 ```
 
 ```sh

@@ -133,6 +133,8 @@ Try the UI with preconfigured queries and models in the public VictoriaMetrics, 
 
 {{< available_from "v1.27.0" anomaly >}} The vmanomaly UI supports proxying authentication headers from [v1.1.0](#v110) and onwards.
 
+This section covers access to the UI and its data sources. For Copilot's connection to a token-protected MCP server, see [MCP authentication](#mcp-authentication).
+
 Consider using [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/) in front of both vmanomaly (UI and API) and data sources (VictoriaMetrics / VictoriaLogs) to enforce end-to-end setup for accessing the data from the UI.
 
 > Please refer to [config format](https://docs.victoriametrics.com/victoriametrics/vmauth/#auth-config) of `vmauth` and check [generic proxy example for different backends](https://docs.victoriametrics.com/victoriametrics/vmauth/#generic-http-proxy-for-different-backends)
@@ -271,23 +273,27 @@ Completed tool activity between chat messages is grouped in a collapsible **Tool
 AI Assistant is disabled by default. Enable it with `VMANOMALY_COPILOT_ENABLED=true`, then configure credentials for the selected LLM provider and **explicitly set** `VMANOMALY_COPILOT_MODEL` to the exact model Copilot should use. Do not rely on an implicit default model being selected. Once enabled and configured, Copilot will appear as a chat popup in the bottom-right corner of the UI.
 
 
+<div class="collapse-group mb-3">
+
+{{% collapse name="Supported providers, model formats and credentials" %}}
+
 Supported providers and model formats:
 
 - **Anthropic** - set `ANTHROPIC_API_KEY`. Model format: `anthropic:<model>`
-  - Examples: `claude-haiku-4-5`, `claude-sonnet-5`. See [full list](https://platform.claude.com/docs/en/about-claude/models/overview#latest-models-comparison)
+  - Examples: `claude-haiku-5-5`, `claude-sonnet-5-5`. See [full list](https://platform.claude.com/docs/en/about-claude/models/overview#latest-models-comparison)
 - **OpenAI** - set `OPENAI_API_KEY`. Model format: `openai:<model>` or `openai-responses:<model>`
-  - Examples: `gpt-5-mini`, `gpt-5.2`. See [full list](https://platform.openai.com/docs/models)
+  - Examples: `gpt-6.1-terra`, `gpt-6.2-sol`. See [full list](https://developers.openai.com/api/docs/models)
   - {{< available_from "v1.29.1" anomaly >}} OpenAI-compatible non-OpenAI providers are supported through `OPENAI_BASE_URL` + `OPENAI_API_KEY`
   - {{< available_from "v1.29.1" anomaly >}} Azure OpenAI is supported through `AZURE_OPENAI_ENDPOINT` + `OPENAI_API_VERSION` + `AZURE_OPENAI_API_KEY` (or `AZURE_OPENAI_AD_TOKEN`). Do not set both `OPENAI_BASE_URL` and `AZURE_OPENAI_ENDPOINT`
 - {{< available_from "v1.29.1" anomaly >}} **Google** - model format: `google-gla:<model>` or `google-vertex:<model>`
   - Use `GOOGLE_API_KEY` for `google-gla`. For `google-vertex`, use Application Default Credentials, a service account (`GOOGLE_APPLICATION_CREDENTIALS`), or `GOOGLE_API_KEY`
-  - Example: `google-gla:gemini-2.5-pro-preview`
+  - Example: `google-gla:gemini-4-hydrogen`
 - {{< available_from "v1.29.1" anomaly >}} **AWS Bedrock** - use AWS credentials or an IAM role. Model format: `bedrock:<model>`
   - Preferred: set `AWS_BEARER_TOKEN_BEDROCK` and `AWS_DEFAULT_REGION`
   - Alternative: set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION` (add `AWS_SESSION_TOKEN` if using a session token)
-  - Example: `bedrock:anthropic.claude-sonnet-4-5-20250929-v1:0`
+  - Example: `bedrock:global.anthropic.claude-sonnet-5-5`. Newer Claude models on Bedrock are served through cross-Region inference profiles, so use a profile ID with a `global.`, `us.` or `eu.` prefix
 - {{< available_from "v1.29.1" anomaly >}} **OpenRouter** - set `OPENROUTER_API_KEY`. Model format: `openrouter:<model>`
-  - Example: `openrouter:anthropic/claude-sonnet-4-5`
+  - Example: `openrouter:anthropic/claude-sonnet-5.5`
 
 Set the credentials matching your selected provider:
 
@@ -328,32 +334,38 @@ export AWS_DEFAULT_REGION=us-east-1
 # export AWS_SESSION_TOKEN=your_session_token  # if using a session token
 ```
 
+{{% /collapse %}}
+
+</div>
+
 Explicitly set the model Copilot should use:
 
 ```bash
-export VMANOMALY_COPILOT_MODEL=openai:gpt-5-mini
-```
-
-For example, if a smaller OpenAI model is desired, set:
-
-```bash
-export VMANOMALY_COPILOT_MODEL=openai:gpt-5-nano
+export VMANOMALY_COPILOT_MODEL=openai:gpt-6.1-terra  # or openai:gpt-6-luna for cost-sensitive, high-volume use
 ```
 
 ### Copilot usage and estimated cost
 
 {{< available_from "v1.30.5" anomaly >}} To confirm that Copilot initialized for a particular instance, check `vmanomaly_copilot_enabled{instance="<scrape-target>"}` on its QueryServer metrics: `1` means available, `0` means disabled or unavailable at startup. Missing data does not mean disabled. Check the scrape target’s `up` metric. Use `vmanomaly_copilot_configured` alongside it: `configured=0, enabled=0` means intentionally disabled. `configured=1, enabled=0` means requested but unavailable. This startup status does not test live provider credentials, quota, or MCP connectivity. See [AI Copilot metrics](https://docs.victoriametrics.com/anomaly-detection/components/monitoring/#ai-copilot-metrics).
 
-{{< available_from "v1.30.5" anomaly >}} UI v1.9.0 shows token usage and approximate USD costs for individual responses and the current conversation. Expand a usage row to see model request and response counts, cached input tokens, and the provider/model used. For example (illustrative values):
+{{< available_from "v1.30.5" anomaly >}} UI v1.9.0 shows token usage and approximate USD costs for individual responses and the current conversation. Expand a usage row to see model request and response counts, cached input tokens, and the provider/model used. See an example below (illustrative values).
+
+<div class="collapse-group mb-3">
+
+{{% collapse name="Example usage details" %}}
 
 ```text
-Conversation: 23,984 input · 863 output tokens · ≈ $0.084897
+Conversation: 23,984 input · 863 output tokens · ≈ $0.056598
 2 model requests · 2 reported responses.
 Cached input: 0 read, 0 written (included in input).
-anthropic:claude-sonnet-5
+anthropic:claude-sonnet-5-5
 Estimate uses model list prices; actual billing may differ. Excludes tool/server compute costs.
 Total covers this chat since it was opened or cleared.
 ```
+
+{{% /collapse %}}
+
+</div>
 
 Estimates use model list prices and provider-reported usage. Consult provider billing for actual charges and configure spending limits separately. Unknown prices display **Cost unavailable**, and incomplete accounting or a mix of priced and unpriced responses produces a partial estimate. Totals cover usage received by this browser chat and reset when the page is reloaded or the conversation is cleared. Closing and reopening the chat panel does not reset them. No extra provider requests are made to calculate costs.
 
@@ -401,9 +413,14 @@ export VMANOMALY_MCP_SERVER_URL=http://localhost:8081/mcp
 
 For HTTPS access to VMUI/API and MCP client certificates, see [TLS and mutual TLS](https://docs.victoriametrics.com/anomaly-detection/components/server/#tls-and-mutual-tls). The MCP-to-vmanomaly connection is configured separately from `VMANOMALY_MCP_SERVER_URL`.
 
-Use `localhost` only when the vmanomaly process can reach the MCP server on its own loopback interface (for example, both running on the host). If vmanomaly runs in a separate Docker container, use a reachable container or host address instead.
+> [!TIP]
+> Use `localhost` only when the vmanomaly process can reach the MCP server on its own loopback interface (for example, both running on the host). If vmanomaly runs in a separate Docker container, use a reachable container or host address instead.
 
-**Example**: if using Docker, run `mcp-vmanomaly` and vmanomaly UI in the same Docker network so they can reach each other by container name:
+<div class="collapse-group mb-3">
+
+{{% collapse name="Docker example: run mcp-vmanomaly and vmanomaly in one network" %}}
+
+Run `mcp-vmanomaly` and vmanomaly UI in the same Docker network so they can reach each other by container name:
 
 ```bash
 docker network create vmanomaly-network
@@ -421,13 +438,96 @@ docker run -it --rm \
   --network vmanomaly-network \
   -e VMANOMALY_COPILOT_ENABLED=true \
   -e OPENAI_API_KEY="$OPENAI_API_KEY" \
-  -e VMANOMALY_COPILOT_MODEL=openai:gpt-5-mini \
+  -e VMANOMALY_COPILOT_MODEL=openai:gpt-6.1-terra \
   -e VMANOMALY_MCP_SERVER_URL=http://mcp-vmanomaly:8081/mcp \
   -p 8080:8080 \
   -p 8490:8490 \
-  victoriametrics/vmanomaly:v1.33.1 \
+  victoriametrics/vmanomaly:v1.33.2 \
   vmanomaly_config.yaml -eula
 ```
+
+{{% /collapse %}}
+
+</div>
+
+#### MCP authentication
+
+{{< available_from "v1.33.2" anomaly >}} If mcp-vmanomaly requires a token (`MCP_AUTH_TOKEN` or `MCP_AUTH_TOKEN_FILE`, [v0.7.0](https://github.com/VictoriaMetrics/mcp-vmanomaly/releases/tag/v0.7.0) or later), give Copilot the same token with **one** of these settings:
+
+- `VMANOMALY_MCP_AUTH_TOKEN`: the token itself, without the `Bearer ` prefix.
+- `VMANOMALY_MCP_AUTH_TOKEN_FILE`: path to a file that holds the token, for example a mounted Kubernetes Secret.
+
+Copilot sends the token as `Authorization: Bearer <token>` with every MCP request. `VMANOMALY_MCP_HEADERS` adds other request headers as comma-separated `Name=value` pairs, for example routing headers for a proxy in front of the MCP server. It cannot set `Authorization` when a token is set.
+
+> [!NOTE]
+> These settings are read at startup, so restart vmanomaly after rotating the token, as for the MCP server itself.
+
+If Copilot cannot use the MCP server:
+
+| Situation | What happens | What to check |
+| --- | --- | --- |
+| Invalid settings: both token variables, an empty or unreadable token file, or malformed headers | Copilot is unavailable: its health endpoint (`/copilot/health`) reports `miss-configured` with the reason, and the `vmanomaly_copilot_enabled` [metric](https://docs.victoriametrics.com/anomaly-detection/components/monitoring/#ai-copilot-metrics) is `0` | The reason in `/copilot/health` |
+| The MCP server rejects the token (HTTP `401`) | Chats continue without MCP tools. vmanomaly logs an error that names the token settings, and Copilot tells the user that the tools are unavailable | The token matches the server's `MCP_AUTH_TOKEN` |
+| HTTP `403` | Chats continue without MCP tools, and vmanomaly logs a warning with the status | mcp-vmanomaly returns `403` from its Host check when a proxy on the same host forwards requests over loopback with a different `Host` header (see `MCP_DISABLE_LOCALHOST_PROTECTION` in the [MCP configuration](https://github.com/VictoriaMetrics/mcp-vmanomaly#configuration)). A proxy in front of the server can also return it |
+
+> [!NOTE]
+> A `user:password@` login in `VMANOMALY_MCP_SERVER_URL` is sent as Basic auth only when neither a token nor an `Authorization` header is set. mcp-vmanomaly itself accepts only Bearer tokens, so use a login only for a proxy in front of it.
+
+<div class="collapse-group mb-3">
+
+{{% collapse name="Docker example with a token" %}}
+
+The Docker setup above, with a token:
+
+```bash
+export MCP_TOKEN="$(cat /path/to/mcp-token)"
+
+docker run -d --rm \
+  --name mcp-vmanomaly \
+  --network vmanomaly-network \
+  -e VMANOMALY_ENDPOINT=http://vmanomaly-instance:8490 \
+  -e MCP_SERVER_MODE=http \
+  -e MCP_LISTEN_ADDR=:8081 \
+  -e MCP_AUTH_TOKEN="$MCP_TOKEN" \
+  ghcr.io/victoriametrics/mcp-vmanomaly
+
+docker run -it --rm \
+  --name vmanomaly-instance \
+  --network vmanomaly-network \
+  -e VMANOMALY_COPILOT_ENABLED=true \
+  -e OPENAI_API_KEY="$OPENAI_API_KEY" \
+  -e VMANOMALY_COPILOT_MODEL=openai:gpt-6.1-terra \
+  -e VMANOMALY_MCP_SERVER_URL=http://mcp-vmanomaly:8081/mcp \
+  -e VMANOMALY_MCP_AUTH_TOKEN="$MCP_TOKEN" \
+  -p 8080:8080 \
+  -p 8490:8490 \
+  victoriametrics/vmanomaly:v1.33.2 \
+  vmanomaly_config.yaml -eula
+```
+
+{{% /collapse %}}
+
+{{% collapse name="Kubernetes example (Helm chart)" %}}
+
+In Kubernetes, read the token from the same Secret that the MCP server uses. For example, with the [vmanomaly Helm chart](https://docs.victoriametrics.com/helm/victoria-metrics-anomaly/):
+
+```yaml
+env:
+  - name: VMANOMALY_MCP_SERVER_URL
+    value: http://<mcp-service>.<namespace>.svc:8081/mcp
+  - name: VMANOMALY_MCP_AUTH_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: <mcp-token-secret>
+        key: <key>
+```
+
+{{% /collapse %}}
+
+</div>
+
+> [!NOTE]
+> Copilot in vmanomaly v1.33.1 and earlier cannot send a token. With those versions, either run an MCP instance without `MCP_AUTH_TOKEN` that only vmanomaly pods can reach (for example, restricted by a NetworkPolicy), or add the header with a proxy, such as [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/) listening on `127.0.0.1` in the vmanomaly pod with `unauthorized_user.headers: ["Authorization: Bearer %{MCP_AUTH_TOKEN}"]`, and point `VMANOMALY_MCP_SERVER_URL` at that proxy.
 
 
 ## Guided tours
@@ -833,7 +933,7 @@ In multivariate results, **Channels outside expected range** helps diagnose indi
 ### v1.12.1
 Released: 2026-11-26
 
-Recommended vmanomaly version: [v1.33.1](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1331)
+Recommended vmanomaly version: [v1.33.2](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1332)
 
 - IMPROVEMENT: Start detecting with pre-filled model defaults, without opening **Edit config** when no additional model settings are required. **Detect anomalies** becomes available once the model settings, input queries and time range are ready. It remains unavailable while settings are being checked or a detection is running. [Holt-Winters](https://docs.victoriametrics.com/anomaly-detection/components/models/#holt-winters) can infer its frequency from training data.
 - IMPROVEMENT: See what needs attention before running detection: when **Detect anomalies** is unavailable, its tooltip explains the reason, including any required model settings still to fill in.
