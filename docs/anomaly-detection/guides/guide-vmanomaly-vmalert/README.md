@@ -8,11 +8,11 @@ sitemap:
 ---
 **Prerequisites**:
 
-- To use *vmanomaly*, part of the enterprise package, a license key is required. Obtain your key [here](https://victoriametrics.com/products/enterprise/trial/) for this tutorial or for enterprise use.
+- Review the [licensing requirements](https://docs.victoriametrics.com/anomaly-detection/quickstart/#licensing) for *vmanomaly*. This example uses `-eula` to accept the [Enterprise Software Agreement](https://victoriametrics.com/legal/esa/).
 - In the tutorial, we'll be using the following VictoriaMetrics components:
-  -  [VictoriaMetrics Single-Node](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) (v1.156.0)
-  -  [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/) (v1.156.0)
-  -  [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/) (v1.156.0)
+  -  [VictoriaMetrics Single-Node](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) (v1.157.0)
+  -  [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/) (v1.157.0)
+  -  [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/) (v1.157.0)
 - [Grafana](https://grafana.com/) (v12.2.0)
 - [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/)
 - [Node exporter](https://github.com/prometheus/node_exporter#node-exporter) (v1.9.1) and [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/) (v0.28.1)
@@ -302,7 +302,7 @@ scrape_configs:
 
 ### vmanomaly licensing
 
-We will utilize the license key stored locally in the file `vmanomaly_license`.
+The Compose example passes `-eula`. No license-file mount is needed. See [licensing](https://docs.victoriametrics.com/anomaly-detection/quickstart/#licensing) for permitted use and compatibility with existing license settings.
 
 For additional licensing options, please refer to the [VictoriaMetrics Anomaly Detection documentation on licensing](https://docs.victoriametrics.com/anomaly-detection/quickstart/#licensing).
 
@@ -328,7 +328,7 @@ Let's wrap it all up together into the `docker-compose.yml` file.
 services:
   vmagent:
     container_name: vmagent
-    image: victoriametrics/vmagent:v1.156.0
+    image: victoriametrics/vmagent:v1.157.0
     depends_on:
       - "victoriametrics"
     ports:
@@ -345,7 +345,7 @@ services:
 
   victoriametrics:
     container_name: victoriametrics
-    image: victoriametrics/victoria-metrics:v1.156.0
+    image: victoriametrics/victoria-metrics:v1.157.0
     ports:
       - 8428:8428
     volumes:
@@ -378,7 +378,7 @@ services:
 
   vmalert:
     container_name: vmalert
-    image: victoriametrics/vmalert:v1.156.0
+    image: victoriametrics/vmalert:v1.157.0
     depends_on:
       - "victoriametrics"
     ports:
@@ -400,7 +400,7 @@ services:
     restart: always
   vmanomaly:
     container_name: vmanomaly
-    image: victoriametrics/vmanomaly:v1.32.0
+    image: victoriametrics/vmanomaly:v1.33.1
     depends_on:
       - "victoriametrics"
     ports:
@@ -410,11 +410,10 @@ services:
     restart: always
     volumes:
       - ./vmanomaly_config.yml:/config.yaml
-      - ./vmanomaly_license:/license
     platform: "linux/amd64"
     command:
       - "/config.yaml"
-      - "--licenseFile=/license"
+      - "-eula"
   alertmanager:
     container_name: alertmanager
     image: prom/alertmanager:v0.28.1
@@ -527,4 +526,4 @@ Key takeaways include:
 
 As you continue to use VictoriaMetrics Anomaly Detection and `vmalert`, remember that the effectiveness of anomaly detection largely depends on the appropriateness of the model chosen, the accuracy of configurations and the data patterns observed. This guide serves as a starting point, and we encourage you to experiment with different configurations and models to best suit your specific data needs and use cases. In case you need a helping hand - [contact us](https://victoriametrics.com/contact-us/).
 
-> `node-exporter` observability preset{{% available_from "v1.13.0" anomaly %}} is available for `vmanomaly`. Please find the guide [here](https://docs.victoriametrics.com/anomaly-detection/presets/#node-exporter).
+> `node-exporter` observability preset{{< available_from "v1.13.0" anomaly >}} is available for `vmanomaly`. Please find the guide [here](https://docs.victoriametrics.com/anomaly-detection/presets/#node-exporter).
