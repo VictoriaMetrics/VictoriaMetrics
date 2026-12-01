@@ -355,3 +355,123 @@ tests:
     exp_samples:
     - labels: '{}'
       value: 0
+- name: 'Empty query results: empty'
+  interval: 1m
+  input_series:
+  - series: vmanomaly_reader_datapoints_received_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm"}
+    values: '0x40'
+  - series: vmanomaly_reader_responses_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm",code="200"}
+    values: '0+2x40'
+  metricsql_expr_test:
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) or vector(0)'
+    eval_time: 10m
+    exp_samples:
+    - labels: '{}'
+      value: 0
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) or vector(0)'
+    eval_time: 20m
+    exp_samples:
+    - labels: '{}'
+      value: 1
+- name: 'Empty query results: healthy'
+  interval: 1m
+  input_series:
+  - series: vmanomaly_reader_datapoints_received_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm"}
+    values: '0+100x40'
+  - series: vmanomaly_reader_responses_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm",code="200"}
+    values: '0+2x40'
+  metricsql_expr_test:
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) or vector(0)'
+    eval_time: 10m
+    exp_samples:
+    - labels: '{}'
+      value: 0
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) or vector(0)'
+    eval_time: 20m
+    exp_samples:
+    - labels: '{}'
+      value: 0
+- name: 'Empty query results: idle'
+  interval: 1m
+  input_series:
+  - series: vmanomaly_reader_datapoints_received_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm"}
+    values: '0x40'
+  - series: vmanomaly_reader_responses_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm",code="200"}
+    values: '0x40'
+  metricsql_expr_test:
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) or vector(0)'
+    eval_time: 10m
+    exp_samples:
+    - labels: '{}'
+      value: 0
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) or vector(0)'
+    eval_time: 20m
+    exp_samples:
+    - labels: '{}'
+      value: 0
+- name: 'Empty query results: failure-only'
+  interval: 1m
+  input_series:
+  - series: vmanomaly_reader_datapoints_received_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm"}
+    values: '0x40'
+  - series: vmanomaly_reader_responses_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm",code="500"}
+    values: '0+2x40'
+  metricsql_expr_test:
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) or vector(0)'
+    eval_time: 10m
+    exp_samples:
+    - labels: '{}'
+      value: 0
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) or vector(0)'
+    eval_time: 20m
+    exp_samples:
+    - labels: '{}'
+      value: 0
+- name: 'Empty query results: recovery'
+  interval: 1m
+  input_series:
+  - series: vmanomaly_reader_datapoints_received_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm"}
+    values: '0x30 100+100x40'
+  - series: vmanomaly_reader_responses_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm",code="200"}
+    values: '0+2x70'
+  metricsql_expr_test:
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) or vector(0)'
+    eval_time: 20m
+    exp_samples:
+    - labels: '{}'
+      value: 1
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) or vector(0)'
+    eval_time: 35m
+    exp_samples:
+    - labels: '{}'
+      value: 0
+- name: 'Empty query results: per-query'
+  interval: 1m
+  input_series:
+  - series: vmanomaly_reader_datapoints_received_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q_empty",url="http://vm"}
+    values: '0x40'
+  - series: vmanomaly_reader_responses_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q_empty",url="http://vm",code="200"}
+    values: '0+2x40'
+  - series: vmanomaly_reader_datapoints_received_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q_ok",url="http://vm"}
+    values: '0+100x40'
+  - series: vmanomaly_reader_responses_total{job="prod-vmanomaly",instance="a",preset="default",scheduler_alias="s1",query_key="q_ok",url="http://vm",code="200"}
+    values: '0+2x40'
+  metricsql_expr_test:
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) by (query_key)'
+    eval_time: 20m
+    exp_samples:
+    - labels: '{query_key="q_empty"}'
+      value: 1
+- name: 'Empty query results: unrelated job'
+  interval: 1m
+  input_series:
+  - series: vmanomaly_reader_datapoints_received_total{job="unrelated",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm"}
+    values: '0x40'
+  - series: vmanomaly_reader_responses_total{job="unrelated",instance="a",preset="default",scheduler_alias="s1",query_key="q1",url="http://vm",code="200"}
+    values: '0+2x40'
+  metricsql_expr_test:
+  - expr: 'count(ALERTS{alertname="EmptyReaderQueryResults",alertstate="firing"}) or vector(0)'
+    eval_time: 20m
+    exp_samples:
+    - labels: '{}'
+      value: 0

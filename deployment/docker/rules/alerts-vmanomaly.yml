@@ -178,3 +178,24 @@ groups:
             More than 5% of writer batch outcomes failed after retries in the rolling 5-minute window, with the condition holding for 5 minutes.
             Check the destination, server-side constraints, credentials, and network.
             Investigate the logs for more details.
+      - alert: EmptyReaderQueryResults
+        expr: >
+          (
+            sum(increase(vmanomaly_reader_datapoints_received_total{job=~".*vmanomaly.*"}[1h]))
+            by (job, instance, preset, scheduler_alias, query_key, url) == 0
+          )
+          and on (job, instance, preset, scheduler_alias, query_key, url)
+          (
+            sum(increase(vmanomaly_reader_responses_total{job=~".*vmanomaly.*", code=~"2.."}[1h]))
+            by (job, instance, preset, scheduler_alias, query_key, url) > 0
+          )
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Query {{ $labels.query_key }} returns no data in \"{{ $labels.job }}\"(\"{{ $labels.instance }}\"), scheduler: {{ $labels.scheduler_alias }}"
+          description: >
+            Every successful read for query {{ $labels.query_key }} (scheduler {{ $labels.scheduler_alias }}, preset {{ $labels.preset }}, url {{ $labels.url }})
+            returned zero series and zero datapoints during the last hour, and the condition has held for 15 minutes.
+            Models for this query cannot be fitted or inferred. Check that the query expression, label selectors, tenant
+            and the queried time range still match existing data, and that ingestion of the source metrics has not stopped.
