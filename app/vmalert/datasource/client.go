@@ -239,17 +239,17 @@ func (c *Client) QueryRange(ctx context.Context, query string, start, end time.T
 	defer func() { _ = resp.Body.Close() }()
 
 	// Process the received response.
-	var parseFn func(resp *http.Response) (Result, error)
+	var parseFn func(resp *http.Response, step time.Duration) (Result, error)
 	switch c.dataSourceType {
 	case datasourcePrometheus:
 		parseFn = parsePrometheusRangeResponse
 	case datasourceVLogs:
-		parseFn = c.parseVLogsRangeResponse
+		parseFn = parseVLogsRangeResponse
 	default:
 		logger.Panicf("BUG: unsupported datasource type %q to parse query range response", c.dataSourceType)
 	}
 
-	res, err = parseFn(resp)
+	res, err = parseFn(resp, c.evaluationInterval)
 	if err != nil {
 		return Result{}, fmt.Errorf("error parsing response from %q: %w", req.URL.Redacted(), err)
 	}
