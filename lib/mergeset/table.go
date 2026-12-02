@@ -1545,6 +1545,15 @@ func mustOpenParts(path string) []*partWrapper {
 	return pws
 }
 
+// MustCreateSnapshotAt creates a table snapshot in the given dstDir.
+//
+// Deprecated: use CreateSnapshotAt instead.
+func (tb *Table) MustCreateSnapshotAt(dstDir string) {
+	if err := tb.CreateSnapshotAt(context.Background(), dstDir); err != nil {
+		logger.Panicf("BUG: cannot create snapshot: %s", err)
+	}
+}
+
 // CreateSnapshotAt creates a table snapshot in dstDir.
 //
 // Snapshot is created using hard links, so it is usually created very quickly.
