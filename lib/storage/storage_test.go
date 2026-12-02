@@ -1839,7 +1839,9 @@ func TestStorageDeleteStaleSnapshots(t *testing.T) {
 	// Try creating a partial snapshot.
 	const maxAge = 30 * 24 * time.Hour
 	stalePartialName := time.Now().UTC().Add(-maxAge).Format("20060102150405") + "-1"
-	stalePartialPath := filepath.Join(path, snapshotsDirname, creatingSnapshotPrefix+stalePartialName)
+	stalePartialPath := filepath.Join(path, snapshotsDirname, stalePartialName)
+	creatingPath := filepath.Join(path, snapshotsDirname, creatingSnapshotPrefix+stalePartialName)
+	fs.MustWriteSync(creatingPath, nil)
 	fs.MustMkdirFailIfExist(stalePartialPath)
 
 	_, partialSnapshots := s.MustListAllSnapshots()
@@ -1847,8 +1849,8 @@ func TestStorageDeleteStaleSnapshots(t *testing.T) {
 		t.Fatalf("expecting partial snapshot %q; got %q", stalePartialName, partialSnapshots)
 	}
 	s.MustDeleteStaleSnapshots(maxAge)
-	if fs.IsPathExist(stalePartialPath) {
-		t.Fatalf("stale partial snapshot directory %q still exists", stalePartialPath)
+	if fs.IsPathExist(stalePartialPath) || fs.IsPathExist(creatingPath) {
+		t.Fatalf("stale partial snapshot %q was not fully removed", stalePartialName)
 	}
 	_, partialSnapshots = s.MustListAllSnapshots()
 	if len(partialSnapshots) != 0 {
