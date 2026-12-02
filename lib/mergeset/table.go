@@ -1545,18 +1545,10 @@ func mustOpenParts(path string) []*partWrapper {
 	return pws
 }
 
-// MustCreateSnapshotAt creates a table snapshot in the given dstDir.
-//
-// Deprecated: use CreateSnapshotAt instead.
-func (tb *Table) MustCreateSnapshotAt(dstDir string) {
-	if err := tb.CreateSnapshotAt(context.Background(), dstDir); err != nil {
-		logger.Panicf("BUG: cannot create snapshot: %s", err)
-	}
-}
-
-// CreateSnapshotAt creates tb snapshot in the given dstDir with given context.
+// CreateSnapshotAt creates a table snapshot in dstDir.
 //
 // Snapshot is created using hard links, so it is usually created very quickly.
+// Cancellation returns the context error. Unrecoverable filesystem errors cause a panic.
 func (tb *Table) CreateSnapshotAt(ctx context.Context, dstDir string) error {
 	srcDir, err := filepath.Abs(tb.path)
 	if err != nil {
@@ -1573,6 +1565,7 @@ func (tb *Table) CreateSnapshotAt(ctx context.Context, dstDir string) error {
 
 	// Flush inmemory items to disk.
 	tb.flushInmemoryItemsToFiles()
+
 	fs.MustMkdirFailIfExist(dstDir)
 
 	pws := tb.getParts(nil)
@@ -1595,6 +1588,9 @@ func (tb *Table) CreateSnapshotAt(ctx context.Context, dstDir string) error {
 		fs.MustHardLinkFiles(srcPartPath, dstPartPath)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fs.MustSyncPathAndParentDir(dstDir)
 	return nil
 }

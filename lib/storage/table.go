@@ -134,11 +134,11 @@ func mustOpenTable(path string, s *Storage) *table {
 	return tb
 }
 
-// createSnapshot creates a table snapshot and returns paths to small parts, big
-// parts, indexdb and snapshot creation error.
-func (tb *table) createSnapshot(ctx context.Context, snapshotName string) (string, string, string, error) {
-	logger.Infof("creating table snapshot of %q...", tb.path)
+// CreateSnapshot creates a table snapshot and returns the paths to the small parts, big parts, and indexDB.
+// On cancellation, it returns empty paths and the context error.
+func (tb *table) CreateSnapshot(ctx context.Context, snapshotName string) (_, _, _ string, err error) {
 	startTime := time.Now()
+	logger.Infof("creating table snapshot of %q...", tb.path)
 
 	ptws := tb.GetAllPartitions(nil)
 	defer tb.PutPartitions(ptws)
@@ -152,11 +152,22 @@ func (tb *table) createSnapshot(ctx context.Context, snapshotName string) (strin
 	dstIndexDBDir := filepath.Join(tb.path, indexdbDirname, snapshotsDirname, snapshotName)
 	fs.MustMkdirFailIfExist(dstIndexDBDir)
 
+	defer func() {
+		if err != nil {
+			logger.Errorf("creating table snapshot for %q at (%q, %q, %q) failed after %.3f seconds: %s",
+				tb.path, dstSmallDir, dstBigDir, dstIndexDBDir, time.Since(startTime).Seconds(), err)
+		}
+	}()
+
 	for _, ptw := range ptws {
+		if err := ctx.Err(); err != nil {
+			return "", "", "", err
+		}
+
 		smallPath := filepath.Join(dstSmallDir, ptw.pt.name)
 		bigPath := filepath.Join(dstBigDir, ptw.pt.name)
 		indexDBPath := filepath.Join(dstIndexDBDir, ptw.pt.name)
-		if err := ptw.pt.createSnapshotAt(ctx, smallPath, bigPath, indexDBPath); err != nil {
+		if err := ptw.pt.CreateSnapshotAt(ctx, smallPath, bigPath, indexDBPath); err != nil {
 			return "", "", "", err
 		}
 	}
@@ -165,7 +176,7 @@ func (tb *table) createSnapshot(ctx context.Context, snapshotName string) (strin
 	fs.MustSyncPathAndParentDir(dstBigDir)
 	fs.MustSyncPathAndParentDir(dstIndexDBDir)
 
-	logger.Infof("created table snapshot for %q at (%q, %q, %q) in %.3f seconds", tb.path, dstSmallDir, dstBigDir, dstIndexDBDir, time.Since(startTime).Seconds())
+	logger.Infof("created table snapshot for %q at (%q, %q, %q)", tb.path, dstSmallDir, dstBigDir, dstIndexDBDir)
 	return dstSmallDir, dstBigDir, dstIndexDBDir, nil
 }
 

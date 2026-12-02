@@ -1817,13 +1817,10 @@ func mustOpenParts(partsFile, path string, partNames []string) []*partWrapper {
 	return pws
 }
 
-func (pt *partition) createSnapshotAt(ctx context.Context, smallPath, bigPath, indexDBPath string) error {
+// CreateSnapshotAt creates a partition snapshot in the given directories.
+func (pt *partition) CreateSnapshotAt(ctx context.Context, smallPath, bigPath, indexDBPath string) error {
 	logger.Infof("creating partition snapshot of %q, %q, and %q...", pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath)
-	startTime := time.Now()
 
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	// Flush inmemory data to disk.
 	pt.flushInmemoryRowsToFiles()
 
@@ -1846,9 +1843,13 @@ func (pt *partition) createSnapshotAt(ctx context.Context, smallPath, bigPath, i
 	mustWritePartNames(pwsSmall, pwsBig, smallPath)
 
 	if err := pt.createSnapshot(ctx, pt.smallPartsPath, smallPath, pwsSmall); err != nil {
+		logger.Errorf("creating partition snapshot of %q at %q failed: %s",
+			pt.smallPartsPath, smallPath, err)
 		return err
 	}
 	if err := pt.createSnapshot(ctx, pt.bigPartsPath, bigPath, pwsBig); err != nil {
+		logger.Errorf("creating partition snapshot of %q at %q failed: %s",
+			pt.bigPartsPath, bigPath, err)
 		return err
 	}
 
@@ -1856,11 +1857,13 @@ func (pt *partition) createSnapshotAt(ctx context.Context, smallPath, bigPath, i
 	fs.MustSyncPathAndParentDir(bigPath)
 
 	if err := pt.idb.tb.CreateSnapshotAt(ctx, indexDBPath); err != nil {
+		logger.Errorf("creating partition snapshot of %q at %q failed: %s",
+			pt.indexDBPartsPath, indexDBPath, err)
 		return err
 	}
 
-	logger.Infof("created partition snapshot of %q, %q, and %q at %q, %q, and %q in %.3f seconds",
-		pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath, smallPath, bigPath, indexDBPath, time.Since(startTime).Seconds())
+	logger.Infof("created partition snapshot of %q, %q, and %q at %q, %q, and %q",
+		pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath, smallPath, bigPath, indexDBPath)
 	return nil
 }
 

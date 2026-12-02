@@ -230,7 +230,7 @@ func legacyNextRetentionDeadlineSeconds(atSecs, retentionSecs, offsetSecs int64)
 	return deadline
 }
 
-func (s *Storage) legacyCreateSnapshot(ctx context.Context, snapshotName, dstDir string) error {
+func (s *Storage) legacyCreateSnapshot(ctx context.Context, snapshotName, srcDir, dstDir string) error {
 	legacyIDBs := s.getLegacyIndexDBs()
 	defer s.putLegacyIndexDBs(legacyIDBs)
 
@@ -238,7 +238,7 @@ func (s *Storage) legacyCreateSnapshot(ctx context.Context, snapshotName, dstDir
 		return nil
 	}
 
-	idbSnapshot := filepath.Join(s.path, indexdbDirname, snapshotsDirname, snapshotName)
+	idbSnapshot := filepath.Join(srcDir, indexdbDirname, snapshotsDirname, snapshotName)
 	if idbPrev := legacyIDBs.getIDBPrev(); idbPrev != nil {
 		prevSnapshot := filepath.Join(idbSnapshot, idbPrev.name)
 		if err := idbPrev.tb.LegacyCreateSnapshotAt(ctx, prevSnapshot); err != nil {

@@ -3,9 +3,11 @@ package storage
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -129,7 +131,7 @@ type Storage struct {
 	// since this may result in snapshots without recently added data,
 	// which may be in the process of flushing to disk by concurrently running
 	// snapshot process.
-	snapshotLock chan struct{}
+	snapshotLock sync.Mutex
 
 	// The minimum timestamp when composite index search can be used.
 	minTimestampForCompositeIndex int64
@@ -206,7 +208,6 @@ func MustOpenStorage(path string, opts OpenOptions) *Storage {
 		maxBackfillAgeMsecs:         maxBackfillAge.Milliseconds(),
 		denyQueriesOutsideRetention: opts.DenyQueriesOutsideRetention,
 		stopCh:                      make(chan struct{}),
-		snapshotLock:                make(chan struct{}, 1),
 		idbPrefillStartSeconds:      idbPrefillStart.Milliseconds() / 1000,
 	}
 	s.logNewSeries.Store(opts.LogNewSeries)
@@ -415,29 +416,38 @@ func (s *Storage) DebugFlush() {
 
 // CreateSnapshot creates a snapshot for s and returns the snapshot name.
 //
-// If ctx is canceled before finishing the creation, it interrupts the ongoing creation and returns the partial snapshot's name.
-// Unrecoverable filesystem errors still cause a panic.
-func (s *Storage) CreateSnapshot(ctx context.Context) (string, error) {
-	select {
-	case s.snapshotLock <- struct{}{}:
-		defer func() { <-s.snapshotLock }()
-	case <-ctx.Done():
-		return "", ctx.Err()
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-
-	logger.Infof("creating Storage snapshot for %q...", s.path)
+// On cancellation it returns an empty name and the context error. It removes
+// the partial snapshot unless the cancellation was caused by HTTP server shutdown.
+// Unrecoverable filesystem errors cause a panic.
+func (s *Storage) CreateSnapshot(ctx context.Context) (_ string, err error) {
 	startTime := time.Now()
+	logger.Infof("creating Storage snapshot for %q...", s.path)
+
+	s.snapshotLock.Lock()
+	defer s.snapshotLock.Unlock()
+
 	snapshotName := snapshotutil.NewName()
 	srcDir := s.path
 	dstDir := filepath.Join(srcDir, snapshotsDirname, snapshotName)
 	fs.MustMkdirFailIfExist(dstDir)
 
-	smallDir, bigDir, indexDBDir, err := s.tb.createSnapshot(ctx, snapshotName)
+	defer func() {
+		if err == nil {
+			return
+		}
+		logger.Errorf("creating Storage snapshot for %q at %q failed after %.3f seconds: %s", srcDir, dstDir, time.Since(startTime).Seconds(), err)
+		if errors.Is(context.Cause(ctx), http.ErrServerClosed) {
+			logger.Warnf("skipping cleanup of snapshot %q during HTTP server shutdown", snapshotName)
+			return
+		}
+		if err := s.DeleteSnapshot(snapshotName); err != nil {
+			logger.Errorf("cannot delete snapshot %q: %s", snapshotName, err)
+		}
+	}()
+
+	smallDir, bigDir, indexDBDir, err := s.tb.CreateSnapshot(ctx, snapshotName)
 	if err != nil {
-		return snapshotName, err
+		return "", err
 	}
 
 	dstDataDir := filepath.Join(dstDir, dataDirname)
@@ -458,10 +468,9 @@ func (s *Storage) CreateSnapshot(ctx context.Context) (string, error) {
 	dstMetadataDir := filepath.Join(dstDir, metadataDirname)
 	fs.MustCopyDirectory(srcMetadataDir, dstMetadataDir)
 
-	if err := s.legacyCreateSnapshot(ctx, snapshotName, dstDir); err != nil {
-		return snapshotName, err
+	if err := s.legacyCreateSnapshot(ctx, snapshotName, srcDir, dstDir); err != nil {
+		return "", err
 	}
-
 	fs.MustSyncPathAndParentDir(dstDir)
 
 	logger.Infof("created Storage snapshot for %q at %q in %.3f seconds", srcDir, dstDir, time.Since(startTime).Seconds())

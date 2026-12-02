@@ -253,9 +253,6 @@ func whetherToCloseConn(r *http.Request) bool {
 
 var connDeadlineTimeKey = any("connDeadlineSecs")
 
-// ErrServerShutdown is the cause of request cancellation during HTTP server shutdown.
-var ErrServerShutdown = errors.New("HTTP server shutdown")
-
 // Stop stops the http server on the given addrs, which has been started via Serve func.
 func Stop(addrs []string) error {
 	var errGlobalLock sync.Mutex
@@ -312,7 +309,7 @@ func stop(addr string) error {
 	defer cancel()
 
 	t := time.AfterFunc(cancelInflightAfter, func() {
-		s.cancel(ErrServerShutdown)
+		s.cancel(http.ErrServerClosed)
 	})
 	defer t.Stop()
 
