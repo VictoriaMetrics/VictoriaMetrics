@@ -98,20 +98,13 @@ func TestGetExtraTagFilters(t *testing.T) {
 		},
 		false,
 	)
+	// filter sets, which cannot match any time series, are removed
 	f(t, httpReqWithForm(`extra_filters={env="prod" or env="dev"}&extra_filters={env="prod" or env="test"}`),
-		[]string{
-			`{env="prod",env="prod"}`,
-			`{env="prod",env="test"}`,
-			`{env="dev",env="prod"}`,
-			`{env="dev",env="test"}`,
-		},
+		[]string{`{env="prod",env="prod"}`},
 		false,
 	)
 	f(t, httpReqWithForm(`extra_label=vm_account_id=1&extra_filters={vm_account_id="1" or vm_account_id="2"}`),
-		[]string{
-			`{vm_account_id="1",vm_account_id="1"}`,
-			`{vm_account_id="1",vm_account_id="2"}`,
-		},
+		[]string{`{vm_account_id="1",vm_account_id="1"}`},
 		false,
 	)
 	f(t, httpReqWithForm("extra_label=bad_filter"),
@@ -173,6 +166,39 @@ func TestGetExtraTagFilters(t *testing.T) {
 	f(t, httpReqWithEmptyURLParams,
 		nil,
 		false)
+}
+
+func TestRemoveImpossibleTagFilterss(t *testing.T) {
+	f := func(s string, want []string) {
+		t.Helper()
+		tfss, err := ParseMetricSelector(s)
+		if err != nil {
+			t.Fatalf("cannot parse %q: %s", s, err)
+		}
+		got := tagFilterssToStrings(removeImpossibleTagFilterss(tfss))
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("unexpected result for %s\ngot:  %s\nwant: %s", s, got, want)
+		}
+	}
+
+	// possible filters are kept
+	f(`{a="1"}`, []string{`{a="1"}`})
+	f(`{a="1",b="2"}`, []string{`{a="1",b="2"}`})
+	f(`{a="1",a!="2"}`, []string{`{a="1",a!="2"}`})
+	f(`{a!="1",a!="2"}`, []string{`{a!="1",a!="2"}`})
+
+	// regexp filters aren't checked
+	f(`{a="1",a=~"2"}`, []string{`{a="1",a=~"2"}`})
+	f(`{a="1",a!~"1"}`, []string{`{a="1",a!~"1"}`})
+
+	// impossible filter sets are removed
+	f(`{a="1",a="2" or b="1"}`, []string{`{b="1"}`})
+	f(`{a="1",a!="1" or b="1"}`, []string{`{b="1"}`})
+	f(`{a!="1",a="1" or b="1"}`, []string{`{b="1"}`})
+	f(`{a="1",b="1",a="2" or a="1",b="2"}`, []string{`{a="1",b="2"}`})
+
+	// the first set is kept if all the sets are impossible, since an empty result means "match all"
+	f(`{a="1",a="2" or b="1",b!="1"}`, []string{`{a="1",a="2"}`})
 }
 
 func TestParseMetricSelectorSuccess(t *testing.T) {
