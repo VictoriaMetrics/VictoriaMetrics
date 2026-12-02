@@ -1844,12 +1844,12 @@ func (pt *partition) CreateSnapshotAt(ctx context.Context, smallPath, bigPath, i
 	mustWritePartNames(pwsSmall, pwsBig, smallPath)
 
 	if err := pt.createSnapshot(ctx, pt.smallPartsPath, smallPath, pwsSmall); err != nil {
-		logger.Infof("creating partition snapshot of %q at %q failed after %.3f seconds: %s",
+		logger.Errorf("creating partition snapshot of %q at %q failed after %.3f seconds: %s",
 			pt.smallPartsPath, smallPath, time.Since(startTime).Seconds(), err)
 		return err
 	}
 	if err := pt.createSnapshot(ctx, pt.bigPartsPath, bigPath, pwsBig); err != nil {
-		logger.Infof("creating partition snapshot of %q at %q failed after %.3f seconds: %s",
+		logger.Errorf("creating partition snapshot of %q at %q failed after %.3f seconds: %s",
 			pt.bigPartsPath, bigPath, time.Since(startTime).Seconds(), err)
 		return err
 	}
