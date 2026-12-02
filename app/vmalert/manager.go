@@ -89,13 +89,15 @@ func (m *manager) start(ctx context.Context, groupsCfg []config.Group) error {
 }
 
 func (m *manager) close() {
+	// wait for groups to stop before closing the remote write client,
+	// since groups may still push the results of the last evaluation.
+	m.wg.Wait()
 	if m.rw != nil {
 		err := m.rw.Close()
 		if err != nil {
 			logger.Fatalf("cannot stop the remotewrite: %s", err)
 		}
 	}
-	m.wg.Wait()
 }
 
 func (m *manager) startGroup(ctx context.Context, g *rule.Group, restore bool) {
