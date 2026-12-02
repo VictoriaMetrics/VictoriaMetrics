@@ -73,17 +73,6 @@ func (wru *WriteRequestUnmarshaler) UnmarshalProtobuf(src []byte) (*WriteRequest
 	//    reserved 2;
 	//    repeated Metadata metadata = 3;
 	// }
-	tss := wru.wr.Timeseries
-	mds := wru.wr.Metadata
-	labelsPool := wru.labelsPool
-	samplesPool := wru.samplesPool
-
-	defer func() {
-		wru.wr.Timeseries = tss
-		wru.wr.Metadata = mds
-		wru.labelsPool = labelsPool
-		wru.samplesPool = samplesPool
-	}()
 
 	var fc easyproto.FieldContext
 	for len(src) > 0 {
@@ -97,7 +86,7 @@ func (wru *WriteRequestUnmarshaler) UnmarshalProtobuf(src []byte) (*WriteRequest
 			if !ok {
 				return nil, fmt.Errorf("cannot read timeseries data")
 			}
-			tss, labelsPool, samplesPool, err = unmarshalTimeSeries(data, tss, labelsPool, samplesPool, &wru.fb)
+			wru.wr.Timeseries, wru.labelsPool, wru.samplesPool, err = unmarshalTimeSeries(data, wru.wr.Timeseries, wru.labelsPool, wru.samplesPool, &wru.fb)
 			if err != nil {
 				return nil, fmt.Errorf("cannot unmarshal timeseries: %w", err)
 			}
@@ -106,11 +95,13 @@ func (wru *WriteRequestUnmarshaler) UnmarshalProtobuf(src []byte) (*WriteRequest
 			if !ok {
 				return nil, fmt.Errorf("cannot read metricMetadata data")
 			}
+			mds := wru.wr.Metadata
 			if len(mds) < cap(mds) {
 				mds = mds[:len(mds)+1]
 			} else {
 				mds = append(mds, MetricMetadata{})
 			}
+			wru.wr.Metadata = mds
 			md := &mds[len(mds)-1]
 			if err := md.unmarshalProtobuf(data); err != nil {
 				return nil, fmt.Errorf("cannot unmarshal metricMetadata: %w", err)
@@ -118,6 +109,7 @@ func (wru *WriteRequestUnmarshaler) UnmarshalProtobuf(src []byte) (*WriteRequest
 
 		}
 	}
+
 	return &wru.wr, nil
 }
 
