@@ -158,6 +158,9 @@ func (r *ReaderAt) flushLocalStats() {
 // Collecting local stats may improve performance on systems with big number of CPU cores,
 // since the locally collected stats is pushed to global stats periodically and at MustClose() call
 // instead of pushing it at every MustReadAt call.
+//
+// The periodic push is performed by MustReadAt calls, so the stats collected after the last push
+// stay unflushed until the next MustReadAt or MustClose call.
 func (r *ReaderAt) SetUseLocalStats() {
 	r.useLocalStats = true
 }
