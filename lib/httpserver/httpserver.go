@@ -535,8 +535,7 @@ func isProtectedByAuthFlag(r *http.Request) bool {
 //
 // Falls back to checkBasicAuth if authKey is not set
 func CheckAuthFlag(w http.ResponseWriter, r *http.Request, expectedKey *flagutil.Password) bool {
-	expectedValue := expectedKey.Get()
-	if expectedValue == "" {
+	if expectedKey.IsEmpty() {
 		return CheckBasicAuth(w, r)
 	}
 	if len(r.FormValue("authKey")) == 0 {
@@ -544,7 +543,7 @@ func CheckAuthFlag(w http.ResponseWriter, r *http.Request, expectedKey *flagutil
 		http.Error(w, fmt.Sprintf("Expected to receive non-empty authKey when -%s is set", expectedKey.Name()), http.StatusUnauthorized)
 		return false
 	}
-	if r.FormValue("authKey") != expectedValue {
+	if !expectedKey.Matches(r.FormValue("authKey")) {
 		authKeyRequestErrors.Inc()
 		http.Error(w, fmt.Sprintf("The provided authKey doesn't match -%s", expectedKey.Name()), http.StatusUnauthorized)
 		return false
@@ -561,7 +560,7 @@ func CheckBasicAuth(w http.ResponseWriter, r *http.Request) bool {
 	}
 	username, password, ok := r.BasicAuth()
 	if ok {
-		if username == *httpAuthUsername && password == httpAuthPassword.Get() {
+		if username == *httpAuthUsername && httpAuthPassword.Matches(password) {
 			return true
 		}
 		authBasicRequestErrors.Inc()
