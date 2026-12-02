@@ -438,7 +438,7 @@ docker run -it --rm \
   --name vmanomaly-instance \
   --network vmanomaly-network \
   -e VMANOMALY_COPILOT_ENABLED=true \
-  -e OPENAI_API_KEY="$OPENAI_API_KEY" \
+  -e OPENAI_API_KEY \
   -e VMANOMALY_COPILOT_MODEL=openai-responses:gpt-6.1-terra \
   -e VMANOMALY_MCP_SERVER_URL=http://mcp-vmanomaly:8081/mcp \
   -p 8080:8080 \
@@ -478,10 +478,11 @@ If Copilot cannot use the MCP server:
 
 {{% collapse name="Docker example with a token" %}}
 
-The Docker setup above, with a token:
+The Docker setup above, with a token. The variables are passed by name (`-e NAME` without a value), so Docker reads them from the environment and the token does not appear in the command line:
 
 ```bash
-export MCP_TOKEN="$(cat /path/to/mcp-token)"
+export MCP_AUTH_TOKEN="$(cat /path/to/mcp-token)"
+export VMANOMALY_MCP_AUTH_TOKEN="$MCP_AUTH_TOKEN"
 
 docker run -d --rm \
   --name mcp-vmanomaly \
@@ -489,22 +490,24 @@ docker run -d --rm \
   -e VMANOMALY_ENDPOINT=http://vmanomaly-instance:8490 \
   -e MCP_SERVER_MODE=http \
   -e MCP_LISTEN_ADDR=:8081 \
-  -e MCP_AUTH_TOKEN="$MCP_TOKEN" \
+  -e MCP_AUTH_TOKEN \
   ghcr.io/victoriametrics/mcp-vmanomaly
 
 docker run -it --rm \
   --name vmanomaly-instance \
   --network vmanomaly-network \
   -e VMANOMALY_COPILOT_ENABLED=true \
-  -e OPENAI_API_KEY="$OPENAI_API_KEY" \
+  -e OPENAI_API_KEY \
   -e VMANOMALY_COPILOT_MODEL=openai-responses:gpt-6.1-terra \
   -e VMANOMALY_MCP_SERVER_URL=http://mcp-vmanomaly:8081/mcp \
-  -e VMANOMALY_MCP_AUTH_TOKEN="$MCP_TOKEN" \
+  -e VMANOMALY_MCP_AUTH_TOKEN \
   -p 8080:8080 \
   -p 8490:8490 \
   victoriametrics/vmanomaly:v1.33.2 \
   vmanomaly_config.yaml -eula
 ```
+
+Container environment variables remain visible to anyone who can run `docker inspect`. To avoid that, mount the token as a file and set `VMANOMALY_MCP_AUTH_TOKEN_FILE` (and `MCP_AUTH_TOKEN_FILE` for the MCP server) instead.
 
 {{% /collapse %}}
 
