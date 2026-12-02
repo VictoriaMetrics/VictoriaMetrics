@@ -61,7 +61,6 @@ jobs:
           # Makefile contains GOLANGCI_LINT_VERSION, so the cache must be invalidated when it changes.
           # Otherwise the stale binary is restored and re-downloaded on every run, while the cache is never updated.
           key: golangci-lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('.golangci.yml', 'Makefile') }}
-          restore-keys: golangci-lint-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
 
       - name: Run check-all
         run: |
