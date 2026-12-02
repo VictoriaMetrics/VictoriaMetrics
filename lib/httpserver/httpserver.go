@@ -539,12 +539,19 @@ func CheckAuthFlag(w http.ResponseWriter, r *http.Request, expectedKey *flagutil
 	if expectedValue == "" {
 		return CheckBasicAuth(w, r)
 	}
-	if len(r.FormValue("authKey")) == 0 {
+	authKey := r.FormValue("authKey")
+	if authKey == "" {
+		const prefix = "Bearer "
+		if ah := r.Header.Get("Authorization"); len(ah) > len(prefix) && strings.EqualFold(ah[:len(prefix)], prefix) {
+			authKey = ah[len(prefix):]
+		}
+	}
+	if authKey == "" {
 		authKeyRequestErrors.Inc()
-		http.Error(w, fmt.Sprintf("Expected to receive non-empty authKey when -%s is set", expectedKey.Name()), http.StatusUnauthorized)
+		http.Error(w, fmt.Sprintf("Expected to receive non-empty authKey query arg or Bearer token when -%s is set", expectedKey.Name()), http.StatusUnauthorized)
 		return false
 	}
-	if r.FormValue("authKey") != expectedValue {
+	if authKey != expectedValue {
 		authKeyRequestErrors.Inc()
 		http.Error(w, fmt.Sprintf("The provided authKey doesn't match -%s", expectedKey.Name()), http.StatusUnauthorized)
 		return false

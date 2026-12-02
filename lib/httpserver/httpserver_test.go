@@ -115,6 +115,34 @@ func TestAuthKeyMetrics(t *testing.T) {
 	tstWithAuthKey("rightKey", 200)
 	tstWithAuthKey("wrongKey", 401)
 
+	tstWithBearerToken := func(header string, expCode int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+		req.Header.Set("Authorization", header)
+		w := httptest.NewRecorder()
+
+		p := &flagutil.Password{}
+		if err := p.Set("rightKey"); err != nil {
+			t.Fatalf("cannot set password: %s", err)
+		}
+		CheckAuthFlag(w, req, p)
+
+		res := w.Result()
+		_ = res.Body.Close()
+		if expCode != res.StatusCode {
+			t.Fatalf("unexpected status code for Authorization header %q; got %d; want %d", header, res.StatusCode, expCode)
+		}
+	}
+
+	tstWithBearerToken("Bearer rightKey", 200)
+	tstWithBearerToken("bearer rightKey", 200)
+	tstWithBearerToken("BEARER rightKey", 200)
+	tstWithBearerToken("Bearer wrongKey", 401)
+	tstWithBearerToken("Basic rightKey", 401)
+	tstWithBearerToken("rightKey", 401)
+	tstWithBearerToken("Bearer ", 401)
+	tstWithBearerToken("", 401)
+
 	tstWithOutAuthKey := func(user, pass string, expCode int) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
