@@ -21,7 +21,7 @@ func (tb *Table) LegacyCreateSnapshotAt(ctx context.Context, dstDir string) erro
 	logger.Infof("creating legacy IndexDB snapshot of %q...", tb.path)
 	startTime := time.Now()
 	if err := tb.CreateSnapshotAt(ctx, dstDir); err != nil {
-		logger.Errorf("creating legacy IndexDB snapshot of %q at %q failed after %.3f seconds:: %s",
+		logger.Errorf("creating legacy IndexDB snapshot of %q at %q failed after %.3f seconds: %s",
 			tb.path, dstDir, time.Since(startTime).Seconds(), err)
 		return err
 	}

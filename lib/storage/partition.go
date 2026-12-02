@@ -1820,6 +1820,7 @@ func mustOpenParts(partsFile, path string, partNames []string) []*partWrapper {
 // CreateSnapshotAt creates a partition snapshot in the given directories.
 func (pt *partition) CreateSnapshotAt(ctx context.Context, smallPath, bigPath, indexDBPath string) error {
 	logger.Infof("creating partition snapshot of %q, %q, and %q...", pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath)
+	startTime := time.Now()
 
 	// Flush inmemory data to disk.
 	pt.flushInmemoryRowsToFiles()
@@ -1843,13 +1844,13 @@ func (pt *partition) CreateSnapshotAt(ctx context.Context, smallPath, bigPath, i
 	mustWritePartNames(pwsSmall, pwsBig, smallPath)
 
 	if err := pt.createSnapshot(ctx, pt.smallPartsPath, smallPath, pwsSmall); err != nil {
-		logger.Errorf("creating partition snapshot of %q at %q failed: %s",
-			pt.smallPartsPath, smallPath, err)
+		logger.Infof("creating partition snapshot of %q at %q failed after %.3f seconds: %s",
+			pt.smallPartsPath, smallPath, time.Since(startTime).Seconds(), err)
 		return err
 	}
 	if err := pt.createSnapshot(ctx, pt.bigPartsPath, bigPath, pwsBig); err != nil {
-		logger.Errorf("creating partition snapshot of %q at %q failed: %s",
-			pt.bigPartsPath, bigPath, err)
+		logger.Infof("creating partition snapshot of %q at %q failed after %.3f seconds: %s",
+			pt.bigPartsPath, bigPath, time.Since(startTime).Seconds(), err)
 		return err
 	}
 
@@ -1857,13 +1858,13 @@ func (pt *partition) CreateSnapshotAt(ctx context.Context, smallPath, bigPath, i
 	fs.MustSyncPathAndParentDir(bigPath)
 
 	if err := pt.idb.tb.CreateSnapshotAt(ctx, indexDBPath); err != nil {
-		logger.Errorf("creating partition snapshot of %q at %q failed: %s",
-			pt.indexDBPartsPath, indexDBPath, err)
+		logger.Errorf("creating partition snapshot of %q at %q failed after %.3f seconds: %s",
+			pt.indexDBPartsPath, indexDBPath, time.Since(startTime).Seconds(), err)
 		return err
 	}
 
-	logger.Infof("created partition snapshot of %q, %q, and %q at %q, %q, and %q",
-		pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath, smallPath, bigPath, indexDBPath)
+	logger.Infof("created partition snapshot of %q, %q, and %q at %q, %q, and %q in %.3f seconds",
+		pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath, smallPath, bigPath, indexDBPath, time.Since(startTime).Seconds())
 	return nil
 }
 
