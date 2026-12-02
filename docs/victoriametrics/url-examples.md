@@ -1147,6 +1147,10 @@ Additional information:
 
 > Supported by: `vmsingle`, `vmstorage`
 
+The `snapshots` field lists completed snapshots. The `partial_snapshots` field
+lists the names of snapshots that are still being created or whose creation was
+interrupted.
+
 Single-node VictoriaMetrics:
 
 ```sh

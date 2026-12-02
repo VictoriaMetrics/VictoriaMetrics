@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -128,7 +129,7 @@ type Storage struct {
 	// The snapshotLock prevents from concurrent creation of snapshots,
 	// since this may result in snapshots without recently added data,
 	// which may be in the process of flushing to disk by concurrently running
-	// snapshot process.
+	// snapshot process. It also serializes snapshot deletion with creation.
 	snapshotLock sync.Mutex
 
 	// The minimum timestamp when composite index search can be used.
@@ -412,6 +413,8 @@ func (s *Storage) DebugFlush() {
 	s.updateCurrHourMetricIDs(hour)
 }
 
+const creatingSnapshotPrefix = ".creating-"
+
 // MustCreateSnapshot creates snapshot for s and returns the snapshot name.
 //
 // The method panics in case of any error since it does not accept any user
@@ -425,7 +428,12 @@ func (s *Storage) MustCreateSnapshot() string {
 
 	snapshotName := snapshotutil.NewName()
 	srcDir := s.path
-	dstDir := filepath.Join(srcDir, snapshotsDirname, snapshotName)
+	snapshotsPath := filepath.Join(srcDir, snapshotsDirname)
+	dstDir := filepath.Join(snapshotsPath, snapshotName)
+
+	creatingPath := filepath.Join(snapshotsPath, creatingSnapshotPrefix+snapshotName)
+	fs.MustWriteSync(creatingPath, nil)
+	fs.MustSyncPath(snapshotsPath)
 	fs.MustMkdirFailIfExist(dstDir)
 
 	smallDir, bigDir, indexDBDir := s.tb.MustCreateSnapshot(snapshotName)
@@ -452,6 +460,9 @@ func (s *Storage) MustCreateSnapshot() string {
 
 	fs.MustSyncPathAndParentDir(dstDir)
 
+	fs.MustRemovePath(creatingPath)
+	fs.MustSyncPath(snapshotsPath)
+
 	logger.Infof("created Storage snapshot for %q at %q in %.3f seconds", srcDir, dstDir, time.Since(startTime).Seconds())
 	return snapshotName
 }
@@ -461,11 +472,18 @@ func (s *Storage) mustGetSnapshotsCount() int {
 	return len(snapshotNames)
 }
 
-// MustListSnapshots returns sorted list of existing snapshots for s.
+// MustListSnapshots returns the sorted names of complete snapshots.
+func (s *Storage) MustListSnapshots() []string {
+	snapshots, _ := s.MustListAllSnapshots()
+	return snapshots
+}
+
+// MustListAllSnapshots returns the sorted names of complete snapshots
+// and the sorted names of partial snapshots, respectively.
 //
 // The method panics in case of any error since it does not accept any user
 // input and therefore the error is not recoverable.
-func (s *Storage) MustListSnapshots() []string {
+func (s *Storage) MustListAllSnapshots() ([]string, []string) {
 	snapshotsPath := filepath.Join(s.path, snapshotsDirname)
 	d, err := os.Open(snapshotsPath)
 	if err != nil {
@@ -473,64 +491,104 @@ func (s *Storage) MustListSnapshots() []string {
 	}
 	defer fs.MustClose(d)
 
-	fnames, err := d.Readdirnames(-1)
+	names, err := d.Readdirnames(-1)
 	if err != nil {
 		logger.Panicf("FATAL: cannot read snapshots directory at %q: %v", snapshotsPath, err)
 	}
-	snapshotNames := make([]string, 0, len(fnames))
-	for _, fname := range fnames {
-		if err := snapshotutil.Validate(fname); err != nil {
+
+	creatingSnapshots := make(map[string]struct{})
+	for _, entry := range names {
+		if name, ok := strings.CutPrefix(entry, creatingSnapshotPrefix); ok {
+			creatingSnapshots[name] = struct{}{}
+		}
+	}
+
+	snapshotNames := make([]string, 0, len(names))
+	partialSnapshotNames := make([]string, 0)
+	for _, name := range names {
+		if snapshotutil.Validate(name) != nil {
 			continue
 		}
-		snapshotNames = append(snapshotNames, fname)
+		if _, ok := creatingSnapshots[name]; ok {
+			partialSnapshotNames = append(partialSnapshotNames, name)
+		} else {
+			snapshotNames = append(snapshotNames, name)
+		}
 	}
 	sort.Strings(snapshotNames)
-	return snapshotNames
+	sort.Strings(partialSnapshotNames)
+	return snapshotNames, partialSnapshotNames
 }
 
-// DeleteSnapshot deletes the given snapshot.
+// DeleteSnapshot deletes the given snapshot, whether complete or partial.
 func (s *Storage) DeleteSnapshot(snapshotName string) error {
 	if err := snapshotutil.Validate(snapshotName); err != nil {
 		return fmt.Errorf("invalid snapshotName %q: %w", snapshotName, err)
 	}
-	snapshotPath := filepath.Join(s.path, snapshotsDirname, snapshotName)
+	s.snapshotLock.Lock()
+	defer s.snapshotLock.Unlock()
+	s.deleteSnapshotLocked(snapshotName)
+	return nil
+}
 
-	logger.Infof("deleting snapshot %q...", snapshotPath)
+func (s *Storage) deleteSnapshotLocked(snapshotName string) {
+	logger.Infof("deleting snapshot %q...", snapshotName)
 	startTime := time.Now()
 
 	s.tb.MustDeleteSnapshot(snapshotName)
 	idbPath := filepath.Join(s.path, indexdbDirname, snapshotsDirname, snapshotName)
 	fs.MustRemoveDir(idbPath)
+	snapshotsPath := filepath.Join(s.path, snapshotsDirname)
+	snapshotPath := filepath.Join(snapshotsPath, snapshotName)
 	fs.MustRemoveDir(snapshotPath)
-
-	logger.Infof("deleted snapshot %q in %.3f seconds", snapshotPath, time.Since(startTime).Seconds())
-
-	return nil
+	creatingPath := filepath.Join(snapshotsPath, creatingSnapshotPrefix+snapshotName)
+	if fs.IsPathExist(creatingPath) && !fs.IsPathExist(snapshotPath) {
+		// Persist removal of the directory before deleting the marker.
+		fs.MustSyncPath(snapshotsPath)
+		fs.MustRemovePath(creatingPath)
+		fs.MustSyncPath(snapshotsPath)
+	}
+	logger.Infof("deleted snapshot %q in %.3f seconds", snapshotName, time.Since(startTime).Seconds())
 }
 
-// MustDeleteStaleSnapshots deletes snapshot older than given maxAge
+// MustDeleteStaleSnapshots deletes completed and partial snapshots older than maxAge.
 //
 // The method panics in case of any error since it is unrelated to the user
 // input and indicates a bug in storage or a problem with the underlying file
 // system.
 func (s *Storage) MustDeleteStaleSnapshots(maxAge time.Duration) {
-	list := s.MustListSnapshots()
+	snapshots, partialSnapshots := s.MustListAllSnapshots()
 	expireDeadline := time.Now().UTC().Add(-maxAge)
-	for _, snapshotName := range list {
+	isExpired := func(snapshotName string) bool {
 		t, err := snapshotutil.Time(snapshotName)
 		if err != nil {
-			// Panic because MustListSnapshots() is expected to return valid
-			// snapshot names only.
 			logger.Panicf("BUG: cannot parse snapshot date from %q: %v", snapshotName, err)
 		}
-		if t.Before(expireDeadline) {
+		return t.Before(expireDeadline)
+	}
+	for _, snapshotName := range snapshots {
+		if isExpired(snapshotName) {
 			if err := s.DeleteSnapshot(snapshotName); err != nil {
-				// Panic because MustListSnapshots() is expected to return valid
+				// Panic because MustListAllSnapshots() returns valid
 				// snapshot names only and DeleteSnapshot() fails only if the
 				// snapshot name is invalid.
 				logger.Panicf("BUG: cannot delete snapshot %q: %v", snapshotName, err)
 			}
 		}
+	}
+
+	for _, snapshotName := range partialSnapshots {
+		if !isExpired(snapshotName) {
+			continue
+		}
+		if !s.snapshotLock.TryLock() {
+			continue
+		}
+		creatingPath := filepath.Join(s.path, snapshotsDirname, creatingSnapshotPrefix+snapshotName)
+		if fs.IsPathExist(creatingPath) {
+			s.deleteSnapshotLocked(snapshotName)
+		}
+		s.snapshotLock.Unlock()
 	}
 }
 

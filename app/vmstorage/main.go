@@ -349,15 +349,20 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 	case "/list":
 		snapshotsListTotal.Inc()
 		w.Header().Set("Content-Type", "application/json")
-		snapshots := vms.s.MustListSnapshots()
-		fmt.Fprintf(w, `{"status":"ok","snapshots":[`)
-		if len(snapshots) > 0 {
-			for _, snapshot := range snapshots[:len(snapshots)-1] {
-				fmt.Fprintf(w, "\n%q,", snapshot)
+		snapshots, partialSnapshots := vms.s.MustListAllSnapshots()
+		writeSnapshotNames := func(names []string) {
+			for i, name := range names {
+				if i > 0 {
+					fmt.Fprint(w, ",")
+				}
+				fmt.Fprintf(w, "%q", name)
 			}
-			fmt.Fprintf(w, "\n%q\n", snapshots[len(snapshots)-1])
 		}
-		fmt.Fprintf(w, `]}`)
+		fmt.Fprint(w, `{"status":"ok","snapshots":[`)
+		writeSnapshotNames(snapshots)
+		fmt.Fprint(w, `],"partial_snapshots":[`)
+		writeSnapshotNames(partialSnapshots)
+		fmt.Fprint(w, `]}`)
 		return true
 	case "/delete":
 		if !httpserver.CheckCSRF(w, r) {
@@ -379,8 +384,8 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		}
 		snapshotsDeleteAllTotal.Inc()
 		w.Header().Set("Content-Type", "application/json")
-		snapshots := vms.s.MustListSnapshots()
-		for _, snapshotName := range snapshots {
+		snapshots, partialSnapshots := vms.s.MustListAllSnapshots()
+		for _, snapshotName := range append(snapshots, partialSnapshots...) {
 			if err := vms.s.DeleteSnapshot(snapshotName); err != nil {
 				err = fmt.Errorf("cannot delete snapshot %q: %w", snapshotName, err)
 				jsonResponseError(w, err)

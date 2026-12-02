@@ -1835,11 +1835,32 @@ func TestStorageDeleteStaleSnapshots(t *testing.T) {
 		mrs := testGenerateMetricRows(rng, rowsPerAdd, minTimestamp, maxTimestamp)
 		s.AddRows(mrs, defaultPrecisionBits)
 	}
+
+	// Try creating a partial snapshot.
+	const maxAge = 30 * 24 * time.Hour
+	stalePartialName := time.Now().UTC().Add(-maxAge).Format("20060102150405") + "-1"
+	stalePartialPath := filepath.Join(path, snapshotsDirname, stalePartialName)
+	creatingPath := filepath.Join(path, snapshotsDirname, creatingSnapshotPrefix+stalePartialName)
+	fs.MustWriteSync(creatingPath, nil)
+	fs.MustMkdirFailIfExist(stalePartialPath)
+
+	_, partialSnapshots := s.MustListAllSnapshots()
+	if !slices.Equal(partialSnapshots, []string{stalePartialName}) {
+		t.Fatalf("expecting partial snapshot %q; got %q", stalePartialName, partialSnapshots)
+	}
+	s.MustDeleteStaleSnapshots(maxAge)
+	if fs.IsPathExist(stalePartialPath) || fs.IsPathExist(creatingPath) {
+		t.Fatalf("stale partial snapshot %q was not fully removed", stalePartialName)
+	}
+	_, partialSnapshots = s.MustListAllSnapshots()
+	if len(partialSnapshots) != 0 {
+		t.Fatalf("expecting no partial snapshot; got %q", partialSnapshots)
+	}
+
 	// Try creating a snapshot from the storage.
 	snapshotName := s.MustCreateSnapshot()
 
-	// Delete snapshots older than 1 month
-	s.MustDeleteStaleSnapshots(30 * 24 * time.Hour)
+	s.MustDeleteStaleSnapshots(maxAge)
 
 	snapshots := s.MustListSnapshots()
 	if len(snapshots) != 1 {
