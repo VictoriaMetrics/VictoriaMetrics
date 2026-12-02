@@ -2,8 +2,11 @@ package actions
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"flag"
 	"fmt"
+	"hash"
 	"maps"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/azremote"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/common"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/fslocal"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/fsremote"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/gcsremote"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/s3remote"
@@ -114,43 +118,46 @@ func runParallelPerPathInternal(ctx context.Context, concurrency int, perPath ma
 	return err
 }
 
-// listParts returns parts at fs with Hash set for mutable files.
-func listParts(fs common.OriginFS, concurrency int) ([]common.Part, error) {
-	parts, err := fs.ListParts()
-	if err != nil {
-		return nil, err
+// hasher returns md5.New if fs.ListParts sets Hash for mutable files, or nil otherwise.
+func hasher(fs common.OriginFS) func() hash.Hash {
+	switch fs.(type) {
+	case *s3remote.FS, *azremote.FS, *gcsremote.FS:
+		return md5.New
+	default:
+		return nil
 	}
-	return fillHashes(fs, parts, concurrency)
 }
 
-// fillHashes sets Hash for mutable files among parts at fs.
-func fillHashes(fs common.OriginFS, parts []common.Part, concurrency int) ([]common.Part, error) {
-	var toHash []*common.Part
+// fillLocalHashes sets Hash for mutable files among parts at fs.
+func fillLocalHashes(fs *fslocal.FS, parts []common.Part, newHasher func() hash.Hash) error {
+	if newHasher == nil {
+		return nil
+	}
 	for i := range parts {
-		if common.NeedsHash(&parts[i]) {
-			toHash = append(toHash, &parts[i])
+		p := &parts[i]
+		if !common.IsMutableFile(p.Path) {
+			continue
 		}
+		h := newHasher()
+		if err := fs.DownloadPart(*p, h); err != nil {
+			return fmt.Errorf("cannot read %s for hashing: %w", p, err)
+		}
+		p.Hash = hex.EncodeToString(h.Sum(nil))
 	}
-	err := runParallelInternal(concurrency, toHash, func(p *common.Part) error {
-		return common.FillHash(p, fs.DownloadPart)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return parts, nil
+	return nil
 }
 
-func runParallelInternal[T any](concurrency int, items []T, f func(t T) error) error {
+func runParallelInternal(concurrency int, parts []common.Part, f func(p common.Part) error) error {
 	if concurrency <= 0 {
 		concurrency = 1
 	}
-	if len(items) == 0 {
+	if len(parts) == 0 {
 		return nil
 	}
 
-	// len(items) capacity guarantees non-blocking behavior below.
-	resultCh := make(chan error, len(items))
-	workCh := make(chan T, len(items))
+	// len(parts) capacity guarantees non-blocking behavior below.
+	resultCh := make(chan error, len(parts))
+	workCh := make(chan common.Part, len(parts))
 	stopCh := make(chan struct{})
 
 	// Start workers
@@ -169,14 +176,14 @@ func runParallelInternal[T any](concurrency int, items []T, f func(t T) error) e
 	}
 
 	// Feed workers with work.
-	for _, p := range items {
+	for _, p := range parts {
 		workCh <- p
 	}
 	close(workCh)
 
 	// Read results.
 	var err error
-	for range items {
+	for range parts {
 		err = <-resultCh
 		if err != nil {
 			// Stop the work.

@@ -132,15 +132,14 @@ func (r *Restore) Run(ctx context.Context) error {
 			return err
 		}
 	}
-	// Hash only the selected partitions.
-	srcParts, err = fillHashes(src, srcParts, concurrency)
-	if err != nil {
-		return fmt.Errorf("cannot hash src parts: %w", err)
-	}
 	logger.Infof("obtaining list of parts at %s", dst)
-	dstParts, err := listParts(dst, concurrency)
+	dstParts, err := dst.ListParts()
 	if err != nil {
 		return fmt.Errorf("cannot list dst parts: %w", err)
+	}
+	srcHasher := hasher(src)
+	if err := fillLocalHashes(dst, dstParts, srcHasher); err != nil {
+		return fmt.Errorf("cannot hash dst parts: %w", err)
 	}
 
 	backupSize := getPartsSize(srcParts)
@@ -206,9 +205,12 @@ func (r *Restore) Run(ctx context.Context) error {
 	}
 
 	// Re-read dstParts, since additional parts may be removed on the previous step.
-	dstParts, err = listParts(dst, concurrency)
+	dstParts, err = dst.ListParts()
 	if err != nil {
 		return fmt.Errorf("cannot list dst parts after the deletion: %w", err)
+	}
+	if err := fillLocalHashes(dst, dstParts, srcHasher); err != nil {
+		return fmt.Errorf("cannot hash dst parts after the deletion: %w", err)
 	}
 
 	partsToCopy := common.PartsDifference(srcParts, dstParts)

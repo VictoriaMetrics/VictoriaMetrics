@@ -64,13 +64,13 @@ func runCopy(src common.OriginFS, dst common.RemoteFS, concurrency int) error {
 
 	logger.Infof("starting remote backup copy from %s to %s", src, dst)
 
-	srcParts, err := listParts(src, concurrency)
+	srcParts, err := src.ListParts()
 	if err != nil {
 		return fmt.Errorf("cannot list src parts: %w", err)
 	}
 	logger.Infof("obtained %d parts from src %s", len(srcParts), src)
 
-	dstParts, err := listParts(dst, concurrency)
+	dstParts, err := dst.ListParts()
 	if err != nil {
 		return fmt.Errorf("cannot list dst parts: %w", err)
 	}

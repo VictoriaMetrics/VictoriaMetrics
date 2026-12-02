@@ -113,19 +113,22 @@ func runBackup(src *fslocal.FS, dst common.RemoteFS, origin common.OriginFS, con
 
 	logger.Infof("starting backup from %s to %s using origin %s", src, dst, origin)
 
-	srcParts, err := listParts(src, concurrency)
+	srcParts, err := src.ListParts()
 	if err != nil {
 		return fmt.Errorf("cannot list src parts: %w", err)
 	}
+	if err := fillLocalHashes(src, srcParts, hasher(dst)); err != nil {
+		return fmt.Errorf("cannot hash src parts: %w", err)
+	}
 	logger.Infof("obtained %d parts from src %s", len(srcParts), src)
 
-	dstParts, err := listParts(dst, concurrency)
+	dstParts, err := dst.ListParts()
 	if err != nil {
 		return fmt.Errorf("cannot list dst parts: %w", err)
 	}
 	logger.Infof("obtained %d parts from dst %s", len(dstParts), dst)
 
-	originParts, err := listParts(origin, concurrency)
+	originParts, err := origin.ListParts()
 	if err != nil {
 		return fmt.Errorf("cannot list origin parts: %w", err)
 	}

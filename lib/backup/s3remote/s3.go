@@ -3,7 +3,9 @@ package s3remote
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -304,6 +306,19 @@ func (fs *FS) String() string {
 	return fmt.Sprintf("S3{bucket: %q, dir: %q}", fs.Bucket, fs.Dir)
 }
 
+// hashFromETag returns the md5 sum from etag, or an empty string if etag isn't an md5 sum.
+func (fs *FS) hashFromETag(etag *string) string {
+	if etag == nil || len(fs.SSEKMSKeyId) > 0 {
+		// ETags of SSE-KMS objects aren't md5 sums. See https://docs.aws.amazon.com/AmazonS3/latest/API/API_Object.html
+		return ""
+	}
+	sum, err := hex.DecodeString(strings.Trim(*etag, `"`))
+	if err != nil || len(sum) != md5.Size {
+		return ""
+	}
+	return hex.EncodeToString(sum)
+}
+
 // ListParts returns all the parts for fs.
 func (fs *FS) ListParts() ([]common.Part, error) {
 	dir := fs.Dir
@@ -336,6 +351,9 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 			}
 
 			p.ActualSize = uint64(*o.Size)
+			if common.IsMutableFile(p.Path) {
+				p.Hash = fs.hashFromETag(o.ETag)
+			}
 			parts = append(parts, p)
 		}
 

@@ -2,15 +2,13 @@ package common
 
 import (
 	"fmt"
-	"io"
 	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/cespare/xxhash/v2"
+	"sync/atomic"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 )
@@ -40,37 +38,27 @@ type Part struct {
 	// Such a part must be removed from remote storage.
 	ActualSize uint64
 
-	// Hash is the content hash of mutable files. It isn't stored remotely, so FillHash computes it on every listing.
+	// Hash is the md5 sum of a mutable file computed by the remote storage. Empty if unknown.
 	Hash string
 }
 
 // key returns a string, which uniquely identifies p.
 func (p *Part) key() string {
+	if IsMutableFile(p.Path) && p.Hash == "" {
+		// Mutable files may change without changing size. See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5005
+		id := uniqueKeyID.Add(1)
+		return fmt.Sprintf("unique-%016X", id)
+	}
 	// Do not use p.FileSize in the key, since it cannot be properly initialized when resuming the restore for partially restored file
-	// p.Hash distinguishes mutable files with the same size. See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5005
 	return fmt.Sprintf("%s%016X%016X%016X%s", p.Path, p.Offset, p.Size, p.ActualSize, p.Hash)
 }
 
-// isMutableFile returns true for files which may be rewritten in place without changing size.
-func isMutableFile(partPath string) bool {
+var uniqueKeyID atomic.Uint64
+
+// IsMutableFile returns true for files which may be rewritten in place without changing size.
+func IsMutableFile(partPath string) bool {
 	name := path.Base(partPath)
 	return name == "parts.json" || name == "appliedRetention.txt"
-}
-
-// NeedsHash returns true if p must be compared by its content hash.
-func NeedsHash(p *Part) bool {
-	// Empty parts have nothing to hash; incomplete parts already differ via ActualSize.
-	return isMutableFile(p.Path) && p.Size > 0 && p.ActualSize == p.Size
-}
-
-// FillHash sets p.Hash to the hash of p contents.
-func FillHash(p *Part, download func(p Part, w io.Writer) error) error {
-	h := xxhash.New()
-	if err := download(*p, h); err != nil {
-		return fmt.Errorf("cannot read %s for hashing: %w", p, err)
-	}
-	p.Hash = fmt.Sprintf("%016X", h.Sum64())
-	return nil
 }
 
 // String returns human-readable representation of the part.
