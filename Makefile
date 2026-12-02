@@ -17,7 +17,7 @@ EXTRA_GO_BUILD_TAGS ?=
 GO_BUILDINFO = -X '$(PKG_PREFIX)/lib/buildinfo.Version=$(APP_NAME)-$(DATEINFO_TAG)-$(BUILDINFO_TAG)'
 TAR_OWNERSHIP ?= --owner=1000 --group=1000
 
-GOLANGCI_LINT_VERSION := 2.14.0
+GOLANGCI_LINT_VERSION := 2.15.0
 
 .PHONY: $(MAKECMDGOALS)
 
@@ -596,7 +596,10 @@ remove-golangci-lint:
 	rm -rf `which golangci-lint`
 
 govulncheck: install-govulncheck
-	govulncheck ./...
+	@# Pin the toolchain to the Go version from go.mod, so standard library vulnerabilities
+	@# are checked against the version used for building releases instead of the locally installed Go.
+	GO_VERSION=$$(go list -m -f '{{.GoVersion}}'); \
+	GOTOOLCHAIN=go$$GO_VERSION govulncheck ./...
 
 govulncheck-docker:
 	docker run -w $(PWD) -v $(PWD):$(PWD) \

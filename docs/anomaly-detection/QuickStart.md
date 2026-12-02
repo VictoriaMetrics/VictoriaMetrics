@@ -141,7 +141,7 @@ environment:
 ### Docker
 
 > [!NOTE]
-> If you encounter [Docker Hub pull limits](https://docs.docker.com/docker-hub/usage/pulls/), use the [Quay.io mirror](https://quay.io/repository/victoriametrics/vmanomaly): `docker pull quay.io/victoriametrics/vmanomaly:v1.33.1`.
+> If you encounter [Docker Hub pull limits](https://docs.docker.com/docker-hub/usage/pulls/), use the [Quay.io mirror](https://quay.io/repository/victoriametrics/vmanomaly): `docker pull quay.io/victoriametrics/vmanomaly:v1.33.2`.
 
 > [!WARNING] ARM64 startup on affected Apple Silicon virtualization
 > On some `linux/arm64` environments running through virtualization on Apple M4/M5 hosts, `vmanomaly` may exit with `SIGILL` (exit code `132`) before startup. This is caused by the virtualized host advertising an SVE2 capability that traps when used by OpenSSL 4.x. It does not affect all ARM64 systems.
@@ -154,13 +154,13 @@ environment:
 {{% available_from "v1.30.6" anomaly %}} An experimental [Docker Hardened Images](https://www.docker.com/products/hardened-images/)-based variant is available on Docker Hub and Quay for `linux/amd64` and `linux/arm64`:
 
 ```text
-victoriametrics/vmanomaly:v1.33.1-dhi
-victoriametrics/vmanomaly:v1.33.1-enterprise-dhi
-quay.io/victoriametrics/vmanomaly:v1.33.1-dhi
-quay.io/victoriametrics/vmanomaly:v1.33.1-enterprise-dhi
+victoriametrics/vmanomaly:v1.33.2-dhi
+victoriametrics/vmanomaly:v1.33.2-enterprise-dhi
+quay.io/victoriametrics/vmanomaly:v1.33.2-dhi
+quay.io/victoriametrics/vmanomaly:v1.33.2-enterprise-dhi
 ```
 
-These are aliases of the same application image and have the same license requirements. The `-enterprise-dhi` ordering supports Helm's `image.variant: dhi` when enterprise mode is enabled, `image.tag` is empty, and the chart appVersion matches the desired release. With an older chart, set `image.tag: v1.33.1-enterprise-dhi` explicitly. Standard `v1.33.1`, `v1.33.1-enterprise` and `latest` tags retain their existing base image.
+These are aliases of the same application image and have the same license requirements. The `-enterprise-dhi` ordering supports Helm's `image.variant: dhi` when enterprise mode is enabled, `image.tag` is empty, and the chart appVersion matches the desired release. With an older chart, set `image.tag: v1.33.2-enterprise-dhi` explicitly. Standard `v1.33.2`, `v1.33.2-enterprise` and `latest` tags retain their existing base image.
 
 > [!WARNING]
 > The hardened image runs as a non-root user and contains no runtime shell or package manager. Ensure mounted configuration files are readable and state directories are writable by the container user. Shell-based entrypoint overrides and `docker exec ... sh` are unavailable.
@@ -174,7 +174,7 @@ Below are the steps to get `vmanomaly` up and running inside a Docker container:
 1. Pull Docker image:
 
 ```sh
-docker pull victoriametrics/vmanomaly:v1.33.1
+docker pull victoriametrics/vmanomaly:v1.33.2
 ```
 
 2. Create and modify your `config.yaml` file. See the [example](#example).
@@ -185,7 +185,7 @@ docker pull victoriametrics/vmanomaly:v1.33.1
 docker run -it \
     -v ./config.yaml:/config.yaml \
     -p 8490:8490 \
-    victoriametrics/vmanomaly:v1.33.1 \
+    victoriametrics/vmanomaly:v1.33.2 \
     /config.yaml \
     -eula \
     --loggerLevel=INFO \
@@ -201,7 +201,7 @@ docker run -it \
     -e VMANOMALY_DATA_DUMPS_DIR=/tmp/vmanomaly/data \
     -e VMANOMALY_MODEL_DUMPS_DIR=/tmp/vmanomaly/models \
     -p 8490:8490 \
-    victoriametrics/vmanomaly:v1.33.1 \
+    victoriametrics/vmanomaly:v1.33.2 \
     /config.yaml \
     -eula \
     --loggerLevel=INFO \
@@ -214,7 +214,7 @@ services:
   # ...
   vmanomaly:
     container_name: vmanomaly
-    image: victoriametrics/vmanomaly:v1.33.1
+    image: victoriametrics/vmanomaly:v1.33.2
     # ...
     restart: always
     volumes:
