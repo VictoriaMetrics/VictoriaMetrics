@@ -78,6 +78,7 @@ var (
 	ignoreExtraFiltersAtLabelsAPI = flag.Bool("search.ignoreExtraFiltersAtLabelsAPI", false, "Whether to ignore match[], extra_filters and extra_label query args at "+
 		"/api/v1/labels and /api/v1/label/.../values . This may be useful for decreasing load on VictoriaMetrics when extra filters "+
 		"match too many time series. The downside is that superfluous labels or series could be returned, which do not match the extra filters. "+
+		"Filters on vm_account_id and vm_project_id labels are always applied, since they restrict access to tenants. "+
 		"See also -search.maxLabelsAPISeries and -search.maxLabelsAPIDuration")
 )
 
@@ -1562,17 +1563,19 @@ func getCommonParamsInternal(r *http.Request, startTime time.Time, requireNonEmp
 		return nil, err
 	}
 
-	if len(filterss) > 0 || !isLabelsAPI || !*ignoreExtraFiltersAtLabelsAPI {
-		// If matches isn't empty, then there is no sense in ignoring extra filters
-		// even if ignoreExtraLabelsAtLabelsAPI is set, since extra filters won't slow down
-		// the query - they can only improve query performance by reducing the number
-		// of matching series at the storage level.
-		etfs, err := searchutil.GetExtraTagFilters(r)
-		if err != nil {
-			return nil, err
-		}
-		filterss = searchutil.JoinTagFilterss(filterss, etfs)
+	etfs, err := searchutil.GetExtraTagFilters(r)
+	if err != nil {
+		return nil, err
 	}
+	// If matches isn't empty, then there is no sense in ignoring extra filters
+	// even if ignoreExtraFiltersAtLabelsAPI is set, since extra filters won't slow down
+	// the query - they can only improve query performance by reducing the number
+	// of matching series at the storage level.
+	if len(filterss) == 0 && isLabelsAPI && *ignoreExtraFiltersAtLabelsAPI {
+		// Tenant filters restrict access to tenants, so they must never be ignored.
+		etfs, _ = netstorage.SplitFiltersByType(etfs)
+	}
+	filterss = searchutil.JoinTagFilterss(filterss, etfs)
 
 	cp := &commonParams{
 		start:            start,
