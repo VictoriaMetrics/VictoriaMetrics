@@ -73,7 +73,6 @@ func (wru *WriteRequestUnmarshaler) UnmarshalProtobuf(src []byte) (*WriteRequest
 	//    reserved 2;
 	//    repeated Metadata metadata = 3;
 	// }
-
 	var fc easyproto.FieldContext
 	for len(src) > 0 {
 		src, err = fc.NextField(src)
@@ -109,7 +108,6 @@ func (wru *WriteRequestUnmarshaler) UnmarshalProtobuf(src []byte) (*WriteRequest
 
 		}
 	}
-
 	return &wru.wr, nil
 }
 
