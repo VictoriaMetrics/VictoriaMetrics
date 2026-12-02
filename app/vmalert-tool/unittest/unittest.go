@@ -47,9 +47,9 @@ var (
 	storagePath    string
 	httpListenAddr string
 	// defaultTestStartTime is used when start_timestamp isn't set in the test group.
-	// 1970-01-01 can't be used, see https://github.com/VictoriaMetrics/VictoriaMetrics/pull/11219
 	defaultTestStartTime = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	// minTestStartTime is the earliest allowed start_timestamp.
+	// 1970-01-01 can't be used, see https://github.com/VictoriaMetrics/VictoriaMetrics/pull/11219 and https://github.com/VictoriaMetrics/VictoriaMetrics/pull/11326
 	minTestStartTime            = time.Date(1970, 1, 2, 0, 0, 0, 0, time.UTC)
 	testLogLevel                = "ERROR"
 	disableAlertgroupLabel      bool
