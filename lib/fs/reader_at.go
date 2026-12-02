@@ -46,6 +46,9 @@ type ReaderAt struct {
 	readCalls atomic.Int64
 	readBytes atomic.Int64
 
+	// statsNextFlushTimestamp is the unix timestamp in seconds after which the local stats must be pushed to global stats.
+	statsNextFlushTimestamp atomic.Uint64
+
 	// path contains the path to the file for reading
 	path string
 
@@ -93,6 +96,12 @@ func (r *ReaderAt) MustReadAt(p []byte, off int64) {
 	if r.useLocalStats {
 		r.readCalls.Add(1)
 		r.readBytes.Add(int64(len(p)))
+
+		ct := fasttime.UnixTimestamp()
+		nextFlush := r.statsNextFlushTimestamp.Load()
+		if ct > nextFlush && r.statsNextFlushTimestamp.CompareAndSwap(nextFlush, ct+1) {
+			r.flushLocalStats()
+		}
 	} else {
 		readCalls.Inc()
 		readBytes.Add(len(p))
@@ -132,12 +141,14 @@ func (r *ReaderAt) MustClose() {
 	}
 
 	if r.useLocalStats {
-		readCalls.AddInt64(r.readCalls.Load())
-		readBytes.AddInt64(r.readBytes.Load())
-		r.readCalls.Store(0)
-		r.readBytes.Store(0)
+		r.flushLocalStats()
 		r.useLocalStats = false
 	}
+}
+
+func (r *ReaderAt) flushLocalStats() {
+	readCalls.AddInt64(r.readCalls.Swap(0))
+	readBytes.AddInt64(r.readBytes.Swap(0))
 }
 
 // SetUseLocalStats switches to local stats collection instead of global stats collection.
@@ -145,7 +156,7 @@ func (r *ReaderAt) MustClose() {
 // This function must be called before the first call to MustReadAt().
 //
 // Collecting local stats may improve performance on systems with big number of CPU cores,
-// since the locally collected stats is pushed to global stats only at MustClose() call
+// since the locally collected stats is pushed to global stats periodically and at MustClose() call
 // instead of pushing it at every MustReadAt call.
 func (r *ReaderAt) SetUseLocalStats() {
 	r.useLocalStats = true
