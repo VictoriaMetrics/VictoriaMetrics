@@ -27,6 +27,8 @@ type manager struct {
 
 	groupsMu sync.RWMutex
 	groups   map[uint64]*rule.Group
+	// closed is set by close under groupsMu, so update cannot start new groups after close begins waiting for them.
+	closed bool
 }
 
 // groupAPI generates apiGroup object from group by its ID(hash)
@@ -89,13 +91,21 @@ func (m *manager) start(ctx context.Context, groupsCfg []config.Group) error {
 }
 
 func (m *manager) close() {
+	// prevent concurrent config reload from starting new groups,
+	// since they could push to the remote write client after it is closed.
+	m.groupsMu.Lock()
+	m.closed = true
+	m.groupsMu.Unlock()
+
+	// wait for groups to stop before closing the remote write client,
+	// since groups may still push the results of the last evaluation.
+	m.wg.Wait()
 	if m.rw != nil {
 		err := m.rw.Close()
 		if err != nil {
 			logger.Fatalf("cannot stop the remotewrite: %s", err)
 		}
 	}
-	m.wg.Wait()
 }
 
 func (m *manager) startGroup(ctx context.Context, g *rule.Group, restore bool) {
@@ -145,6 +155,10 @@ func (m *manager) update(ctx context.Context, groupsCfg []config.Group, restore 
 	var toUpdate []updateItem
 
 	m.groupsMu.Lock()
+	if m.closed {
+		m.groupsMu.Unlock()
+		return fmt.Errorf("cannot update groups: manager is closed")
+	}
 	for _, og := range m.groups {
 		ng, ok := groupsRegistry[og.GetID()]
 		if !ok {
