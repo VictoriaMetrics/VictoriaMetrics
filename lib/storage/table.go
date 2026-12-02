@@ -176,7 +176,7 @@ func (tb *table) CreateSnapshot(ctx context.Context, snapshotName string) (_, _,
 	fs.MustSyncPathAndParentDir(dstBigDir)
 	fs.MustSyncPathAndParentDir(dstIndexDBDir)
 
-	logger.Infof("created table snapshot for %q at (%q, %q, %q)", tb.path, dstSmallDir, dstBigDir, dstIndexDBDir)
+	logger.Infof("created table snapshot for %q at (%q, %q, %q) in %.3f seconds", tb.path, dstSmallDir, dstBigDir, dstIndexDBDir, time.Since(startTime).Seconds())
 	return dstSmallDir, dstBigDir, dstIndexDBDir, nil
 }
 
