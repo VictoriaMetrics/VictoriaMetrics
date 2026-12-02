@@ -626,13 +626,20 @@ type timeseriesMap struct {
 	m      map[string]*timeseries
 }
 
-func newTimeseriesMap(funcName string, keepMetricNames bool, sharedTimestamps []int64, mnSrc *storage.MetricName) *timeseriesMap {
-	funcName = strings.ToLower(funcName)
-	switch funcName {
+func needTimeseriesMap(funcName string) bool {
+	switch strings.ToLower(funcName) {
 	case "histogram_over_time", "quantiles_over_time", "count_values_over_time":
+		return true
 	default:
+		return false
+	}
+}
+
+func newTimeseriesMap(funcName string, keepMetricNames bool, sharedTimestamps []int64, mnSrc *storage.MetricName) *timeseriesMap {
+	if !needTimeseriesMap(funcName) {
 		return nil
 	}
+	funcName = strings.ToLower(funcName)
 
 	values := make([]float64, len(sharedTimestamps))
 	for i := range values {
