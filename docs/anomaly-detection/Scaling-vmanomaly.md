@@ -361,7 +361,7 @@ docker run -i -t --rm \
     -v "$PWD/.secret/license":/.secret/license \
     -p 8080:8080 \
     -p 8490:8490 \
-    victoriametrics/vmanomaly:v1.33.1 \
+    victoriametrics/vmanomaly:v1.33.2 \
     /global_config.yaml \
     --loggerLevel=INFO
 ```
@@ -378,7 +378,7 @@ The following example demonstrates how to deploy `vmanomaly` with **two shards**
 services:
   # other services ...
   vmanomaly-1:
-    image: victoriametrics/vmanomaly:v1.33.1
+    image: victoriametrics/vmanomaly:v1.33.2
     user: "1000:1000"
     restart: always
     volumes:
@@ -393,7 +393,7 @@ services:
       VMANOMALY_SPLIT_BY: "COMPLETE"
 
   vmanomaly-2:
-    image: victoriametrics/vmanomaly:v1.33.1
+    image: victoriametrics/vmanomaly:v1.33.2
     user: "1000:1000"
     restart: always
     volumes:
