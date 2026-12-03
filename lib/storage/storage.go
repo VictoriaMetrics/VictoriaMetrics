@@ -3,11 +3,9 @@ package storage
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"math"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -416,8 +414,7 @@ func (s *Storage) DebugFlush() {
 
 // CreateSnapshot creates a snapshot for s and returns the snapshot name.
 //
-// On cancellation it returns an empty name and the context error. It removes
-// the partial snapshot unless the cancellation was caused by HTTP server shutdown.
+// On cancellation it removes the partial snapshot and returns an empty name and the context error.
 // Unrecoverable filesystem errors cause a panic.
 func (s *Storage) CreateSnapshot(ctx context.Context) (_ string, err error) {
 	startTime := time.Now()
@@ -436,10 +433,6 @@ func (s *Storage) CreateSnapshot(ctx context.Context) (_ string, err error) {
 			return
 		}
 		logger.Errorf("creating Storage snapshot for %q at %q failed after %.3f seconds: %s", srcDir, dstDir, time.Since(startTime).Seconds(), err)
-		if errors.Is(context.Cause(ctx), http.ErrServerClosed) {
-			logger.Warnf("skipping cleanup of snapshot %q during HTTP server shutdown", snapshotName)
-			return
-		}
 		if err := s.DeleteSnapshot(snapshotName); err != nil {
 			logger.Errorf("cannot delete snapshot %q: %s", snapshotName, err)
 		}

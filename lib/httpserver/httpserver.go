@@ -83,7 +83,7 @@ var (
 type server struct {
 	shutdownDelayDeadline atomic.Int64
 	s                     *http.Server
-	cancel                context.CancelCauseFunc
+	cancel                context.CancelFunc
 }
 
 // RequestHandler must serve the given request r and write response to w.
@@ -185,7 +185,7 @@ func serve(addr string, rh RequestHandler, idx int, opts ServeOptions) {
 func serveWithListener(addr string, ln net.Listener, rh RequestHandler, disableBuiltinRoutes bool) {
 	var s server
 
-	ctx, cancel := context.WithCancelCause(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
 	s.s = &http.Server{
 		BaseContext: func(l net.Listener) context.Context {
 			return ctx
@@ -308,9 +308,7 @@ func stop(addr string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), *maxGracefulShutdownDuration)
 	defer cancel()
 
-	t := time.AfterFunc(cancelInflightAfter, func() {
-		s.cancel(http.ErrServerClosed)
-	})
+	t := time.AfterFunc(cancelInflightAfter, s.cancel)
 	defer t.Stop()
 
 	if err := s.s.Shutdown(ctx); err != nil {

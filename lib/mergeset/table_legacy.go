@@ -7,15 +7,6 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 )
 
-// LegacyMustCreateSnapshotAt is used for creating snapshots for legacy IndexDBs.
-//
-// Deprecated: use LegacyCreateSnapshotAt instead.
-func (tb *Table) LegacyMustCreateSnapshotAt(dstDir string) {
-	if err := tb.LegacyCreateSnapshotAt(context.Background(), dstDir); err != nil {
-		logger.Panicf("BUG: cannot create legacy IndexDB snapshot: %s", err)
-	}
-}
-
 // LegacyCreateSnapshotAt creates a snapshot of a legacy IndexDB in dstDir.
 func (tb *Table) LegacyCreateSnapshotAt(ctx context.Context, dstDir string) error {
 	logger.Infof("creating legacy IndexDB snapshot of %q...", tb.path)

@@ -1818,6 +1818,7 @@ func mustOpenParts(partsFile, path string, partNames []string) []*partWrapper {
 }
 
 // CreateSnapshotAt creates a partition snapshot in the given directories.
+// Snapshot is created using linux hard links, so it is usually created very quickly.
 func (pt *partition) CreateSnapshotAt(ctx context.Context, smallPath, bigPath, indexDBPath string) error {
 	logger.Infof("creating partition snapshot of %q, %q, and %q...", pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath)
 	startTime := time.Now()
@@ -1868,6 +1869,7 @@ func (pt *partition) CreateSnapshotAt(ctx context.Context, smallPath, bigPath, i
 	return nil
 }
 
+// createSnapshot creates a snapshot from srcDir to dstDir.
 func (pt *partition) createSnapshot(ctx context.Context, srcDir, dstDir string, pws []*partWrapper) error {
 	// Make hardlinks for pws at dstDir
 	for _, pw := range pws {
