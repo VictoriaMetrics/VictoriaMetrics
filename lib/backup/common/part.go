@@ -1,7 +1,11 @@
 package common
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
+	"io"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -36,24 +40,51 @@ type Part struct {
 	// The part is considered broken if it isn't equal to Size.
 	// Such a part must be removed from remote storage.
 	ActualSize uint64
+
+	// MD5 is the md5 sum of the part contents. Empty if unknown. It is used only for mutable files, see key().
+	MD5 string
 }
 
 // key returns a string, which uniquely identifies p.
 func (p *Part) key() string {
-	if strings.HasSuffix(p.Path, "/parts.json") ||
-		strings.HasSuffix(p.Path, "/appliedRetention.txt") {
-		// parts.json and appliedRetention.txt files contents changes over time,
-		// so it must have an unique key in order to always copy it during
-		// backup, restore and server-side copy.
-		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5005
-		id := uniqueKeyID.Add(1)
-		return fmt.Sprintf("unique-%016X", id)
+	if IsMutableFile(p.Path) {
+		if p.MD5 == "" {
+			// Mutable files may change without changing size. Without a hash to compare, we are forced to copy the file.
+			// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5005
+			id := uniqueKeyID.Add(1)
+			return fmt.Sprintf("unique-%016X", id)
+		}
+		return fmt.Sprintf("%s%016X%016X%016X%s", p.Path, p.Offset, p.Size, p.ActualSize, p.MD5)
 	}
+	// Do not use p.MD5: part files never change, and MD5 is often missing (large or local parts), which would force re-copying.
 	// Do not use p.FileSize in the key, since it cannot be properly initialized when resuming the restore for partially restored file
 	return fmt.Sprintf("%s%016X%016X%016X", p.Path, p.Offset, p.Size, p.ActualSize)
 }
 
 var uniqueKeyID atomic.Uint64
+
+// IsMutableFile returns true for files which may be rewritten in place without changing size.
+func IsMutableFile(partPath string) bool {
+	name := path.Base(partPath)
+	return name == "parts.json" || name == "appliedRetention.txt"
+}
+
+// FillMD5 sets MD5 for parts of mutable files, reading them via download.
+func FillMD5(parts []Part, download func(p Part, w io.Writer) error) error {
+	for i := range parts {
+		p := &parts[i]
+		// Incomplete parts already differ via ActualSize, and download fails on them.
+		if !IsMutableFile(p.Path) || p.ActualSize != p.Size {
+			continue
+		}
+		h := md5.New()
+		if err := download(*p, h); err != nil {
+			return fmt.Errorf("cannot read %s for hashing: %w", p, err)
+		}
+		p.MD5 = hex.EncodeToString(h.Sum(nil))
+	}
+	return nil
+}
 
 // String returns human-readable representation of the part.
 func (p *Part) String() string {
