@@ -858,7 +858,7 @@ func mustConvertToLegacy(s *Storage, accountID, projectID uint32) *Storage {
 			}
 			for _, tsid := range tsids {
 				metricID := tsid.MetricID
-				mnBytes, ok := idb.searchMetricName(nil, metricID, accountID, projectID, false)
+				mnBytes, ok := idb.searchMetricName(nil, date, metricID, accountID, projectID, false)
 				if !ok {
 					panic(fmt.Sprintf("could not get metric name for metricID %d", metricID))
 				}
