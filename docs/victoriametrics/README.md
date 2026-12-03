@@ -629,7 +629,7 @@ Note that `production` builds are not supported via Podman because Podman does n
 
 ### Create snapshot
 
-Send a request to `http://<victoriametrics-addr>:8428/snapshot/create` endpoint in order to create
+Send a POST request to `http://<victoriametrics-addr>:8428/snapshot/create` endpoint in order to create
 an [instant snapshot](https://medium.com/@valyala/how-victoriametrics-makes-instant-snapshots-for-multi-terabyte-time-series-data-e1f3fb0e0282).
 The page returns the following JSON response on successful creation of snapshot:
 
@@ -656,10 +656,10 @@ The `http://<victoriametrics-addr>:8428/snapshot/list` endpoint returns the list
 
 ### Delete snapshot
 
-Send a query to `http://<victoriametrics-addr>:8428/snapshot/delete?snapshot=<snapshot-name>` in order
+Send a POST request to `http://<victoriametrics-addr>:8428/snapshot/delete?snapshot=<snapshot-name>` in order
 to delete the snapshot with `<snapshot-name>` name.
 
-Navigate to `http://<victoriametrics-addr>:8428/snapshot/delete_all` in order to delete all the snapshots.
+Send a POST request to `http://<victoriametrics-addr>:8428/snapshot/delete_all` in order to delete all the snapshots.
 
 ### How to restore from a snapshot
 
@@ -721,8 +721,8 @@ VictoriaMetrics performs [data compaction in background](https://medium.com/@val
 to keep high performance during ingestion. These compactions (merges) are performed independently on per-month partitions.
 Partitions that don't receive new data will eventually stop being merged, as they reach an optimal state.
 Sometimes it is necessary to trigger merges for old partitions. For example, to free up disk space occupied by [deleted time series](https://docs.victoriametrics.com/victoriametrics/#how-to-delete-time-series).
-The user can **force** compaction on the specified per-month partition by sending a request to `/internal/force_merge?partition_prefix=YYYY_MM`,
-where `YYYY_MM` is the per-month partition name. For example, `http://victoriametrics:8428/internal/force_merge?partition_prefix=2020_08` would initiate a forced
+The user can **force** compaction on the specified per-month partition by sending a POST request to `/internal/force_merge?partition_prefix=YYYY_MM`,
+where `YYYY_MM` is the per-month partition name. For example, `curl -X POST 'http://victoriametrics:8428/internal/force_merge?partition_prefix=2020_08'` would initiate a forced
 merge for the August 2020 partition. The call to `/internal/force_merge` returns immediately, while the corresponding forced merge continues running in the background.
 
 Forced merges may require additional CPU, disk I/O, and storage space. It is unnecessary to run a forced merge under normal conditions,
@@ -736,7 +736,7 @@ See [General security recommendations](https://docs.victoriametrics.com/victoria
 
 VictoriaMetrics puts the recently [ingested samples](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#write-data) into in-memory buffers,
 which aren't available for [querying](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#query-data) for up to a few seconds.
-If you need to query the samples immediately after they are ingested, then call the `/internal/force_flush` HTTP endpoint before running your query.
+If you need to query the samples immediately after they are ingested, then send a POST request to the `/internal/force_flush` HTTP endpoint before running your query.
 This endpoint converts in-memory buffers containing recently ingested samples into searchable data blocks.
 
 It isn't recommended to force flush on a regular basis, as this increases CPU usage and slows data ingestion.
@@ -2125,7 +2125,7 @@ VictoriaMetrics exposes the following metrics for the metric name tracker:
 An alerting rule with query `vm_cache_size_bytes{type="storage/metricNamesStatsTracker"} \ vm_cache_size_max_bytes{type="storage/metricNamesStatsTracker"} > 0.9`
 can be used to notify the user of cache utilization exceeding 90%.
 
-The metric name tracker state can be **reset** via the API endpoint `/api/v1/admin/status/metric_names_stats/reset`
+The metric name tracker state can be **reset** via a POST request to the API endpoint `/api/v1/admin/status/metric_names_stats/reset`
 for a single-node VictoriaMetrics (or at `http://<vmselect>:8481/admin/api/v1/admin/status/metric_names_stats/reset`
 in [cluster version of VictoriaMetrics](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/)) or
 via [cache removal](https://docs.victoriametrics.com/victoriametrics/#cache-removal) procedure. This reset state endpoint can be protected via `-metricNamesStatsResetAuthKey`
@@ -2214,15 +2214,12 @@ By default, VictoriaMetrics doesn't limit the number of stored time series. The 
 
 Both limits can be set simultaneously. If any of these limits is reached, then incoming samples for new time series are dropped. A sample of dropped series is put in the log with `WARNING` level.
 
-It is possible to use `-1` as a value for these flags{{% available_from "v1.140.0" %}} in order to enable series tracking but set limit to maximum possible value.
-This is useful in order to estimate the number of unique series which is written to VictoriaMetrics single without enforcing limits.
+> VictoriaMetrics consumes a certain amount of memory for each set limiter. See [the section on memory usage](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage) for details.
 
 The exceeded limits can be [monitored](#monitoring) with the following metrics:
 
 * `vm_hourly_series_limit_rows_dropped_total` - the number of metrics dropped due to exceeded hourly limit on the number of unique time series.
-
 * `vm_hourly_series_limit_max_series` - the hourly series limit set via `-storage.maxHourlySeries` command-line flag.
-
 * `vm_hourly_series_limit_current_series` - the current number of unique series during the last hour.
   The following query can be useful for alerting when the number of unique series during the last hour exceeds 90% of the `-storage.maxHourlySeries`:
 
@@ -2231,9 +2228,7 @@ The exceeded limits can be [monitored](#monitoring) with the following metrics:
   ```
 
 * `vm_daily_series_limit_rows_dropped_total` - the number of metrics dropped due to exceeded daily limit on the number of unique time series.
-
 * `vm_daily_series_limit_max_series` - the daily series limit set via `-storage.maxDailySeries` command-line flag.
-
 * `vm_daily_series_limit_current_series` - the current number of unique series during the last day.
   The following query can be useful for alerting when the number of unique series during the last day exceeds 90% of the `-storage.maxDailySeries`:
 
@@ -2243,10 +2238,35 @@ The exceeded limits can be [monitored](#monitoring) with the following metrics:
 
 These limits are approximate, so VictoriaMetrics can underflow/overflow the limit by a small percentage (usually less than 1%).
 
+VictoriaMetrics can limit cardinality of targets [during scraping](https://docs.victoriametrics.com/victoriametrics/#how-to-scrape-prometheus-exporters-such-as-node-exporter). In this case, cardinality limits are configured [in the same way as for vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#limiting-cardinality-of-scraped-targets).
+
+If you need to limit cardinality per team or per environment, consider [using limiter on vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#limiting-cardinality-of-forwarded-series).
+
 See also:
-- [vmagent - Cardinality Limiter](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter).
-- [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#cardinality-explorer).
-- [vmestimator](https://docs.victoriametrics.com/victoriametrics/vmestimator/).
+- [Estimating limiter memory usage](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage).
+- [Estimating cardinality limit value](https://docs.victoriametrics.com/victoriametrics/#estimating-cardinality-limits).
+
+### Cardinality limiter memory usage
+
+The limiter keeps unique series in a bloom filter in memory and uses 2 bytes per series. Enabling the limiter increases the memory usage
+depending on the limit size and the number of the enabled limiters. For example, if both `-storage.maxHourlySeries=1000000`
+and `-storage.maxDailySeries=10000000` are set, then estimated memory usage will be the following:
+
+```
+2 bytes per series * (-storage.maxHourlySeries=1000000 + -storage.maxDailySeries=10000000) = 2 * 11M = 22MB
+```
+
+VictoriaMetrics can consume more than estimated memory due to limiters rotation once per interval, so it is safer to 
+account for the double of memory estimate to be available to the process.
+
+### Estimating cardinality limits
+
+To estimate the number of series stored by VictoriaMetrics use one of the following methods:
+- use VictoriaMetrics [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/#cardinality-explorer) to see how many unique series are created per day.
+- use [vmestimator](https://docs.victoriametrics.com/victoriametrics/vmestimator/) for estimating cardinality and churn rate over arbitrary time intervals.
+- Run VictoriaMetrics with `-storage.maxHourlySeries` or `-storage.maxDailySeries` with values several times larger than the expected number of series, so it won't drop any series but will start exposing limiter metrics. But be aware that high values will consume more memory for filters. See [memory usage estimation](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage).
+
+See also [vmagent - Cardinality Limiter](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter).
 
 ## Troubleshooting
 
@@ -2312,7 +2332,7 @@ See also:
   or [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate) can be determined
   via [cardinality explorer](#cardinality-explorer) and via [/api/v1/status/tsdb](#tsdb-stats) endpoint.
 
-* New time series can be logged if `-logNewSeries` command-line flag is passed to VictoriaMetrics or temporary enabled via `/internal/log_new_series` API call.
+* New time series can be logged if `-logNewSeries` command-line flag is passed to VictoriaMetrics or temporary enabled via a POST request to `/internal/log_new_series` API.
   `/internal/log_new_series` API accepts query parameter `seconds`, with default value of `60`, which defines a duration for logging newly created series.
 
 * VictoriaMetrics limits the number of labels per each series, label name length and label value length
