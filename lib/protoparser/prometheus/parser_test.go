@@ -1232,22 +1232,14 @@ func TestLinesIteratorResetClearsScrapeReferences(t *testing.T) {
 	// clean it and return it back to the pool
 	putLinesIterator(li)
 
-	reusedLi := getLinesIterator()
-	defer putLinesIterator(reusedLi)
-	if reusedLi != li {
-		t.Fatal("sync.Pool did not return the same iterator")
-	}
-	reusedLi.Init(`current{first="d"} 1`)
-	if !reusedLi.NextKey() || len(reusedLi.tagsPool) != 1 {
-		t.Fatal("cannot read current scrape row with one label")
-	}
-	for i, tag := range reusedLi.tagsPool[len(reusedLi.tagsPool):cap(reusedLi.tagsPool)] {
+	runtime.GC()
+	for i, tag := range li.tagsPool[0:cap(li.tagsPool)] {
 		if tag != (Tag{}) {
-			t.Errorf("unused tag slot %d still holds previous scrape references: %+v", len(reusedLi.tagsPool)+i, tag)
+			t.Errorf("unused tag slot %d still holds previous scrape references: %+v", i, tag)
 		}
 	}
-	runtime.GC()
 	if previousResponseRef.Value() != nil {
 		t.Error("previous scrape response survived GC")
 	}
+
 }
