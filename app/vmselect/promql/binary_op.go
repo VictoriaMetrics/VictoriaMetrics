@@ -296,6 +296,9 @@ func adjustBinaryOpTags(be *metricsql.BinaryOpExpr, left, right []*timeseries) (
 	var rvsLeft, rvsRight []*timeseries
 	mLeft, mRight := createTimeseriesMapByTagSet(be, left, right)
 	joinOp := strings.ToLower(be.JoinModifier.Op)
+	if err := checkGroupJoinMemoryUsage(be, joinOp, mLeft, mRight); err != nil {
+		return nil, nil, nil, err
+	}
 	groupOp := strings.ToLower(be.GroupModifier.Op)
 	if len(groupOp) == 0 {
 		groupOp = "ignoring"
@@ -404,6 +407,53 @@ func ensureSingleTimeseries(side string, be *metricsql.BinaryOpExpr, tss []*time
 		tss = tss[:len(tss)-1]
 	}
 	return nil
+}
+
+func checkGroupJoinMemoryUsage(be *metricsql.BinaryOpExpr, joinOp string, mLeft, mRight map[string][]*timeseries) error {
+	if joinOp != "group_left" && joinOp != "group_right" {
+		return nil
+	}
+	var seriesCount, pointsCount int64
+	for k, tssLeft := range mLeft {
+		tssMany, tssOne := tssLeft, mRight[k]
+		if joinOp == "group_right" {
+			tssMany, tssOne = tssOne, tssMany
+		}
+		if len(tssMany) == 0 || len(tssOne) <= 1 {
+			continue
+		}
+		n := mulNoOverflow(int64(len(tssMany)), int64(len(tssOne)))
+		seriesCount = sumNoOverflow(seriesCount, n)
+		pointsCount = sumNoOverflow(pointsCount, mulNoOverflow(n, int64(len(tssMany[0].Values))))
+	}
+	if seriesCount == 0 {
+		return nil
+	}
+	memorySize := sumNoOverflow(mulNoOverflow(seriesCount, 1000), mulNoOverflow(pointsCount, 8))
+	if maxMemory := int64(maxMemoryPerQuery.N); maxMemory > 0 && memorySize > maxMemory {
+		return fmt.Errorf("not enough memory for processing `%s %s %s`, which generates %d time series with %d data points in total "+
+			"according to -search.maxMemoryPerQuery=%d; requested memory: %d bytes; "+
+			"possible solutions are: making the labels in `on()` or `ignoring()` unique on the %s side; increasing `step` query arg; "+
+			"increasing -search.maxMemoryPerQuery",
+			be.Op, be.GroupModifier.AppendString(nil), be.JoinModifier.AppendString(nil), seriesCount, pointsCount,
+			maxMemory, memorySize, groupJoinOneSide(joinOp))
+	}
+	if maxMemory := getRollupMemoryLimiter().MaxSize; uint64(memorySize) > maxMemory {
+		return fmt.Errorf("not enough memory for processing `%s %s %s`, which generates %d time series with %d data points in total; "+
+			"total available memory for concurrent requests: %d bytes; requested memory: %d bytes; "+
+			"possible solutions are: making the labels in `on()` or `ignoring()` unique on the %s side; increasing `step` query arg; "+
+			"switching to node with more RAM; increasing -memory.allowedPercent",
+			be.Op, be.GroupModifier.AppendString(nil), be.JoinModifier.AppendString(nil), seriesCount, pointsCount,
+			maxMemory, memorySize, groupJoinOneSide(joinOp))
+	}
+	return nil
+}
+
+func groupJoinOneSide(joinOp string) string {
+	if joinOp == "group_right" {
+		return "left"
+	}
+	return "right"
 }
 
 func groupJoin(singleTimeseriesSide string, be *metricsql.BinaryOpExpr, rvsLeft, rvsRight, tssLeft, tssRight []*timeseries) ([]*timeseries, []*timeseries, error) {
