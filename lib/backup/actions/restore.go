@@ -135,10 +135,6 @@ func (r *Restore) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("cannot list dst parts: %w", err)
 	}
-	srcHasher := hasher(src)
-	if err := fillLocalHashes(dst, dstParts, srcHasher); err != nil {
-		return fmt.Errorf("cannot hash dst parts: %w", err)
-	}
 
 	backupSize := getPartsSize(srcParts)
 
@@ -206,9 +202,6 @@ func (r *Restore) Run(ctx context.Context) error {
 	dstParts, err = dst.ListParts()
 	if err != nil {
 		return fmt.Errorf("cannot list dst parts after the deletion: %w", err)
-	}
-	if err := fillLocalHashes(dst, dstParts, srcHasher); err != nil {
-		return fmt.Errorf("cannot hash dst parts after the deletion: %w", err)
 	}
 
 	partsToCopy := common.PartsDifference(srcParts, dstParts)

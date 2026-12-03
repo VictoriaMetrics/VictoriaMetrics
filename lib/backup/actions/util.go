@@ -2,11 +2,8 @@ package actions
 
 import (
 	"context"
-	"crypto/md5"
-	"encoding/hex"
 	"flag"
 	"fmt"
-	"hash"
 	"maps"
 	"path/filepath"
 	"strings"
@@ -15,7 +12,6 @@ import (
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/azremote"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/common"
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/fslocal"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/fsremote"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/gcsremote"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/s3remote"
@@ -116,35 +112,6 @@ func runParallelPerPathInternal(ctx context.Context, concurrency int, perPath ma
 	wg.Wait()
 
 	return err
-}
-
-// hasher returns md5.New if fs.ListParts sets Hash for mutable files, or nil otherwise.
-func hasher(fs common.OriginFS) func() hash.Hash {
-	switch fs.(type) {
-	case *s3remote.FS, *azremote.FS, *gcsremote.FS:
-		return md5.New
-	default:
-		return nil
-	}
-}
-
-// fillLocalHashes sets Hash for mutable files among parts at fs.
-func fillLocalHashes(fs *fslocal.FS, parts []common.Part, newHasher func() hash.Hash) error {
-	if newHasher == nil {
-		return nil
-	}
-	for i := range parts {
-		p := &parts[i]
-		if !common.IsMutableFile(p.Path) {
-			continue
-		}
-		h := newHasher()
-		if err := fs.DownloadPart(*p, h); err != nil {
-			return fmt.Errorf("cannot read %s for hashing: %w", p, err)
-		}
-		p.MD5 = hex.EncodeToString(h.Sum(nil))
-	}
-	return nil
 }
 
 func runParallelInternal(concurrency int, parts []common.Part, f func(p common.Part) error) error {

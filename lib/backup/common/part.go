@@ -1,7 +1,10 @@
 package common
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -38,7 +41,7 @@ type Part struct {
 	// Such a part must be removed from remote storage.
 	ActualSize uint64
 
-	// MD5 is the md5 sum computed by the remote storage. Empty if unknown. It is used only for mutable files, see key().
+	// MD5 is the md5 sum of the part contents. Empty if unknown. It is used only for mutable files, see key().
 	MD5 string
 }
 
@@ -64,6 +67,23 @@ var uniqueKeyID atomic.Uint64
 func IsMutableFile(partPath string) bool {
 	name := path.Base(partPath)
 	return name == "parts.json" || name == "appliedRetention.txt"
+}
+
+// FillMD5 sets MD5 for parts of mutable files, reading them via download.
+func FillMD5(parts []Part, download func(p Part, w io.Writer) error) error {
+	for i := range parts {
+		p := &parts[i]
+		// Incomplete parts already differ via ActualSize, and download fails on them.
+		if !IsMutableFile(p.Path) || p.ActualSize != p.Size {
+			continue
+		}
+		h := md5.New()
+		if err := download(*p, h); err != nil {
+			return fmt.Errorf("cannot read %s for hashing: %w", p, err)
+		}
+		p.MD5 = hex.EncodeToString(h.Sum(nil))
+	}
+	return nil
 }
 
 // String returns human-readable representation of the part.

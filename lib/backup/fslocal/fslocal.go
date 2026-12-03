@@ -104,6 +104,9 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 			offset += n
 		}
 	}
+	if err := common.FillMD5(parts, fs.DownloadPart); err != nil {
+		return nil, err
+	}
 	return parts, nil
 }
 
