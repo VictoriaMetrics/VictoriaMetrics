@@ -38,19 +38,24 @@ type Part struct {
 	// Such a part must be removed from remote storage.
 	ActualSize uint64
 
-	// Hash is the md5 sum of a mutable file computed by the remote storage. Empty if unknown.
-	Hash string
+	// MD5 is the md5 sum computed by the remote storage. Empty if unknown. It is used only for mutable files, see key().
+	MD5 string
 }
 
 // key returns a string, which uniquely identifies p.
 func (p *Part) key() string {
-	if IsMutableFile(p.Path) && p.Hash == "" {
-		// Mutable files may change without changing size. See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5005
-		id := uniqueKeyID.Add(1)
-		return fmt.Sprintf("unique-%016X", id)
+	if IsMutableFile(p.Path) {
+		if p.MD5 == "" {
+			// Mutable files may change without changing size. Without a hash to compare, we are forced to copy the file.
+			// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5005
+			id := uniqueKeyID.Add(1)
+			return fmt.Sprintf("unique-%016X", id)
+		}
+		return fmt.Sprintf("%s%016X%016X%016X%s", p.Path, p.Offset, p.Size, p.ActualSize, p.MD5)
 	}
+	// Do not use p.MD5: part files never change, and MD5 is often missing (large or local parts), which would force re-copying.
 	// Do not use p.FileSize in the key, since it cannot be properly initialized when resuming the restore for partially restored file
-	return fmt.Sprintf("%s%016X%016X%016X%s", p.Path, p.Offset, p.Size, p.ActualSize, p.Hash)
+	return fmt.Sprintf("%s%016X%016X%016X", p.Path, p.Offset, p.Size, p.ActualSize)
 }
 
 var uniqueKeyID atomic.Uint64

@@ -351,9 +351,7 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 			}
 
 			p.ActualSize = uint64(*o.Size)
-			if common.IsMutableFile(p.Path) {
-				p.Hash = fs.hashFromETag(o.ETag)
-			}
+			p.MD5 = fs.hashFromETag(o.ETag)
 			parts = append(parts, p)
 		}
 

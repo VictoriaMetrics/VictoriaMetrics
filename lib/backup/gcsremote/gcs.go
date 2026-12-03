@@ -141,8 +141,8 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 			continue
 		}
 		p.ActualSize = uint64(attr.Size)
-		if common.IsMutableFile(p.Path) && len(attr.MD5) == md5.Size {
-			p.Hash = hex.EncodeToString(attr.MD5)
+		if len(attr.MD5) == md5.Size {
+			p.MD5 = hex.EncodeToString(attr.MD5)
 		}
 		parts = append(parts, p)
 	}

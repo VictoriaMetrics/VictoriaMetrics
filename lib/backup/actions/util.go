@@ -142,7 +142,7 @@ func fillLocalHashes(fs *fslocal.FS, parts []common.Part, newHasher func() hash.
 		if err := fs.DownloadPart(*p, h); err != nil {
 			return fmt.Errorf("cannot read %s for hashing: %w", p, err)
 		}
-		p.Hash = hex.EncodeToString(h.Sum(nil))
+		p.MD5 = hex.EncodeToString(h.Sum(nil))
 	}
 	return nil
 }
