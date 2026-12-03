@@ -1,10 +1,7 @@
 package notifier
 
 import (
-	"context"
-	"fmt"
 	"sync"
-	"time"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 )
@@ -42,12 +39,11 @@ func (*FakeNotifier) LastError() string {
 func (*FakeNotifier) Addr() string { return "" }
 
 // Send sets alerts and increases counter
-func (fn *FakeNotifier) Send(_ context.Context, alerts []Alert, _ [][]prompb.Label, _ map[string]string) error {
+func (fn *FakeNotifier) Send(alerts []Alert, _ [][]prompb.Label, _ map[string]string) {
 	fn.Lock()
 	defer fn.Unlock()
 	fn.counter += len(alerts)
 	fn.alerts = alerts
-	return nil
 }
 
 // GetCounter returns received alerts count
@@ -62,18 +58,4 @@ func (fn *FakeNotifier) GetAlerts() []Alert {
 	fn.Lock()
 	defer fn.Unlock()
 	return fn.alerts
-}
-
-// FaultyNotifier is a mock notifier that Send() will return failed response
-type FaultyNotifier struct {
-	FakeNotifier
-}
-
-// Send returns failed response
-func (fn *FaultyNotifier) Send(ctx context.Context, _ []Alert, _ map[string]string) error {
-	d, ok := ctx.Deadline()
-	if ok {
-		time.Sleep(time.Until(d))
-	}
-	return fmt.Errorf("send failed")
 }
