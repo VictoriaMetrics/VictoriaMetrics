@@ -2243,9 +2243,8 @@ VictoriaMetrics can limit cardinality of targets [during scraping](https://docs.
 If you need to limit cardinality per team or per environment, consider [using limiter on vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#limiting-cardinality-of-forwarded-series).
 
 See also:
-- [Cardinality limiter memory usage](https://docs.victoriametrics.com/victoriametrics/#cardinality-explorer).
 - [Estimating limiter memory usage](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage).
-- [Estimating cardinality limits](https://docs.victoriametrics.com/victoriametrics/vmestimator/).
+- [Estimating cardinality limit value](https://docs.victoriametrics.com/victoriametrics/#estimating-cardinality-limits).
 
 ### Cardinality limiter memory usage
 
@@ -2267,11 +2266,7 @@ To estimate the number of series stored by VictoriaMetrics use one of the follow
 - use [vmestimator](https://docs.victoriametrics.com/victoriametrics/vmestimator/) for estimating cardinality and churn rate over arbitrary time intervals.
 - Run VictoriaMetrics with `-storage.maxHourlySeries` or `-storage.maxDailySeries` with values several times larger than the expected number of series, so it won't drop any series but will start exposing limiter metrics. But be aware that high values will consume more memory for filters. See [memory usage estimation](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage).
 
-See also:
-- [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/#cardinality-explorer).
-- [vmestimator](https://docs.victoriametrics.com/victoriametrics/vmestimator/).
-- [vmagent - Cardinality Limiter](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter).
-
+See also [vmagent - Cardinality Limiter](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter).
 
 ## Troubleshooting
 
