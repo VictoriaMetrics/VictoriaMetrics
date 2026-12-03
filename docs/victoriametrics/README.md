@@ -2238,11 +2238,13 @@ The exceeded limits can be [monitored](#monitoring) with the following metrics:
 
 These limits are approximate, so VictoriaMetrics can underflow/overflow the limit by a small percentage (usually less than 1%).
 
-> VictoriaMetrics can limit cardinality of targets [during scraping](https://docs.victoriametrics.com/victoriametrics/#how-to-scrape-prometheus-exporters-such-as-node-exporter). In this case, cardinality limits are configured [in the same way as for vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#limiting-cardinality-of-scraped-targets). 
+VictoriaMetrics can limit cardinality of targets [during scraping](https://docs.victoriametrics.com/victoriametrics/#how-to-scrape-prometheus-exporters-such-as-node-exporter). In this case, cardinality limits are configured [in the same way as for vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#limiting-cardinality-of-scraped-targets). 
+
+If you need to limit cardinality per team or per environment, consider [using limiter on vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#limiting-cardinality-of-forwarded-series).
 
 See also:
-- [vmagent - Cardinality Limiter](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter).
-- [Cardinality limiter memory usage](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#cardinality-explorer).
+- [Cardinality limiter memory usage](https://docs.victoriametrics.com/victoriametrics/#cardinality-explorer).
+- [Estimating limiter memory usage](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage).
 - [Estimating cardinality limits](https://docs.victoriametrics.com/victoriametrics/vmestimator/).
 
 ### Cardinality limiter memory usage
