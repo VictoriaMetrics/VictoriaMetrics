@@ -1,7 +1,6 @@
 package notifier
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/flagutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
@@ -48,14 +48,19 @@ func TestInitNegative(t *testing.T) {
 	oldConfigPath := *configPath
 	oldAddrs := *addrs
 	oldBlackHole := *blackHole
+	oldMaxQueueSize := *maxQueueSize
+	oldMaxBatchSize := *maxBatchSize
 
 	defer func() {
 		*configPath = oldConfigPath
 		*addrs = oldAddrs
 		*blackHole = oldBlackHole
+		*maxQueueSize = oldMaxQueueSize
+		*maxBatchSize = oldMaxBatchSize
 	}()
 
 	f := func(path string, addr []string, bh bool) {
+		t.Helper()
 		*configPath = path
 		*addrs = flagutil.ArrayString(addr)
 		*blackHole = bh
@@ -71,6 +76,19 @@ func TestInitNegative(t *testing.T) {
 	// addr cannot be ""
 	f("", []string{""}, false)
 	f("", []string{"127.0.0.1", ""}, false)
+
+	// maxQueueSize must be greater than 0
+	*maxQueueSize = 0
+	f("", []string{"127.0.0.1"}, false)
+	*maxQueueSize = -1
+	f("", []string{"127.0.0.1"}, false)
+	*maxQueueSize = oldMaxQueueSize
+
+	// maxBatchSize must be greater than 0
+	*maxBatchSize = 0
+	f("", []string{"127.0.0.1"}, false)
+	*maxBatchSize = -1
+	f("", []string{"127.0.0.1"}, false)
 }
 
 func TestBlackHole(t *testing.T) {
@@ -138,27 +156,31 @@ func TestSendAlerts(t *testing.T) {
 	mux.HandleFunc("/", func(_ http.ResponseWriter, _ *http.Request) {
 		t.Fatalf("should not be called")
 	})
+	receivedCh := make(chan struct{}, 1)
 	mux.HandleFunc(alertManagerPath, func(w http.ResponseWriter, r *http.Request) {
+		defer func() { receivedCh <- struct{}{} }()
 		var a []struct {
 			Labels map[string]string `json:"labels"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&a); err != nil {
-			t.Fatalf("can not unmarshal data into alert %s", err)
+			t.Errorf("can not unmarshal data into alert %s", err)
+			return
 		}
 		if len(a) != 2 {
-			t.Fatalf("expected 2 alert in array got %d", len(a))
+			t.Errorf("expected 2 alert in array got %d", len(a))
+			return
 		}
 		if len(a[0].Labels) != 4 {
-			t.Fatalf("expected 4 labels got %d", len(a[0].Labels))
+			t.Errorf("expected 4 labels got %d", len(a[0].Labels))
 		}
 		if a[0].Labels["env"] != "prod" {
-			t.Fatalf("expected env label to be prod during relabeling, got %s", a[0].Labels["env"])
+			t.Errorf("expected env label to be prod during relabeling, got %s", a[0].Labels["env"])
 		}
 		if a[0].Labels["c"] != "baz" {
-			t.Fatalf("expected c label to be baz during relabeling, got %s", a[0].Labels["c"])
+			t.Errorf("expected c label to be baz during relabeling, got %s", a[0].Labels["c"])
 		}
 		if len(a[1].Labels) != 1 {
-			t.Fatalf("expected 1 labels got %d", len(a[1].Labels))
+			t.Errorf("expected 1 labels got %d", len(a[1].Labels))
 		}
 	})
 	srv := httptest.NewServer(mux)
@@ -204,10 +226,11 @@ alert_relabel_configs:
 			Labels: map[string]string{},
 		},
 	}
-	errG := Send(context.Background(), firingAlerts, nil)
-	for err := range errG {
-		if err != nil {
-			t.Errorf("unexpected error when sending alerts: %s", err)
-		}
+	Send(firingAlerts, nil)
+	// alerts are delivered asynchronously
+	select {
+	case <-receivedCh:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timeout waiting for alerts to be delivered")
 	}
 }

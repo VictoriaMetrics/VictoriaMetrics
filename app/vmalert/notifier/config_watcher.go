@@ -23,6 +23,11 @@ type configWatcher struct {
 
 	// tw holds notifiers for the last successfully applied config
 	tw atomic.Pointer[targetsWatcher]
+
+	// stopWG tracks the notifiers replaced by reload, which keep sending their queued alerts in background.
+	// mustStop waits for them, so their queued alerts aren't lost on exit.
+	// The notifiers in tw are stopped by mustStop directly.
+	stopWG sync.WaitGroup
 }
 
 // targetsWatcher discovers and holds Notifier objects for a single config.
@@ -121,7 +126,9 @@ func (cw *configWatcher) reload(path string) error {
 		return err
 	}
 	cw.tw.Store(tw)
-	twOld.mustStop()
+	// stop the previous notifiers in background,
+	// since sending their queued alerts may take up to the notifier timeout and must not delay the reload
+	cw.stopWG.Go(twOld.mustStop)
 	return nil
 }
 
@@ -130,7 +137,14 @@ func (cw *configWatcher) alertRelabelConfigs() *promrelabel.ParsedConfigs {
 }
 
 func (cw *configWatcher) mustStop() {
+	// wait for the in-flight reload and prevent further reloads,
+	// so no new notifiers are started and no new stopWG.Go is called after mustStop
+	cw.reloadCh <- struct{}{}
+
+	// stop the current notifiers
 	cw.tw.Load().mustStop()
+	// wait for the notifiers replaced by previous reloads
+	cw.stopWG.Wait()
 }
 
 func (tw *targetsWatcher) add(typeK TargetType, interval time.Duration, targetsFn getTargets) error {
@@ -279,21 +293,29 @@ func (tw *targetsWatcher) mustStop() {
 	close(tw.syncCh)
 	tw.wg.Wait()
 
+	// stop service discovery before closing targets, since closing may take up to the notifier timeout
+	for i := range tw.cfg.ConsulSDConfigs {
+		tw.cfg.ConsulSDConfigs[i].MustStop()
+	}
+
+	var wg sync.WaitGroup
 	tw.targetsMu.Lock()
 	for _, targets := range tw.targets {
 		for _, t := range targets {
-			t.Close()
+			wg.Go(t.Close)
 		}
 	}
 	tw.targets = make(map[TargetType][]Target)
 	tw.targetsMu.Unlock()
-
-	for i := range tw.cfg.ConsulSDConfigs {
-		tw.cfg.ConsulSDConfigs[i].MustStop()
-	}
+	wg.Wait()
 }
 
 func (tw *targetsWatcher) updateTargets(key TargetType, targetMts map[string]targetMetadata, cfg *Config, genFn AlertURLGenerator) {
+	// close the removed targets concurrently and wait for them without holding targetsMu,
+	// since Close may take up to the notifier timeout for sending the queued alerts
+	var wg sync.WaitGroup
+	defer wg.Wait()
+
 	tw.targetsMu.Lock()
 	defer tw.targetsMu.Unlock()
 	oldTargets := tw.targets[key]
@@ -301,7 +323,7 @@ func (tw *targetsWatcher) updateTargets(key TargetType, targetMts map[string]tar
 	for _, ot := range oldTargets {
 		if _, ok := targetMts[ot.Addr()]; !ok {
 			// if target not exists in currentTargets, close it
-			ot.Close()
+			wg.Go(ot.Close)
 		} else {
 			updatedTargets = append(updatedTargets, ot)
 			delete(targetMts, ot.Addr())

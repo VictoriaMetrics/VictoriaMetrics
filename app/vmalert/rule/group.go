@@ -806,12 +806,7 @@ func (e *executor) exec(ctx context.Context, r Rule, ts time.Time, resolveDurati
 		return errors.Join(errs...)
 	}
 
-	notifierErr := notifier.Send(ctx, alerts, e.notifierHeaders)
-	for err := range notifierErr {
-		if err != nil {
-			errs = append(errs, fmt.Errorf("rule %q: notifier failure: %w", r, err))
-		}
-	}
+	notifier.Send(alerts, e.notifierHeaders)
 
 	return errors.Join(errs...)
 }
