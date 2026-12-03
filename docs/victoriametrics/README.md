@@ -1941,16 +1941,16 @@ The flag accepts a rule in the form `s/regexp/replacement/` and can be set multi
 ./victoria-metrics -loggerMask='s/user=[^&\s]+/user=***/' -loggerMask='s/token=[^&\s]+/token=***/'
 ```
 
-The rules are applied to every log message in the order they are specified. All the regexp matches are replaced.
+The rules are applied to every log message in the order they are specified. All the regexp matches are replaced. An invalid rule stops the process at startup.
 Suffixes such as `g` or `i` aren't supported. Use `(?i)` in the regexp for case-insensitive matching.
 The regexp uses [RE2 syntax](https://github.com/google/re2/wiki/Syntax). Use `$1` or `${1}` for capture groups in the replacement and `$$` for `$`. Escape `/` as `\/`.
 The rules see the formatted message before `-loggerFormat` is applied: long args are already truncated according to `-loggerMaxArgLen`, and quoted args are already escaped.
 
 Commas outside quotes and braces separate rules. Use `\x2c` for a comma in the regexp.
 If the replacement contains a comma, then put the rule into single quotes inside the flag value, for example `-loggerMask="'s/foo/a,b/'"`. `\'` and `\\` are unescaped inside these quotes.
-Do not use double quotes inside the flag value, since `\b` may turn into a backspace char there.
+Do not put the rule into double quotes inside the flag value, since `\b` may turn into a backspace char there.
 
-Output, which doesn't go through the logger, such as Go panic stack traces, isn't masked.
+Output that doesn't go through the logger, such as Go panic stack traces, isn't masked.
 The rules may need updates when the log format changes in new releases.
 
 ### mTLS protection
