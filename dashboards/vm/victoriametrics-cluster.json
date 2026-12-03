@@ -203,7 +203,7 @@
         "type": "victoriametrics-metrics-datasource",
         "uid": "$ds"
       },
-      "description": "Shows the datapoints ingestion rate, including replication factor.",
+      "description": "Shows the datapoints ingestion rate into vmstorage nodes, including replication factor. Accounts for datapoints received from vminsert and datapoints written directly to vmstorage via the ingestion API.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -258,7 +258,7 @@
           },
           "editorMode": "code",
           "exemplar": false,
-          "expr": "sum(rate(vm_vminsert_metrics_read_total{job=~\"$job_storage\", instance=~\"$instance\"}[$__rate_interval])) ",
+          "expr": "sum(rate({__name__=~\"vm_vminsert_metrics_read_total|vm_rows_inserted_total\", job=~\"$job_storage\", instance=~\"$instance\"}[$__rate_interval]))",
           "format": "time_series",
           "instant": true,
           "interval": "",
@@ -6020,12 +6020,24 @@
                 "uid": "$ds"
               },
               "editorMode": "code",
-              "expr": "sum(rate(vm_vminsert_metrics_read_total{job=~\"$job_storage\", instance=~\"$instance\"}[$__rate_interval])) ",
+              "expr": "sum(rate(vm_vminsert_metrics_read_total{job=~\"$job_storage\", instance=~\"$instance\"}[$__rate_interval])) > 0",
               "format": "time_series",
               "intervalFactor": 1,
-              "legendFormat": "ingestion rate",
+              "legendFormat": "vminsert rpc",
               "range": true,
               "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "victoriametrics-metrics-datasource",
+                "uid": "$ds"
+              },
+              "editorMode": "code",
+              "expr": "sum(rate(vm_rows_inserted_total{job=~\"$job_storage\", instance=~\"$instance\"}[$__rate_interval])) > 0",
+              "instant": false,
+              "legendFormat": "remote write",
+              "range": true,
+              "refId": "B"
             }
           ],
           "title": "Ingestion rate ($instance)",
