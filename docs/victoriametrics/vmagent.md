@@ -1294,7 +1294,7 @@ See how to [estimate the cardinality limit](https://docs.victoriametrics.com/vic
 
 ### Cardinality limiter memory usage
 
-The limiter keeps unique series in a Bloom filter in memory. Enabling the limiter increases the memory usage of `vmagent`
+The limiter keeps unique series in a bloom filter in memory and uses 2 bytes per series. Enabling the limiter increases the memory usage of `vmagent`
 depending on the limit size and the number of the enabled limiters. For example, if both `-remoteWrite.maxHourlySeries=1000000`
 and `-remoteWrite.maxDailySeries=10000000` are set, then estimated memory usage will be the following:
 
@@ -1309,7 +1309,7 @@ For example, if `vmagent` scrapes 1K targets and limiter is set to `-promscrape.
 2 bytes per series * -promscrape.seriesLimitPerTarget=1000 * scrape targets 1000 = 2 * 1K * 1K = 2MB
 ```
 
-> `vmagent` can consume twice as much of estimated memory due to limiters rotation, so always account for the double of memory estimate to be available to vmagent.
+> `vmagent` can consume more than estimated memory due to limiters rotation once per interval, so it is safer to account for the double of memory estimate to be available to vmagent.
 
 ### Estimating cardinality limits
 
@@ -1322,8 +1322,7 @@ To estimate the number of series created by the scrape target use one of the fol
 To estimate the number of series forwarded by `vmagent` to remote destination use one of the following methods:
 - if you can filter time series produced by specific `vmagent` (i.e. by using `-remoteWrite.label`), then with VictoriaMetrics [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/#cardinality-explorer) you can calculate how many series were created over 1d.
 - use [vmestimator](https://docs.victoriametrics.com/victoriametrics/vmestimator/) for estimating cardinality and churn rate for a specific label or combination of labels.
-- Run `vmagent` with `-remoteWrite.maxHourlySeries` or `-remoteWrite.maxDailySeries` with values several times larger than the expected number of series, so it won't drop any series but will start exposing limiter metrics. But be aware that high values will consume more memory for filters.
--  `-remoteWrite.maxHourlySeries` or `-remoteWrite.maxDailySeries` values can be set to `-1` value {{% available_from "v1.140.0" %}}. It will set the limit to the maximum possible value and can consume up to 10GB of memory per filter.
+- Run `vmagent` with `-remoteWrite.maxHourlySeries` or `-remoteWrite.maxDailySeries` with values several times larger than the expected number of series, so it won't drop any series but will start exposing limiter metrics. But be aware that high values will consume more memory for filters. See [memory usage estimation](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter-memory-usage).
 
 See also:
 - [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/#cardinality-explorer).

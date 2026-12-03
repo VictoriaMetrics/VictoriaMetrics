@@ -2214,15 +2214,12 @@ By default, VictoriaMetrics doesn't limit the number of stored time series. The 
 
 Both limits can be set simultaneously. If any of these limits is reached, then incoming samples for new time series are dropped. A sample of dropped series is put in the log with `WARNING` level.
 
-It is possible to use `-1` as a value for these flags{{% available_from "v1.140.0" %}} in order to enable series tracking but set limit to maximum possible value.
-This is useful in order to estimate the number of unique series which is written to VictoriaMetrics single without enforcing limits.
+> VictoriaMetrics consumes a certain amount of memory for each set limiter. See [the section on memory usage](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage) for details.
 
 The exceeded limits can be [monitored](#monitoring) with the following metrics:
 
 * `vm_hourly_series_limit_rows_dropped_total` - the number of metrics dropped due to exceeded hourly limit on the number of unique time series.
-
 * `vm_hourly_series_limit_max_series` - the hourly series limit set via `-storage.maxHourlySeries` command-line flag.
-
 * `vm_hourly_series_limit_current_series` - the current number of unique series during the last hour.
   The following query can be useful for alerting when the number of unique series during the last hour exceeds 90% of the `-storage.maxHourlySeries`:
 
@@ -2231,9 +2228,7 @@ The exceeded limits can be [monitored](#monitoring) with the following metrics:
   ```
 
 * `vm_daily_series_limit_rows_dropped_total` - the number of metrics dropped due to exceeded daily limit on the number of unique time series.
-
 * `vm_daily_series_limit_max_series` - the daily series limit set via `-storage.maxDailySeries` command-line flag.
-
 * `vm_daily_series_limit_current_series` - the current number of unique series during the last day.
   The following query can be useful for alerting when the number of unique series during the last day exceeds 90% of the `-storage.maxDailySeries`:
 
@@ -2243,10 +2238,38 @@ The exceeded limits can be [monitored](#monitoring) with the following metrics:
 
 These limits are approximate, so VictoriaMetrics can underflow/overflow the limit by a small percentage (usually less than 1%).
 
+> VictoriaMetrics can limit cardinality of targets [during scraping](https://docs.victoriametrics.com/victoriametrics/#how-to-scrape-prometheus-exporters-such-as-node-exporter). In this case, cardinality limits are configured [in the same way as for vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#limiting-cardinality-of-scraped-targets). 
+
 See also:
 - [vmagent - Cardinality Limiter](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter).
-- [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#cardinality-explorer).
+- [Cardinality limiter memory usage](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#cardinality-explorer).
+- [Estimating cardinality limits](https://docs.victoriametrics.com/victoriametrics/vmestimator/).
+
+### Cardinality limiter memory usage
+
+The limiter keeps unique series in a bloom filter in memory and uses 2 bytes per series. Enabling the limiter increases the memory usage
+depending on the limit size and the number of the enabled limiters. For example, if both `-storage.maxHourlySeries=1000000`
+and `-storage.maxDailySeries=10000000` are set, then estimated memory usage will be the following:
+
+```
+2 bytes per series * (-storage.maxHourlySeries=1000000 + -storage.maxDailySeries=10000000) = 2 * 11M = 22MB
+```
+
+VictoriaMetrics can consume more than estimated memory due to limiters rotation once per interval, so it is safer to 
+account for the double of memory estimate to be available to the process.
+
+### Estimating cardinality limits
+
+To estimate the number of series stored by VictoriaMetrics use one of the following methods:
+- use VictoriaMetrics [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/#cardinality-explorer) to see how many unique series are created per day.
+- use [vmestimator](https://docs.victoriametrics.com/victoriametrics/vmestimator/) for estimating cardinality and churn rate over arbitrary time intervals.
+- Run VictoriaMetrics with `-storage.maxHourlySeries` or `-storage.maxDailySeries` with values several times larger than the expected number of series, so it won't drop any series but will start exposing limiter metrics. But be aware that high values will consume more memory for filters. See [memory usage estimation](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage).
+
+See also:
+- [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/#cardinality-explorer).
 - [vmestimator](https://docs.victoriametrics.com/victoriametrics/vmestimator/).
+- [vmagent - Cardinality Limiter](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter).
+
 
 ## Troubleshooting
 
