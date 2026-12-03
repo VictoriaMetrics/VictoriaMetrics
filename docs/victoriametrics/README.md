@@ -1534,24 +1534,21 @@ value by mapping these values to the corresponding TSIDs. Every data
 
 VictoriaMetrics uses two types of inverted indexes:
 
-* Global index. Searches using this index is performed across the entire
-  partition time range.
-* Per-day index. This index stores mappings similar to ones in global index
-  but also includes the date in each mapping. This speeds up data retrieval
-  for queries within a shorter time range (which is often just the last day).
+* Global index. Entries in this index are created only once per partition and
+  searches are performed across the entire partition time range. This type of
+  index is ideal for deployments with low or no churn rate (IoT).
+* Per-day index. This index stores entries for the same data as the global
+  index, with the date included in each entry. Searches are performed across
+  only those entries whose dates fall within the search time range. This type of
+  index is ideal for deployments with
+  [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate)
+  (Kubernetes).
 
-When the search query is executed, VictoriaMetrics decides which index to use
-based on the time range of the query:
-
-* Per-day index is used if the search time range is less than the partition time range.
-* Global index is used for search queries with a time range that matches exactly
-  or greater than the partition time range.
-
-Mappings are added to the indexes during the data ingestion:
-
-* In global index each mapping is created only once per partition.
-* In the per-day index each mapping is created for each unique date that
-  has been seen in the samples for the corresponding time series.
+VictoriaMetrics uses per-day index by default. In order to switch to global
+index, set the `-disablePerDayIndex`{{% available_from "v1.112.0" %}} flag. The
+flag must be set only once and on a fresh deployment. The flag must not change
+during the deployment's lifetime or else some or all of historical data will not
+be searchable.
 
 Since indexDB is a part of a partition, it is dropped along with it as it
 becomes outside the [retention period](#retention).
@@ -1560,41 +1557,7 @@ See also [Why IndexDB size is so large?](https://docs.victoriametrics.com/victor
 
 ### Index tuning for low churn rate
 
-By default, VictoriaMetrics uses the following indexes for data retrieval: `global` and `per-day`.
-Both store the same data and on query time VictoriaMetrics can choose between indexes for optimal performance.
-See [IndexDB](#indexdb) for details.
-
-If your use case involves [high cardinality](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-cardinality)
-with [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate)
-then this default setting should be ideal for you.
-
-A prominent example is Kubernetes. Services in k8s expose big number of series with short lifetime, significantly
-increasing churn rate. The per-day index speeds up data retrieval in this case.
-
-But if your use case assumes low or no churn rate, then you might benefit from disabling the per-day index by setting
-the flag `-disablePerDayIndex`{{% available_from "v1.112.0" %}}. This will improve the time series ingestion speed and decrease disk space usage,
-since no time or disk space is spent maintaining the per-day index.
-
-Example use cases:
-
-* Historical weather data, such as [ERA5](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels?tab=overview).
-  It consists of millions time series whose hourly values span tens of years. The time series set never changes.
-  If the per-day index is disabled, once the first hour of data is ingested the entire time series set will be written
-  into the global index and subsequent portions of data will not result in index update. But if the per-day index
-  is enabled, the same set of time-series will be written to the per-day index for every day of data.
-
-* IoT: a huge set of sensors exports time series with the sensor ID used as a metric label value. Since sensor additions
-  or removals happen infrequently, the time series churn rate will be low. With the per-day index disabled, the entire
-  time series set will be registered in global index during the initial data ingestion and the global index will receive
-  small updates when a sensor is added or removed.
-
-What to expect:
-
-* Prefer setting this flag on fresh installations.
-* Disabling per-day index on installations with historical data is Ok.
-* Re-enabling per-day index on installations with historical data will make it unsearchable.
-
-See also [Why IndexDB size is so large?](https://docs.victoriametrics.com/victoriametrics/faq/#why-indexdb-size-is-so-large).
+See [IndexDB](#indexdb).
 
 ## Retention
 
