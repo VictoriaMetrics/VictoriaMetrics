@@ -1934,7 +1934,7 @@ and [the general security page at VictoriaMetrics website](https://victoriametri
 
 ### Masking sensitive data in logs
 
-All the VictoriaMetrics components support masking sensitive data in log messages {{% available_from "#" %}} via `-loggerMask` command-line flag.
+All the VictoriaMetrics components except vmctl and vmalert-tool support masking sensitive data in log messages {{% available_from "#" %}} via `-loggerMask` command-line flag.
 The flag accepts a rule in the form `s/regexp/replacement/` and can be set multiple times. For example:
 
 ```sh

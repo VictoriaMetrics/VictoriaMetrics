@@ -59,6 +59,9 @@ func TestParseMaskRuleFailure(t *testing.T) {
 
 	// invalid regexp
 	f(`s/foo(/bar/`)
+
+	// empty regexp matches at every position
+	f(`s//bar/`)
 }
 
 func TestMaskLogMessage(t *testing.T) {
@@ -150,15 +153,18 @@ func TestMaskLogOutputWithRateLimit(t *testing.T) {
 	var bb bytes.Buffer
 	SetOutputForTests(&bb)
 	disableTimestampsOrig := *disableTimestamps
+	loggerFormatOrig := *loggerFormat
 	errorsPerSecondLimitOrig := *errorsPerSecondLimit
 	defer func() {
 		ResetOutputForTest()
 		*disableTimestamps = disableTimestampsOrig
+		*loggerFormat = loggerFormatOrig
 		*errorsPerSecondLimit = errorsPerSecondLimitOrig
 		maskRules = nil
 		logLimiter.reset()
 	}()
 	*disableTimestamps = true
+	*loggerFormat = "default"
 	*errorsPerSecondLimit = 1
 	mr, err := parseMaskRule(`s/^token=\S+/token=***/`)
 	if err != nil {
@@ -171,7 +177,7 @@ func TestMaskLogOutputWithRateLimit(t *testing.T) {
 		Errorf("token=%s", "secret")
 	}
 	var msgs []string
-	for _, line := range strings.Split(strings.TrimSuffix(bb.String(), "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSuffix(bb.String(), "\n"), "\n") {
 		fields := strings.SplitN(line, "\t", 3)
 		if len(fields) != 3 {
 			t.Fatalf("unexpected number of fields in log line %q", line)

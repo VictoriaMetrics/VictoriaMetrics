@@ -46,6 +46,9 @@ func parseMaskRule(s string) (maskRule, error) {
 		return maskRule{}, fmt.Errorf("missing '/' after the regexp")
 	}
 	expr, tail := tail[:n], tail[n+1:]
+	if expr == "" {
+		return maskRule{}, fmt.Errorf("regexp cannot be empty")
+	}
 	n = indexUnescapedSlash(tail)
 	if n < 0 {
 		return maskRule{}, fmt.Errorf("missing '/' after the replacement")
