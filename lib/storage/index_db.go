@@ -591,8 +591,8 @@ func (db *indexDB) SearchLabelNames(ctx context.Context, qt *querytracer.Tracer,
 func (db *indexDB) searchLabelNames(ctx context.Context, qt *querytracer.Tracer, tfss []*TagFilters, tr TimeRange, maxLabelNames, maxMetrics int) (map[string]struct{}, error) {
 	if tr == globalIndexTimeRange {
 		qtChild := qt.NewChild("search label names in global index: filters=%s, maxLabelNames=%d, maxMetrics=%d", tfss, maxLabelNames, maxMetrics)
+		defer qtChild.Done()
 		lns, err := db.searchLabelNamesByDateAndFilters(ctx, qtChild, globalIndexDate, tfss, maxLabelNames, maxMetrics)
-		qtChild.Done()
 		return lns, err
 	}
 
@@ -605,19 +605,21 @@ func (db *indexDB) searchLabelNames(ctx context.Context, qt *querytracer.Tracer,
 		return db.searchLabelNamesByDateAndFilters(ctx, qtChild, date, tfss, maxLabelNames, maxMetrics)
 	}
 
-	var mu sync.Mutex
+	qt = qt.NewChild("parallel search label names in per-day index on %d days: filters=%s, timeRange=%s, maxLabelNames=%d, maxMetrics=%d", numDays, tfss, &tr, maxLabelNames, maxMetrics)
+	defer qt.Done()
 	wg := getWaitGroup()
+	defer putWaitGroup(wg)
+	var mu sync.Mutex
 	var errGlobal error
 	lns := make(map[string]struct{})
-	qt = qt.NewChild("parallel search label names in per-day index on %d days: filters=%s, timeRange=%s, maxLabelNames=%d, maxMetrics=%d", numDays, tfss, &tr, maxLabelNames, maxMetrics)
 	for date := minDate; date <= maxDate; date++ {
 		if !beginConcurrentPerDaySearch(ctx) {
 			break
 		}
 		qtChild := qt.NewChild("search label names in per-day index on 1 day: filters=%s, date=%s, maxLabelNames=%d, maxMetrics=%d", tfss, dateToString(date), maxLabelNames, maxMetrics)
 		wg.Go(func() {
-			defer qtChild.Done()
 			defer endConcurrentPerDaySearch()
+			defer qtChild.Done()
 
 			lnsLocal, err := db.searchLabelNamesByDateAndFilters(ctx, qtChild, date, tfss, maxLabelNames, maxMetrics)
 			mu.Lock()
@@ -638,8 +640,6 @@ func (db *indexDB) searchLabelNames(ctx context.Context, qt *querytracer.Tracer,
 		})
 	}
 	wg.Wait()
-	putWaitGroup(wg)
-	qt.Done()
 
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -902,8 +902,8 @@ func filterLabelValues(lvs map[string]struct{}, tf *tagFilter, key string) {
 func (db *indexDB) searchLabelValuesForTimeRange(ctx context.Context, qt *querytracer.Tracer, labelName string, tfss []*TagFilters, tr TimeRange, maxLabelValues, maxMetrics int) (map[string]struct{}, error) {
 	if tr == globalIndexTimeRange {
 		qtChild := qt.NewChild("search label values in global index: labelName=%q, filters=%s, maxLabelValues=%d, maxMetrics=%d", labelName, tfss, maxLabelValues, maxMetrics)
+		defer qtChild.Done()
 		lvs, err := db.searchLabelValuesByDateAndFilters(ctx, qtChild, globalIndexDate, labelName, tfss, maxLabelValues, maxMetrics)
-		qtChild.Done()
 
 		// Skip empty values, since they have no any meaning.
 		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/600
@@ -927,19 +927,21 @@ func (db *indexDB) searchLabelValuesForTimeRange(ctx context.Context, qt *queryt
 		return lvs, err
 	}
 
-	var mu sync.Mutex
+	qt = qt.NewChild("parallel search label values in per-day index on %d days: labelName=%q, filters=%s, timeRange=%s, maxLabelValues=%d, maxMetrics=%d", numDays, labelName, tfss, &tr, maxLabelValues, maxMetrics)
+	defer qt.Done()
 	wg := getWaitGroup()
+	defer putWaitGroup(wg)
+	var mu sync.Mutex
 	var errGlobal error
 	lvs := make(map[string]struct{})
-	qt = qt.NewChild("parallel search label values in per-day index on %d days: labelName=%q, filters=%s, timeRange=%s, maxLabelValues=%d, maxMetrics=%d", numDays, labelName, tfss, &tr, maxLabelValues, maxMetrics)
 	for date := minDate; date <= maxDate; date++ {
 		if !beginConcurrentPerDaySearch(ctx) {
 			break
 		}
 		qtChild := qt.NewChild("search label values in per-day index on 1 day: labelName=%q, filters=%s, date=%s, maxLabelValues=%d, maxMetrics=%d", labelName, tfss, dateToString(date), maxLabelValues, maxMetrics)
 		wg.Go(func() {
-			defer qtChild.Done()
 			defer endConcurrentPerDaySearch()
+			defer qtChild.Done()
 
 			lvsLocal, err := db.searchLabelValuesByDateAndFilters(ctx, qtChild, date, labelName, tfss, maxLabelValues, maxMetrics)
 			mu.Lock()
@@ -960,8 +962,6 @@ func (db *indexDB) searchLabelValuesForTimeRange(ctx context.Context, qt *queryt
 		})
 	}
 	wg.Wait()
-	putWaitGroup(wg)
-	qt.Done()
 
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -1165,10 +1165,10 @@ func (is *indexSearch) searchTagValueSuffixesForTimeRange(ctx context.Context, t
 		return is.searchTagValueSuffixesForDate(ctx, date, tagKey, tagValuePrefix, delimiter, maxTagValueSuffixes)
 	}
 
-	// Query over multiple days in parallel.
 	wg := getWaitGroup()
+	defer putWaitGroup(wg)
+	var mu sync.Mutex
 	var errGlobal error
-	var mu sync.Mutex // protects tvss + errGlobal from concurrent access below.
 	tvss := make(map[string]struct{})
 	for date := minDate; date <= maxDate; date++ {
 		// TODO(@rtm0): Not using perDaySearchConcurrencyLimitCh for Graphite
@@ -1197,7 +1197,6 @@ func (is *indexSearch) searchTagValueSuffixesForTimeRange(ctx context.Context, t
 		})
 	}
 	wg.Wait()
-	putWaitGroup(wg)
 
 	return tvss, errGlobal
 }
@@ -2025,11 +2024,11 @@ func (db *indexDB) searchTSIDs(ctx context.Context, qt *querytracer.Tracer, tfss
 		return db.searchTSIDsByDateAndFilters(ctx, qtChild, date, tfss, maxMetrics)
 	}
 
+	qt = qt.NewChild("parallel search TSIDs in per-day index on %d days: filters=%s, timeRange=%s, maxMetrics=%d", numDays, tfss, &tr, maxMetrics)
+	defer qt.Done()
 	var wg sync.WaitGroup
 	tsidsByDate := make([][]TSID, numDays)
 	errsByDate := make([]error, numDays)
-	qt = qt.NewChild("parallel search TSIDs in per-day index on %d days: filters=%s, timeRange=%s, maxMetrics=%d", numDays, tfss, &tr, maxMetrics)
-	defer qt.Done()
 	for date := minDate; date <= maxDate; date++ {
 		if !beginConcurrentPerDaySearch(ctx) {
 			break
@@ -2037,8 +2036,8 @@ func (db *indexDB) searchTSIDs(ctx context.Context, qt *querytracer.Tracer, tfss
 		day := date - minDate
 		qtChild := qt.NewChild("search TSIDs in per-day index on 1 day: filters=%s, date=%s, maxMetrics=%d", tfss, dateToString(date), maxMetrics)
 		wg.Go(func() {
-			defer qtChild.Done()
 			defer endConcurrentPerDaySearch()
+			defer qtChild.Done()
 			tsidsByDate[day], errsByDate[day] = db.searchTSIDsByDateAndFilters(ctx, qtChild, date, tfss, maxMetrics)
 		})
 	}
@@ -2184,11 +2183,11 @@ func (db *indexDB) searchMetricNames(ctx context.Context, qt *querytracer.Tracer
 		return db.searchMetricNamesByDateAndFilters(ctx, qtChild, date, tfss, maxMetrics)
 	}
 
+	qt = qt.NewChild("parallel search metric names in per-day index on %d days: filters=%s, timeRange=%s, maxMetrics=%d", numDays, tfss, &tr, maxMetrics)
+	defer qt.Done()
 	var wg sync.WaitGroup
 	metricNamesByDate := make([][]string, numDays)
 	errsByDate := make([]error, numDays)
-	qt = qt.NewChild("parallel search metric names in per-day index on %d days: filters=%s, timeRange=%s, maxMetrics=%d", numDays, tfss, &tr, maxMetrics)
-	defer qt.Done()
 	for date := minDate; date <= maxDate; date++ {
 		if !beginConcurrentPerDaySearch(ctx) {
 			break
@@ -2196,8 +2195,8 @@ func (db *indexDB) searchMetricNames(ctx context.Context, qt *querytracer.Tracer
 		day := date - minDate
 		qtChild := qt.NewChild("search metric names in per-day index on 1 day: filters=%s, date=%s, maxMetrics=%d", tfss, dateToString(date), maxMetrics)
 		wg.Go(func() {
-			defer qtChild.Done()
 			defer endConcurrentPerDaySearch()
+			defer qtChild.Done()
 			metricNamesByDate[day], errsByDate[day] = db.searchMetricNamesByDateAndFilters(ctx, qtChild, date, tfss, maxMetrics)
 		})
 	}
