@@ -149,6 +149,9 @@ func (am *AlertManager) setLastError(err error) {
 //
 // If the queue is full, then the oldest queued alerts are dropped.
 func (am *AlertManager) Send(alerts []Alert, alertLabels [][]prompb.Label, headers map[string]string) {
+	if len(alerts) != len(alertLabels) {
+		logger.Panicf("BUG: unexpected number of alertLabels; got %d; want %d", len(alertLabels), len(alerts))
+	}
 	if len(alerts) == 0 {
 		return
 	}
@@ -156,6 +159,7 @@ func (am *AlertManager) Send(alerts []Alert, alertLabels [][]prompb.Label, heade
 	am.mu.Lock()
 	if am.closed {
 		am.mu.Unlock()
+		am.metrics.alertsDropped.Add(len(alerts))
 		return
 	}
 	am.queue = append(am.queue, queueItem{

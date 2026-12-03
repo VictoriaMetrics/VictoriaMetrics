@@ -215,6 +215,8 @@ alert_relabel_configs:
 	if err != nil {
 		t.Fatalf("unexpected error when parse notifier config: %s", err)
 	}
+	// stop the notifier workers started by Init before srv.Close
+	defer Stop()
 
 	firingAlerts := []Alert{
 		{

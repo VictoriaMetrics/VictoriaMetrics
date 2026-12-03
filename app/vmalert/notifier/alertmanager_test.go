@@ -55,6 +55,10 @@ func TestAlertManager_SendAsync(t *testing.T) {
 		t.Fatalf("unexpected error: %s", err)
 	}
 	defer am.Close()
+	// release the blocked handler on every path before am.Close and srv.Close,
+	// otherwise they wait for the blocked request forever if the test fails.
+	unblock := sync.OnceFunc(func() { close(unblockCh) })
+	defer unblock()
 	am.mu.Lock()
 	am.maxBatchSize = 3
 	am.mu.Unlock()
@@ -94,7 +98,7 @@ func TestAlertManager_SendAsync(t *testing.T) {
 		t.Fatalf("expected 1 dropped alert; got %d", n)
 	}
 
-	close(unblockCh)
+	unblock()
 	for range 3 {
 		select {
 		case <-reqCh:
@@ -202,8 +206,11 @@ func TestAlertManager_SendAfterClose(t *testing.T) {
 	am.Close()
 	// double close must be safe
 	am.Close()
-	// Send after Close must not panic or block
+	// Send after Close must not panic or block, and the alerts must be accounted as dropped
 	am.Send([]Alert{{}}, [][]prompb.Label{{}}, nil)
+	if n := am.metrics.alertsDropped.Get(); n != 1 {
+		t.Fatalf("expected 1 dropped alert; got %d", n)
+	}
 }
 
 func TestAlertManager_Addr(t *testing.T) {
