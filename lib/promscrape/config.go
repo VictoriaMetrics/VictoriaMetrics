@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/VictoriaMetrics/metrics"
@@ -935,6 +936,8 @@ func getScrapeWorkConfig(sc *ScrapeConfig, baseDir string, globalCfg *GlobalConf
 		// Limit the `scrape_timeout` with `scrape_interval` like Prometheus does.
 		// This guarantees that the scraper can miss only a single scrape if the target sometimes responds slowly.
 		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/1281#issuecomment-840538907
+		logger.Warnf("scrape_timeout = %s exceeds scrape_interval = %s in the configuration for job %q. Limiting scrape_timeout from %s to %s. Check the job and global scrape settings",
+			scrapeTimeout, scrapeInterval, jobName, scrapeTimeout, scrapeInterval)
 		scrapeTimeout = scrapeInterval
 	}
 	mss := maxScrapeSize.N
@@ -1070,6 +1073,8 @@ type scrapeWorkConfig struct {
 	scrapeOffset         time.Duration
 	seriesLimit          int
 	noStaleMarkers       bool
+
+	targetScrapeTimeoutLimitWarned atomic.Bool
 }
 
 func appendScrapeWorkForTargetLabels(dst []*ScrapeWork, swc *scrapeWorkConfig, targetLabels []*promutil.Labels, discoveryType string) []*ScrapeWork {
@@ -1292,6 +1297,12 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 			return nil, fmt.Errorf("cannot parse __scrape_timeout__=%q: %w", s, err)
 		}
 		scrapeTimeout = d
+	}
+	if scrapeInterval > 0 && scrapeTimeout > scrapeInterval {
+		if swc.targetScrapeTimeoutLimitWarned.CompareAndSwap(false, true) {
+			logger.Warnf("scrape_timeout exceeds scrape_interval for some targets in scrape job %q after service discovery and relabeling. Limiting scrape_timeout to scrape_interval. Check the discovery labels and relabel_configs", swc.jobName)
+		}
+		scrapeTimeout = scrapeInterval
 	}
 	// Read max_scrape_size option from __max_scrape_size__ label.
 	targetMaxScrapeSize := swc.maxScrapeSize
