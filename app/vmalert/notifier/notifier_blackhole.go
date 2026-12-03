@@ -1,8 +1,6 @@
 package notifier
 
 import (
-	"context"
-
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 )
 
@@ -14,9 +12,8 @@ type blackHoleNotifier struct {
 }
 
 // Send will send no notifications, but increase the metric.
-func (bh *blackHoleNotifier) Send(_ context.Context, alerts []Alert, _ [][]prompb.Label, _ map[string]string) error { //nolint:revive
+func (bh *blackHoleNotifier) Send(alerts []Alert, _ [][]prompb.Label, _ map[string]string) {
 	bh.metrics.alertsSent.Add(len(alerts))
-	return nil
 }
 
 // Addr of black hole notifier
@@ -39,6 +36,6 @@ func newBlackHoleNotifier() *blackHoleNotifier {
 	address := "blackhole"
 	return &blackHoleNotifier{
 		addr:    address,
-		metrics: newNotifierMetrics(address),
+		metrics: newNotifierMetrics(address, nil),
 	}
 }
