@@ -8477,6 +8477,17 @@ func TestExecSuccess(t *testing.T) {
 		resultExpected := []netstorage.Result{r}
 		f(q, resultExpected)
 	})
+	t.Run(`running_avg(time() != 1500)`, func(t *testing.T) {
+		t.Parallel()
+		q := `running_avg(time() != 1500)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1000, 1100, 1200, 1300, 1400, 1500},
+			Timestamps: timestampsExpected,
+		}
+		resultExpected := []netstorage.Result{r}
+		f(q, resultExpected)
+	})
 	t.Run(`smooth_exponential(time(), 1)`, func(t *testing.T) {
 		t.Parallel()
 		q := `smooth_exponential(time(), 1)`
@@ -8541,6 +8552,17 @@ func TestExecSuccess(t *testing.T) {
 		r := netstorage.Result{
 			MetricName: metricNameExpected,
 			Values:     []float64{1500, 1500, 1500, 1500, 1500, 1500},
+			Timestamps: timestampsExpected,
+		}
+		resultExpected := []netstorage.Result{r}
+		f(q, resultExpected)
+	})
+	t.Run(`range_avg(time() != 1400)`, func(t *testing.T) {
+		t.Parallel()
+		q := `range_avg(time() != 1400)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1520, 1520, 1520, 1520, 1520, 1520},
 			Timestamps: timestampsExpected,
 		}
 		resultExpected := []netstorage.Result{r}
@@ -8904,6 +8926,21 @@ func TestExecSuccess(t *testing.T) {
 	t.Run(`aggr_over_time(single-func)`, func(t *testing.T) {
 		t.Parallel()
 		q := `round(aggr_over_time("increase", rand(0)[:10s]),0.01)`
+		r1 := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{5.47, 6.64, 6.84, 7.24, 5.17, 6.59},
+			Timestamps: timestampsExpected,
+		}
+		r1.MetricName.Tags = []storage.Tag{{
+			Key:   []byte("rollup"),
+			Value: []byte("increase"),
+		}}
+		resultExpected := []netstorage.Result{r1}
+		f(q, resultExpected)
+	})
+	t.Run(`Aggr_over_time(mixed-case)`, func(t *testing.T) {
+		t.Parallel()
+		q := `round(AGGR_over_time("increase", rand(0)[:10s]),0.01)`
 		r1 := netstorage.Result{
 			MetricName: metricNameExpected,
 			Values:     []float64{5.47, 6.64, 6.84, 7.24, 5.17, 6.59},
@@ -10735,6 +10772,9 @@ func TestExecError(t *testing.T) {
 	f(`rollup_rate(time()[5m], "foo")`)
 	f(`rollup_rate(time()[5m], "foo", "bar")`)
 	f(`rollup_candlestick(time(), "foo")`)
+
+	// check ValidateMaxPointsPerSeries after start/end aligment at alignStartEnd.
+	f(`count_over_time(time()[398984ms:7ms])`)
 }
 
 func testResultsEqual(t *testing.T, result, resultExpected []netstorage.Result) {

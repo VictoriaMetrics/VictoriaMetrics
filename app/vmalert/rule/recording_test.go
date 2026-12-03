@@ -3,6 +3,7 @@ package rule
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -221,6 +222,49 @@ func TestRecordingRule_Exec(t *testing.T) {
 				},
 			}),
 	}})
+
+	// label values with ',' and '=' must be kept as is in stale markers
+	f(&RecordingRule{
+		Name: "foo",
+	}, [][]datasource.Metric{
+		{
+			metricWithValueAndLabels(t, 1, "__name__", "bar", "path", "/api?a=b,c=d", "job", "foo"),
+		},
+		{},
+	}, [][]prompb.TimeSeries{
+		{
+			newTimeSeries([]float64{1}, []int64{ts.UnixNano()}, []prompb.Label{
+				{
+					Name:  "__name__",
+					Value: "foo",
+				},
+				{
+					Name:  "path",
+					Value: "/api?a=b,c=d",
+				},
+				{
+					Name:  "job",
+					Value: "foo",
+				},
+			}),
+		},
+		{
+			newTimeSeries([]float64{decimal.StaleNaN}, []int64{ts.Add(defaultStep).UnixNano()}, []prompb.Label{
+				{
+					Name:  "__name__",
+					Value: "foo",
+				},
+				{
+					Name:  "path",
+					Value: "/api?a=b,c=d",
+				},
+				{
+					Name:  "job",
+					Value: "foo",
+				},
+			}),
+		},
+	})
 }
 
 func TestRecordingRule_ExecRange(t *testing.T) {
@@ -441,6 +485,46 @@ func TestRecordingRuleExec_Negative(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cannot execute recording rule: %s", err)
 	}
+}
+
+func TestRecordingRuleExec_LabelValuesWithSeparators(t *testing.T) {
+	rr := &RecordingRule{
+		Name:    "job:foo",
+		state:   &ruleState{entries: make([]StateEntry, 10)},
+		metrics: getTestRecordingRuleMetrics(),
+	}
+	fq := &datasource.FakeQuerier{}
+	rr.q = fq
+
+	// these series have different labels, but would get the same key
+	// if label values with ',' and '=' were not escaped
+	fq.Add(metricWithValueAndLabels(t, 1, "__name__", "foo", "x", "1,y=2"))
+	fq.Add(metricWithValueAndLabels(t, 2, "__name__", "foo", "x", "1", "y", "2"))
+
+	tss, err := rr.exec(context.TODO(), time.Now(), 0, nil)
+	if err != nil {
+		t.Fatalf("cannot execute recording rule: %s", err)
+	}
+	if len(tss) != 2 {
+		t.Fatalf("expected to get 2 time series; got %d", len(tss))
+	}
+}
+
+func TestMarshalUnmarshalLabelsFast(t *testing.T) {
+	f := func(labels []prompb.Label) {
+		t.Helper()
+		key := string(marshalLabelsFast(nil, labels))
+		got := unmarshalLabelsFast(key)
+		if !reflect.DeepEqual(got, labels) {
+			t.Fatalf("unexpected labels after unmarshal;\ngot\n%v\nwant\n%v", got, labels)
+		}
+	}
+
+	f(nil)
+	f([]prompb.Label{{Name: "__name__", Value: "foo"}})
+	f([]prompb.Label{{Name: "__name__", Value: "foo"}, {Name: "job", Value: ""}})
+	f([]prompb.Label{{Name: "x", Value: "1,y=2"}, {Name: "z", Value: `"quoted" \ value`}})
+	f([]prompb.Label{{Name: "", Value: "empty name"}, {Name: "long", Value: strings.Repeat("a", 300)}})
 }
 
 func TestSetIntervalAsTimeFilter(t *testing.T) {

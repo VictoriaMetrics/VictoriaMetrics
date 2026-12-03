@@ -436,13 +436,14 @@ Please note that migrating big volumes of data is a time- and resource-consuming
   --vm-native-dst-addr=http://<vminsert>:8480/ \
   --vm-native-filter-match='{__name__!=""}' \
   --vm-native-filter-time-start='2026-08-01T00:00:00Z' \
+  --vm-native-filter-time-end='2026-09-01T00:00:00Z' \
   --vm-native-step-interval=day \
   --vm-intercluster
 ```
 
   - Run vmctl in the same network as cluster for the best performance
   - If you have load balancer like vmauth in front of vminsert nodes, specify its address in `--vm-native-dst-addr`. This will ensure that import requests will be distributed across all vminserts.
-  - Specify `--vm-native-filter-match` or `--vm-native-filter-time-start` if you want to migrate only a subset of data. See more about [vmctl configuration](https://docs.victoriametrics.com/victoriametrics/vmctl/victoriametrics/#configuration).
+  - The `--vm-native-filter-time-start` and `--vm-native-filter-time-end` flags are required. Specify `--vm-native-filter-match` to migrate only a subset of time series. See more about [vmctl configuration](https://docs.victoriametrics.com/victoriametrics/vmctl/victoriametrics/#configuration).
 4. Wait for migration to complete. See how to [monitor migration process](https://docs.victoriametrics.com/victoriametrics/vmctl/#monitoring-the-migration-process) and [migration tips](https://docs.victoriametrics.com/victoriametrics/vmctl/#migration-tips). It is OK to restart migration and re-ingest the same data again if main `vmselect` and `vmstorage` nodes have deduplication enabled.
 5. Once migration is completed, remove `vmstorage` from [`-storageNode` command-line flag](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#cluster-setup) on all `vmselect` nodes. Verify that read queries are still returning expected results.
 6. Remove and decommission the temporary `vmselect` node, and `vmstorage` that had to be removed.
@@ -574,21 +575,22 @@ up{vm_account_id!="42"} # selects all the time series except those belonging to 
 up{vm_account_id=~"4.*"} # selects all the time series belonging to accountIDs starting with 4
 ```
 
-Alternatively, it is possible to use [`extra_filters[]` and `extra_label`](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#prometheus-querying-api-enhancements)
+Alternatively, it is possible to use [`extra_filters` and `extra_label`](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#prometheus-querying-api-enhancements)
 query args to apply additional filters for the query:
 
 ```bash
 curl 'http://vmselect:8481/select/multitenant/prometheus/api/v1/query' \
   -d 'query=up' \
-  -d 'extra_filters[]={vm_account_id="7",vm_project_id="9"}' \
-  -d 'extra_filters[]={vm_account_id="42"}'
+  -d 'extra_filters={vm_account_id="7",vm_project_id="9" or vm_account_id="42"}'
 ```
 
 The precedence for applying filters for tenants follows this order:
 
-1. Filter tenants by `extra_label`, `extra_filters` and `extra_filters[]` filters.
+1. Filter tenants by `extra_label`, and `extra_filters` filters.
    These filters have the highest priority and are applied first when provided through the query arguments.
-   Filters use `OR` logic - a tenant is selected if it matches any of the filters.
+   Multiple `extra_label` and `extra_filters` args are merged with `AND` logic {{% available_from "#" %}} (previously `OR`) - a tenant is selected only if it matches all of them.
+   To select multiple tenants, put them into a single `extra_filters` arg separated by [`or`](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering-by-multiple-or-filters),
+   as shown in the example above.
 2. Filter tenants from labels selectors defined at metricsQL query expression.
 
 > **Security considerations**
@@ -693,6 +695,8 @@ Also in the cluster version the `/prometheus/api/v1` endpoint ingests  `jsonl`, 
   - `/snapshot/list` - list available snapshots.
   - `/snapshot/delete?snapshot=<id>` - delete the given snapshot.
   - `/snapshot/delete_all` - delete all the snapshots.
+
+  All the endpoints above except `/snapshot/list` change the state, so they accept only POST requests.
 
   Snapshots may be created independently on each `vmstorage` node. There is no need in synchronizing snapshots' creation
   across `vmstorage` nodes.
@@ -878,7 +882,7 @@ Some workloads may need fine-grained resource usage limits. In these cases the f
   See also `-search.maxMemoryPerQuery` command-line flag at `vmselect`.
 - `-search.maxQueueDuration` at `vmselect` and `vmstorage` limits the maximum duration queries may wait for execution when `-search.maxConcurrentRequests`
   concurrent queries are executed.
-- `-search.ignoreExtraFiltersAtLabelsAPI` at `vmselect` enables ignoring of `match[]`, [`extra_filters[]` and `extra_label`](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#prometheus-querying-api-enhancements)
+- `-search.ignoreExtraFiltersAtLabelsAPI` at `vmselect` enables ignoring of `match[]`, [`extra_filters` and `extra_label`](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#prometheus-querying-api-enhancements)
   query args at [/api/v1/labels](https://docs.victoriametrics.com/victoriametrics/url-examples/#apiv1labels) and
   [/api/v1/label/.../values](https://docs.victoriametrics.com/victoriametrics/url-examples/#apiv1labelvalues).
   This may be useful for reducing the load on `vmstorage` if the provided extra filters match too many time series.
@@ -1134,12 +1138,9 @@ See more details on [how to monitor VictoriaMetrics components](https://docs.vic
 - `-storage.maxHourlySeries` is the limit on the number of [active time series](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-an-active-time-series) during the last hour.
 - `-storage.maxDailySeries` is the limit on the number of unique time series during the day. This limit can be used for limiting daily [time series churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate).
 
-It is possible to use `-1` as a value for these flags{{% available_from "v1.140.0" %}} in order to enable series tracking but set limit to maximum possible value.
-This is useful in order to estimate the number of unique series written to `vmstorage` without enforcing limits.
-
 Note that these limits are set and applied individually per each `vmstorage` node in the cluster. So, if the cluster has `N` `vmstorage` nodes, then the cluster-level limits will be `N` times bigger than the per-`vmstorage` limits.
 
-See more details about cardinality limiter in [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#cardinality-limiter).
+See more details about cardinality limiter in [these docs](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter).
 
 ## Capacity planning
 

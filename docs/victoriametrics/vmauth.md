@@ -573,6 +573,10 @@ The following placeholders are supported:
 | `{{.LogsExtraFilters}}`       | `logs_extra_filters` string array                       |
 | `{{.LogsExtraStreamFilters}}` | `logs_extra_stream_filters` string array                |
 
+Multiple `metrics_extra_filters` items are merged with `and` logic {{% available_from "#" %}} (previously `or`), so a time series is selected only if it matches all of them.
+To select time series matching any of several filters, put them into a single item separated by [`or`](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering-by-multiple-or-filters),
+e.g. `["{team=\"a\" or team=\"b\"}"]`.
+
 Placeholders are supported in the following locations:
 
 - **URL path** — only `{{.MetricsTenant}}`, `{{.LogsAccountID}}` and `{{.LogsProjectID}}` are allowed in path segments.
@@ -1019,6 +1023,17 @@ The `arg=value` format means exact matching of **the whole** `arg` query arg val
 The `arg=~regex` format means regex matching of **the whole** `arg` query arg value to the given `regex`.
 If at least a single query arg in the request matches at least one `src_query_args` entry, then the request is routed to the given `url_prefix`.
 
+Set `src_query_args_match_all: true`{{% available_from "v1.157.0" %}} in order to route the request to the given `url_prefix` only if all the `src_query_args` entries match.
+For example, the following config routes requests to `http://app1-backend/` only if they contain both `db=foo` and `env=prod` query args:
+
+```yaml
+unauthorized_user:
+  url_map:
+  - src_query_args: ["db=foo", "env=prod"]
+    src_query_args_match_all: true
+    url_prefix: "http://app1-backend/"
+```
+
 ### Routing by header
 
 `src_headers` option can be specified inside `url_map` in order to route requests by the given HTTP request header.
@@ -1036,6 +1051,17 @@ unauthorized_user:
 ```
 
 If `src_headers` contains multiple entries, then it is enough to match only a single entry in order to route the request to the given `url_prefix`.
+
+Set `src_headers_match_all: true`{{% available_from "v1.157.0" %}} in order to route the request to the given `url_prefix` only if all the `src_headers` entries match.
+For example, the following config routes requests to `http://app1-backend/` only if they contain both `AccountID: 1` and `ProjectID: 0` headers:
+
+```yaml
+unauthorized_user:
+  url_map:
+  - src_headers: ["AccountID: 1", "ProjectID: 0"]
+    src_headers_match_all: true
+    url_prefix: "http://app1-backend/"
+```
 
 ### Routing by multiple parts
 
@@ -1758,7 +1784,7 @@ To enable TLS on the public listener while keeping the internal listener non-TLS
       url_prefix: "http://127.0.0.1:9999/"
     ```
 
-1. When `vmauth` routes [multitenant](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#multitenant-reads) requests, you must explicitly set `extra_label`, `extra_filters`, and `extra_filters[]` in `url_prefix`. Without this, a client can supply its own `extra_filters` or `extra_filters[]` values and bypass the tenant restriction set via `extra_label`, because `vmselect` combines these filters with `OR` logic.
+1. When `vmauth` routes [multitenant](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#multitenant-reads) requests to older `vmselect` versions, you must explicitly set both `extra_filters` and `extra_filters[]` in `url_prefix`. Otherwise, a client can supply its own `extra_filters` or `extra_filters[]` values and bypass the tenant restriction, because these versions merge the filters with `OR` logic. Starting from {{% available_from "#" %}}, `vmselect` merges the filters with `AND` logic, so client-supplied `extra_filters` can only narrow down the tenant restriction.
 
     ```yaml
     unauthorized_user:

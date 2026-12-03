@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
@@ -13,7 +12,9 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmalert/config"
 	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmalert/datasource"
 	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmalert/vmalertutil"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/promrelabel"
@@ -39,6 +40,7 @@ type RecordingRule struct {
 	// during evaluations
 	state *ruleState
 
+	// lastEvaluation holds the labels serialized with marshalLabelsFast of the series produced by the previous evaluation.
 	lastEvaluation map[string]struct{}
 
 	metrics *recordingRuleMetrics
@@ -171,11 +173,13 @@ func (rr *RecordingRule) execRange(ctx context.Context, start, end time.Time) ([
 	}
 	duplicates := make(map[string]struct{}, len(res.Data))
 	var tss []prompb.TimeSeries
+	var marshalBuf []byte
 	for _, s := range res.Data {
 		ts := rr.toTimeSeries(s)
-		key := stringifyLabels(ts.Labels)
+		marshalBuf = marshalLabelsFast(marshalBuf[:0], ts.Labels)
+		key := string(marshalBuf)
 		if _, ok := duplicates[key]; ok {
-			return nil, fmt.Errorf("original metric %v; resulting labels %q: %w", s.Labels, key, errDuplicate)
+			return nil, fmt.Errorf("original metric %v; resulting labels %q: %w", s.Labels, prompb.LabelsToString(ts.Labels), errDuplicate)
 		}
 		duplicates[key] = struct{}{}
 		tss = append(tss, ts)
@@ -224,11 +228,13 @@ func (rr *RecordingRule) exec(ctx context.Context, ts time.Time, limit int, _ fu
 	curEvaluation := make(map[string]struct{}, len(qMetrics))
 	lastEvaluation := rr.lastEvaluation
 	var tss []prompb.TimeSeries
+	var marshalBuf []byte
 	for _, r := range qMetrics {
 		ts := rr.toTimeSeries(r)
-		key := stringifyLabels(ts.Labels)
+		marshalBuf = marshalLabelsFast(marshalBuf[:0], ts.Labels)
+		key := string(marshalBuf)
 		if _, ok := curEvaluation[key]; ok {
-			curState.Err = fmt.Errorf("original metric %v; resulting labels %q: %w", r, key, errDuplicate)
+			curState.Err = fmt.Errorf("original metric %v; resulting labels %q: %w", r, prompb.LabelsToString(ts.Labels), errDuplicate)
 			return nil, curState.Err
 		}
 		curEvaluation[key] = struct{}{}
@@ -236,9 +242,9 @@ func (rr *RecordingRule) exec(ctx context.Context, ts time.Time, limit int, _ fu
 		tss = append(tss, ts)
 	}
 	// check for stale time series
-	for k := range lastEvaluation {
+	for labels := range lastEvaluation {
 		tss = append(tss, prompb.TimeSeries{
-			Labels: stringToLabels(k),
+			Labels: unmarshalLabelsFast(labels),
 			Samples: []prompb.Sample{
 				{Value: decimal.StaleNaN, Timestamp: ts.UnixNano() / 1e6},
 			},
@@ -259,31 +265,35 @@ func (rr *RecordingRule) logDebugf(at time.Time, format string, args ...any) {
 	logger.Infof("%s", prefix+msg)
 }
 
-func stringToLabels(s string) []prompb.Label {
-	labels := strings.Split(s, ",")
-	rLabels := make([]prompb.Label, 0, len(labels))
-	for i := range labels {
-		if label := strings.Split(labels[i], "="); len(label) == 2 {
-			rLabels = append(rLabels, prompb.Label{
-				Name:  label[0],
-				Value: label[1],
-			})
-		}
+func marshalLabelsFast(dst []byte, labels []prompb.Label) []byte {
+	for _, l := range labels {
+		dst = encoding.MarshalBytes(dst, bytesutil.ToUnsafeBytes(l.Name))
+		dst = encoding.MarshalBytes(dst, bytesutil.ToUnsafeBytes(l.Value))
 	}
-	return rLabels
+	return dst
 }
 
-func stringifyLabels(labels []prompb.Label) string {
-	b := strings.Builder{}
-	for i, l := range labels {
-		b.WriteString(l.Name)
-		b.WriteString("=")
-		b.WriteString(l.Value)
-		if i != len(labels)-1 {
-			b.WriteString(",")
+// unmarshalLabelsFast parses labels marshaled with marshalLabelsFast.
+func unmarshalLabelsFast(s string) []prompb.Label {
+	var labels []prompb.Label
+	b := bytesutil.ToUnsafeBytes(s)
+	for len(b) > 0 {
+		name, n := encoding.UnmarshalBytes(b)
+		if n <= 0 {
+			logger.Panicf("BUG: cannot unmarshal label name from key %q", s)
 		}
+		b = b[n:]
+		value, n := encoding.UnmarshalBytes(b)
+		if n <= 0 {
+			logger.Panicf("BUG: cannot unmarshal label value from key %q", s)
+		}
+		b = b[n:]
+		labels = append(labels, prompb.Label{
+			Name:  bytesutil.ToUnsafeString(name),
+			Value: bytesutil.ToUnsafeString(value),
+		})
 	}
-	return b.String()
+	return labels
 }
 
 func (rr *RecordingRule) toTimeSeries(m datasource.Metric) prompb.TimeSeries {

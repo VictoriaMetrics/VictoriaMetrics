@@ -272,7 +272,7 @@ VMUI provides the following features:
 * Tools:
   * [Trace analyzer](#query-tracing) - explore query traces loaded from JSON;
   * [Query analyzer](#query-tracing) - explore query results and traces loaded from JSON. See `Export query` button below;
-  * [WITH expressions playground](https://play.victoriametrics.com/select/accounting/1/6a716b0f-38bc-4856-90ce-448fd713e3fe/prometheus/graph/#/expand-with-exprs) - test how WITH expressions work;
+  * [WITH expressions playground](https://play.victoriametrics.com/select/accounting/1/6a716b0f-38bc-4856-90ce-448fd713e3fe/prometheus/graph/#/expand-with-exprs) - test how [WITH expressions](https://docs.victoriametrics.com/victoriametrics/metricsql/#with-templates) work;
   * [Metric relabel debugger](https://play.victoriametrics.com/select/accounting/1/6a716b0f-38bc-4856-90ce-448fd713e3fe/prometheus/graph/#/relabeling) - debug [relabeling](#relabeling) rules.
   * [Downsampling filters debugger](https://play.victoriametrics.com/select/accounting/1/6a716b0f-38bc-4856-90ce-448fd713e3fe/prometheus/graph/#/downsampling-filters-debug) {{% available_from "v1.105.0" %}} - debug [downsampling](#downsampling) configs.
   * [Retention filters debugger](https://play.victoriametrics.com/select/accounting/1/6a716b0f-38bc-4856-90ce-448fd713e3fe/prometheus/graph/#/retention-filters-debug) {{% available_from "v1.105.0" %}} - debug [retention filter](#retention-filters) configs.
@@ -471,14 +471,18 @@ This functionality can be used for limiting the scope of time series visible to 
 It is expected that the `extra_label` query args are automatically set by auth proxy sitting in front of VictoriaMetrics.
 See [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/) and [vmgateway](https://docs.victoriametrics.com/victoriametrics/vmgateway/) as examples of such proxies.
 
-VictoriaMetrics accepts optional `extra_filters[]=series_selector` query arg, which can be used for enforcing arbitrary label filters for queries.
-For example, `/api/v1/query_range?extra_filters[]={env=~"prod|staging",user="xyz"}&query=<query>` would automatically
+VictoriaMetrics accepts optional `extra_filters=series_selector` query arg, which can be used for enforcing arbitrary label filters for queries.
+For example, `/api/v1/query_range?extra_filters={env=~"prod|staging",user="xyz"}&query=<query>` would automatically
 add `{env=~"prod|staging",user="xyz"}` label filters to the given `<query>`. This functionality can be used for limiting
-the scope of time series visible to the given tenant. It is expected that the `extra_filters[]` query args are automatically
+the scope of time series visible to the given tenant. It is expected that the `extra_filters` query args are automatically
 set by auth proxy sitting in front of VictoriaMetrics.
 See [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/) and [vmgateway](https://docs.victoriametrics.com/victoriametrics/vmgateway/) as examples of such proxies.
 
 VictoriaMetrics accepts multiple formats for `time`, `start` and `end` query args - see [these docs](#timestamp-formats).
+
+VictoriaMetrics accepts `merge_latest_label` query arg for [/api/v1/query](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#instant-query)
+and [/api/v1/query_range](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#range-query) handlers. It applies updates
+to the selected time series based on the given revision label. See [series updates](#series-updates).
 
 VictoriaMetrics accepts `round_digits` query arg for [/api/v1/query](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#instant-query)
 and [/api/v1/query_range](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#range-query) handlers. It can be used for rounding response values
@@ -625,7 +629,7 @@ Note that `production` builds are not supported via Podman because Podman does n
 
 ### Create snapshot
 
-Send a request to `http://<victoriametrics-addr>:8428/snapshot/create` endpoint in order to create
+Send a POST request to `http://<victoriametrics-addr>:8428/snapshot/create` endpoint in order to create
 an [instant snapshot](https://medium.com/@valyala/how-victoriametrics-makes-instant-snapshots-for-multi-terabyte-time-series-data-e1f3fb0e0282).
 The page returns the following JSON response on successful creation of snapshot:
 
@@ -652,10 +656,10 @@ The `http://<victoriametrics-addr>:8428/snapshot/list` endpoint returns the list
 
 ### Delete snapshot
 
-Send a query to `http://<victoriametrics-addr>:8428/snapshot/delete?snapshot=<snapshot-name>` in order
+Send a POST request to `http://<victoriametrics-addr>:8428/snapshot/delete?snapshot=<snapshot-name>` in order
 to delete the snapshot with `<snapshot-name>` name.
 
-Navigate to `http://<victoriametrics-addr>:8428/snapshot/delete_all` in order to delete all the snapshots.
+Send a POST request to `http://<victoriametrics-addr>:8428/snapshot/delete_all` in order to delete all the snapshots.
 
 ### How to restore from a snapshot
 
@@ -717,8 +721,8 @@ VictoriaMetrics performs [data compaction in background](https://medium.com/@val
 to keep high performance during ingestion. These compactions (merges) are performed independently on per-month partitions.
 Partitions that don't receive new data will eventually stop being merged, as they reach an optimal state.
 Sometimes it is necessary to trigger merges for old partitions. For example, to free up disk space occupied by [deleted time series](https://docs.victoriametrics.com/victoriametrics/#how-to-delete-time-series).
-The user can **force** compaction on the specified per-month partition by sending a request to `/internal/force_merge?partition_prefix=YYYY_MM`,
-where `YYYY_MM` is the per-month partition name. For example, `http://victoriametrics:8428/internal/force_merge?partition_prefix=2020_08` would initiate a forced
+The user can **force** compaction on the specified per-month partition by sending a POST request to `/internal/force_merge?partition_prefix=YYYY_MM`,
+where `YYYY_MM` is the per-month partition name. For example, `curl -X POST 'http://victoriametrics:8428/internal/force_merge?partition_prefix=2020_08'` would initiate a forced
 merge for the August 2020 partition. The call to `/internal/force_merge` returns immediately, while the corresponding forced merge continues running in the background.
 
 Forced merges may require additional CPU, disk I/O, and storage space. It is unnecessary to run a forced merge under normal conditions,
@@ -732,7 +736,7 @@ See [General security recommendations](https://docs.victoriametrics.com/victoria
 
 VictoriaMetrics puts the recently [ingested samples](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#write-data) into in-memory buffers,
 which aren't available for [querying](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#query-data) for up to a few seconds.
-If you need to query the samples immediately after they are ingested, then call the `/internal/force_flush` HTTP endpoint before running your query.
+If you need to query the samples immediately after they are ingested, then send a POST request to the `/internal/force_flush` HTTP endpoint before running your query.
 This endpoint converts in-memory buffers containing recently ingested samples into searchable data blocks.
 
 It isn't recommended to force flush on a regular basis, as this increases CPU usage and slows data ingestion.
@@ -1144,7 +1148,7 @@ curl http://<victoriametrics-addr>:8428/federate -d 'match[]=<timeseries_selecto
 curl http://<victoriametrics-addr>:8428/federate -d 'match[]=<timeseries_selector_for_export>' -d 'start=2022-06-06T19:25:48' -d 'end=2022-06-06T19:29:07'
 ```
 
-By default, the last point on the interval `[now - max_lookback ... now]` is scraped for each time series. The default value for `max_lookback` is `5m` (5 minutes), but it can be overridden with `max_lookback` query arg.
+By default, the last point on the interval `[now - max_lookback ... now]` is scraped for each time series. The default value for `max_lookback` is `5m` (5 minutes), but it can be overridden with `max_lookback` query arg (or its Prometheus alias `lookback_delta`).
 For instance, `/federate?match[]=up&max_lookback=1h` would return last points on the `[now - 1h ... now]` interval. This may be useful for time series federation
 with scrape intervals exceeding `5m`.
 
@@ -1196,7 +1200,7 @@ By default, VictoriaMetrics is tuned for an optimal resource usage under typical
   of additional memory. So it is better to limit the number of concurrent queries, while pausing additional incoming queries if the concurrency limit is reached.
   VictoriaMetrics provides `-search.maxQueueDuration` command-line flag for limiting the max wait time for paused queries. See also `-search.maxMemoryPerQuery` command-line flag.
 * `-search.maxQueueDuration` limits the maximum duration queries may wait for execution when `-search.maxConcurrentRequests` concurrent queries are executed.
-* `-search.ignoreExtraFiltersAtLabelsAPI` enables ignoring of `match[]`, [`extra_filters[]` and `extra_label`](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#prometheus-querying-api-enhancements)
+* `-search.ignoreExtraFiltersAtLabelsAPI` enables ignoring of `match[]`, [`extra_filters` and `extra_label`](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#prometheus-querying-api-enhancements)
   query args at [/api/v1/labels](https://docs.victoriametrics.com/victoriametrics/url-examples/#apiv1labels) and
   [/api/v1/label/.../values](https://docs.victoriametrics.com/victoriametrics/url-examples/#apiv1labelvalues).
   This may be useful for reducing the load on VictoriaMetrics if the provided extra filters match too many time series.
@@ -2121,7 +2125,7 @@ VictoriaMetrics exposes the following metrics for the metric name tracker:
 An alerting rule with query `vm_cache_size_bytes{type="storage/metricNamesStatsTracker"} \ vm_cache_size_max_bytes{type="storage/metricNamesStatsTracker"} > 0.9`
 can be used to notify the user of cache utilization exceeding 90%.
 
-The metric name tracker state can be **reset** via the API endpoint `/api/v1/admin/status/metric_names_stats/reset`
+The metric name tracker state can be **reset** via a POST request to the API endpoint `/api/v1/admin/status/metric_names_stats/reset`
 for a single-node VictoriaMetrics (or at `http://<vmselect>:8481/admin/api/v1/admin/status/metric_names_stats/reset`
 in [cluster version of VictoriaMetrics](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/)) or
 via [cache removal](https://docs.victoriametrics.com/victoriametrics/#cache-removal) procedure. This reset state endpoint can be protected via `-metricNamesStatsResetAuthKey`
@@ -2210,15 +2214,12 @@ By default, VictoriaMetrics doesn't limit the number of stored time series. The 
 
 Both limits can be set simultaneously. If any of these limits is reached, then incoming samples for new time series are dropped. A sample of dropped series is put in the log with `WARNING` level.
 
-It is possible to use `-1` as a value for these flags{{% available_from "v1.140.0" %}} in order to enable series tracking but set limit to maximum possible value.
-This is useful in order to estimate the number of unique series which is written to VictoriaMetrics single without enforcing limits.
+> VictoriaMetrics consumes a certain amount of memory for each set limiter. See [the section on memory usage](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage) for details.
 
 The exceeded limits can be [monitored](#monitoring) with the following metrics:
 
 * `vm_hourly_series_limit_rows_dropped_total` - the number of metrics dropped due to exceeded hourly limit on the number of unique time series.
-
 * `vm_hourly_series_limit_max_series` - the hourly series limit set via `-storage.maxHourlySeries` command-line flag.
-
 * `vm_hourly_series_limit_current_series` - the current number of unique series during the last hour.
   The following query can be useful for alerting when the number of unique series during the last hour exceeds 90% of the `-storage.maxHourlySeries`:
 
@@ -2227,9 +2228,7 @@ The exceeded limits can be [monitored](#monitoring) with the following metrics:
   ```
 
 * `vm_daily_series_limit_rows_dropped_total` - the number of metrics dropped due to exceeded daily limit on the number of unique time series.
-
 * `vm_daily_series_limit_max_series` - the daily series limit set via `-storage.maxDailySeries` command-line flag.
-
 * `vm_daily_series_limit_current_series` - the current number of unique series during the last day.
   The following query can be useful for alerting when the number of unique series during the last day exceeds 90% of the `-storage.maxDailySeries`:
 
@@ -2239,10 +2238,35 @@ The exceeded limits can be [monitored](#monitoring) with the following metrics:
 
 These limits are approximate, so VictoriaMetrics can underflow/overflow the limit by a small percentage (usually less than 1%).
 
+VictoriaMetrics can limit cardinality of targets [during scraping](https://docs.victoriametrics.com/victoriametrics/#how-to-scrape-prometheus-exporters-such-as-node-exporter). In this case, cardinality limits are configured [in the same way as for vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#limiting-cardinality-of-scraped-targets).
+
+If you need to limit cardinality per team or per environment, consider [using limiter on vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#limiting-cardinality-of-forwarded-series).
+
 See also:
-- [vmagent - Cardinality Limiter](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter).
-- [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#cardinality-explorer).
-- [vmestimator](https://docs.victoriametrics.com/victoriametrics/vmestimator/).
+- [Estimating limiter memory usage](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage).
+- [Estimating cardinality limit value](https://docs.victoriametrics.com/victoriametrics/#estimating-cardinality-limits).
+
+### Cardinality limiter memory usage
+
+The limiter keeps unique series in a bloom filter in memory and uses 2 bytes per series. Enabling the limiter increases the memory usage
+depending on the limit size and the number of the enabled limiters. For example, if both `-storage.maxHourlySeries=1000000`
+and `-storage.maxDailySeries=10000000` are set, then estimated memory usage will be the following:
+
+```
+2 bytes per series * (-storage.maxHourlySeries=1000000 + -storage.maxDailySeries=10000000) = 2 * 11M = 22MB
+```
+
+VictoriaMetrics can consume more than estimated memory due to limiters rotation once per interval, so it is safer to 
+account for the double of memory estimate to be available to the process.
+
+### Estimating cardinality limits
+
+To estimate the number of series stored by VictoriaMetrics use one of the following methods:
+- use VictoriaMetrics [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/#cardinality-explorer) to see how many unique series are created per day.
+- use [vmestimator](https://docs.victoriametrics.com/victoriametrics/vmestimator/) for estimating cardinality and churn rate over arbitrary time intervals.
+- Run VictoriaMetrics with `-storage.maxHourlySeries` or `-storage.maxDailySeries` with values several times larger than the expected number of series, so it won't drop any series but will start exposing limiter metrics. But be aware that high values will consume more memory for filters. See [memory usage estimation](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage).
+
+See also [vmagent - Cardinality Limiter](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter).
 
 ## Troubleshooting
 
@@ -2308,7 +2332,7 @@ See also:
   or [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate) can be determined
   via [cardinality explorer](#cardinality-explorer) and via [/api/v1/status/tsdb](#tsdb-stats) endpoint.
 
-* New time series can be logged if `-logNewSeries` command-line flag is passed to VictoriaMetrics or temporary enabled via `/internal/log_new_series` API call.
+* New time series can be logged if `-logNewSeries` command-line flag is passed to VictoriaMetrics or temporary enabled via a POST request to `/internal/log_new_series` API.
   `/internal/log_new_series` API accepts query parameter `seconds`, with default value of `60`, which defines a duration for logging newly created series.
 
 * VictoriaMetrics limits the number of labels per each series, label name length and label value length
@@ -2496,10 +2520,103 @@ cache when samples with timestamps older than `now - search.cacheTimestampOffset
 
 ## Data updates
 
-VictoriaMetrics doesn't support updating already existing sample values to new ones. It stores all the ingested data points
+VictoriaMetrics doesn't support updating already existing sample values to new ones at storage level. It stores all the ingested data points
 for the same time series with identical timestamps. While it is possible substituting old time series with new time series via
 [removal of old time series](#how-to-delete-time-series) and then [writing new time series](#backfilling), this approach
 should be used only for one-off updates. It shouldn't be used for frequent updates because of non-zero overhead related to data removal.
+
+An alternative is to write updates as separate time series and apply them at query time.
+See [series updates](#series-updates).
+
+## Series updates
+
+[VictoriaMetrics Enterprise](https://docs.victoriametrics.com/victoriametrics/enterprise/) can apply updates to already stored [time series](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#time-series)
+at query time. An update is a regular time series with the same labels as the original series plus an extra revision label
+with an integer value. Pass the name of the revision label via `merge_latest_label` {{% available_from "v1.157.0" %}} query arg
+to [/api/v1/query](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#instant-query)
+and [/api/v1/query_range](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#range-query) in order to apply it.
+
+Updates are applied in the following way:
+
+* Updates are applied to the original series in ascending order of revision label values.
+* Each update replaces the original samples from its first through last timestamp with the update's samples; timestamps present only in the update are added.
+* The revision label is removed from the resulting series.
+* Series without updates are returned as is.
+* Updates without the original series (the series without revision label) are ignored.
+* The revision label value must be an integer. Otherwise, the query fails with an error.
+
+For example, the original series `temperature{sensor="1"}` was ingested with the following samples:
+
+```sh
+curl http://<victoriametrics-addr>:8428/api/v1/import/prometheus -d '
+temperature{sensor="1"} 10 1704067200000
+temperature{sensor="1"} 11 1704067260000
+temperature{sensor="1"} 50000 1704067320000
+temperature{sensor="1"} 13 1704067380000
+'
+```
+
+Later it turned out that the sample at timestamp `1704067320000` is invalid.
+The invalid time series could be updated with a new series that has corrected values and a `rev="1"` label:
+
+```sh
+curl http://<victoriametrics-addr>:8428/api/v1/import/prometheus -d '
+temperature{sensor="1",rev="1"} 12 1704067320000
+'
+```
+Query the series with `merge_latest_label=rev` query arg:
+
+```sh
+curl http://<victoriametrics-addr>:8428/api/v1/query_range -d 'query=temperature{sensor="1"}' -d 'start=1704067200' -d 'end=1704067380' -d 'step=1m' -d 'merge_latest_label=rev'
+```
+
+The response contains a single `temperature{sensor="1"}` series with the following values: `[10,11,12,13]`.
+
+Without `merge_latest_label` query arg the original series and the updates are returned as separate series:
+```text
+{"status":"success","data":{"resultType":"matrix","result":[
+    {"metric":{"__name__":"temperature","rev":"1","sensor":"1"},"values":[[1704067260,"11"],[1704067320,"12"],[1704067380,"12"]]},
+    {"metric":{"__name__":"temperature","sensor":"1"},"values":[[1704067200,"10"],[1704067260,"11"],[1704067320,"50000"],[1704067380,"13"]]}]},
+"stats":{"seriesFetched": "2","executionTimeMsec":1}}
+```
+ Series update works on time series and replaces the whole specific timestamp range
+For example, the original series `temperature{sensor="2"}` was ingested with the following samples:
+
+```sh
+curl http://<victoriametrics-addr>:8428/api/v1/import/prometheus -d '
+temperature{sensor="2"} 10 1704067200000
+temperature{sensor="2"} 11 1704067260000
+temperature{sensor="2"} -50000 1704067320000
+temperature{sensor="2"} 50000 1704067321234
+temperature{sensor="2"} 13 1704067380000
+'
+```
+ Time series has incorrect sample value at `1704067320000` and extra sample at `1704067321234`.
+The invalid time series could be updated with a new series that has corrected values at specific timestamp range and a `rev="2"` label:
+
+```sh
+curl http://<victoriametrics-addr>:8428/api/v1/import/prometheus -d '
+temperature{sensor="2",rev="2"} 12 1704067320000
+temperature{sensor="2",rev="2"} 13 1704067380000
+'
+```
+Query the series with `merge_latest_label=rev` query arg:
+
+```sh
+curl http://<victoriametrics-addr>:8428/api/v1/query -d 'query=max_over_time(temperature{sensor="2"}[3m])' -d 'time=1704067380'  -d 'merge_latest_label=rev'
+```
+The response contains a single `temperature{sensor="2"}` series with correct max value `13`.
+
+`merge_latest_label` query arg is supported only by `/api/v1/query` and `/api/v1/query_range` handlers.
+Other handlers such as [/api/v1/export](https://docs.victoriametrics.com/victoriametrics/url-examples/#apiv1export)
+and [/api/v1/series](https://docs.victoriametrics.com/victoriametrics/url-examples/#apiv1series) ignore it
+and return the original series and the updates as separate series.
+
+Note that updates aren't free and it's not recommended to perform them frequently:
+
+* Every update is stored as a separate time series. This increases disk space usage and the number of entries in [IndexDB](#indexdb).
+* Updates are merged with the original series on every query. This could slightly increase query duration and resource usage
+  proportionally to the number of updates for the selected series.
 
 ## Replication
 

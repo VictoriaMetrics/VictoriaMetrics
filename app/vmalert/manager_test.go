@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"math/rand"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmalert/remotewrite"
 	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmalert/rule"
 	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmalert/templates"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 )
 
 func TestMain(m *testing.M) {
@@ -334,4 +336,90 @@ func loadCfg(t *testing.T, path []string, validateAnnotations, validateExpressio
 		t.Fatal(err)
 	}
 	return cfg
+}
+
+type shutdownQuerier struct {
+	datasource.FakeQuerier
+	startedOnce sync.Once
+	startedCh   chan struct{}
+}
+
+func (sq *shutdownQuerier) BuildWithParams(_ datasource.QuerierParams) datasource.Querier {
+	return sq
+}
+
+// shutdownQuerier blocks the first query until ctx is cancelled,
+// and then returns results with a delay
+func (sq *shutdownQuerier) Query(ctx context.Context, expr string, ts time.Time) (datasource.Result, *http.Request, error) {
+	sq.startedOnce.Do(func() { close(sq.startedCh) })
+	<-ctx.Done()
+	time.Sleep(100 * time.Millisecond)
+	return sq.FakeQuerier.Query(context.Background(), expr, ts)
+}
+
+type shutdownRWClient struct {
+	mu               sync.Mutex
+	closed           bool
+	pushed           int
+	pushedAfterClose int
+}
+
+func (c *shutdownRWClient) Push(_ prompb.TimeSeries) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		c.pushedAfterClose++
+		return nil
+	}
+	c.pushed++
+	return nil
+}
+
+func (c *shutdownRWClient) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	return nil
+}
+
+func TestManagerClose_WaitsForGroupsBeforeRWClose(t *testing.T) {
+	sq := &shutdownQuerier{startedCh: make(chan struct{})}
+	sq.Add(datasource.Metric{
+		Labels:     []prompb.Label{{Name: "__name__", Value: "up"}},
+		Timestamps: []int64{time.Now().Unix()},
+		Values:     []float64{1},
+	})
+	rw := &shutdownRWClient{}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	m := &manager{
+		groups:         make(map[uint64]*rule.Group),
+		querierBuilder: sq,
+		rw:             rw,
+	}
+	err := m.update(ctx, []config.Group{{
+		Name:  "shutdown",
+		Rules: []config.Rule{{Record: "up:sum", Expr: "sum(up)"}},
+	}}, false)
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+
+	select {
+	case <-sq.startedCh:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timeout waiting for rule evaluation to start")
+	}
+	// stop vmalert while the rule evaluation is in progress
+	cancel()
+	m.close()
+
+	rw.mu.Lock()
+	defer rw.mu.Unlock()
+	if rw.pushedAfterClose > 0 {
+		t.Fatalf("remote write client received %d series after Close; groups must be stopped before closing it", rw.pushedAfterClose)
+	}
+	if rw.pushed == 0 {
+		t.Fatalf("expected results of the in-progress evaluation to be pushed before Close")
+	}
 }
