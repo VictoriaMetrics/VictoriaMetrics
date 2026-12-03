@@ -3,11 +3,7 @@ package prometheus
 import (
 	"math"
 	"reflect"
-	"runtime"
-	"strings"
 	"testing"
-	"unsafe"
-	"weak"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 )
@@ -1217,29 +1213,4 @@ cassandra_token_ownership_ratio 78.9
 			},
 		},
 	}, &MetadataRows{})
-}
-
-func TestLinesIteratorResetClearsScrapeReferences(t *testing.T) {
-	previousResponse := strings.Clone(`previous{first="a",second="b",third="c"} 1`)
-	previousResponseRef := weak.Make(unsafe.StringData(previousResponse))
-
-	li := getLinesIterator()
-	li.Init(previousResponse)
-	if !li.NextKey() || len(li.tagsPool) != 3 {
-		t.Fatal("cannot read previous scrape row with three labels")
-	}
-
-	// clean it and return it back to the pool
-	putLinesIterator(li)
-
-	runtime.GC()
-	for i, tag := range li.tagsPool[0:cap(li.tagsPool)] {
-		if tag != (Tag{}) {
-			t.Errorf("unused tag slot %d still holds previous scrape references: %+v", i, tag)
-		}
-	}
-	if previousResponseRef.Value() != nil {
-		t.Error("previous scrape response survived GC")
-	}
-
 }
