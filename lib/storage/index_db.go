@@ -1341,12 +1341,11 @@ func (is *indexSearch) searchTagValueSuffixesForTimeRange(ctx context.Context, t
 	var errGlobal error
 	var mu sync.Mutex // protects tvss + errGlobal from concurrent access below.
 	tvss := make(map[string]struct{})
-	for minDate <= maxDate {
+	for date := minDate; date <= maxDate; date++ {
 		// TODO(@rtm0): Not using perDaySearchConcurrencyLimitCh for Graphite
 		// queries because SearchGraphitePaths() is recursive and may result
 		// in a deadlock. Figure out how to limit concurrency in this case.
 
-		date := minDate
 		wg.Go(func() {
 			isLocal := is.db.getIndexSearch(is.accountID, is.projectID)
 			tvssLocal, err := isLocal.searchTagValueSuffixesForDate(ctx, date, tagKey, tagValuePrefix, delimiter, maxTagValueSuffixes)
@@ -1367,7 +1366,6 @@ func (is *indexSearch) searchTagValueSuffixesForTimeRange(ctx context.Context, t
 				tvss[k] = struct{}{}
 			}
 		})
-		minDate++
 	}
 	wg.Wait()
 	putWaitGroup(wg)
@@ -2209,11 +2207,11 @@ func (db *indexDB) searchTSIDs(ctx context.Context, qt *querytracer.Tracer, tfss
 	errsByDate := make([]error, numDays)
 	qt = qt.NewChild("parallel search TSIDs in per-day index on %d days: filters=%s, timeRange=%s, maxMetrics=%d", numDays, tfss, &tr, maxMetrics)
 	defer qt.Done()
-	for day := range numDays {
+	for date := minDate; date <= maxDate; date++ {
 		if !beginConcurrentPerDaySearch(ctx) {
 			break
 		}
-		date := minDate + uint64(day)
+		day := date - minDate
 		qtChild := qt.NewChild("search TSIDs in per-day index on 1 day: filters=%s, date=%s, maxMetrics=%d", tfss, dateToString(date), maxMetrics)
 		wg.Go(func() {
 			defer qtChild.Done()
@@ -2372,11 +2370,11 @@ func (db *indexDB) searchMetricNames(ctx context.Context, qt *querytracer.Tracer
 	errsByDate := make([]error, numDays)
 	qt = qt.NewChild("parallel search metric names in per-day index on %d days: filters=%s, timeRange=%s, maxMetrics=%d", numDays, tfss, &tr, maxMetrics)
 	defer qt.Done()
-	for day := range numDays {
+	for date := minDate; date <= maxDate; date++ {
 		if !beginConcurrentPerDaySearch(ctx) {
 			break
 		}
-		date := minDate + uint64(day)
+		day := date - minDate
 		qtChild := qt.NewChild("search metric names in per-day index on 1 day: filters=%s, date=%s, maxMetrics=%d", tfss, dateToString(date), maxMetrics)
 		wg.Go(func() {
 			defer qtChild.Done()
