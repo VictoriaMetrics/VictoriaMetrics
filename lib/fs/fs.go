@@ -82,7 +82,7 @@ func MustWriteAtomic(path string, data []byte, canOverwrite bool) {
 	MustWriteSync(tmpPath, data)
 
 	// Atomically move the temporary file from tmpPath to path.
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := renameFile(tmpPath, path, canOverwrite); err != nil {
 		// do not call MustRemovePath(tmpPath) here, so the user could inspect
 		// the file contents during investigation of the issue.
 		logger.Panicf("FATAL: cannot move temporary file %q to %q: %s", tmpPath, path, err)

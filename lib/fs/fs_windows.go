@@ -1,11 +1,15 @@
 package fs
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"unsafe"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs/fsutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"golang.org/x/sys/windows"
 )
@@ -137,4 +141,126 @@ func newOverlapped() (*windows.Overlapped, error) {
 
 func getFsType(_ string) string {
 	return "unknown"
+}
+
+var (
+	kernel32DLL      = windows.NewLazySystemDLL("kernel32.dll")
+	procReplaceFileW = kernel32DLL.NewProc("ReplaceFileW")
+)
+
+const (
+	replaceFileIgnoreMergeErrors = 0x00000002
+	replaceFileIgnoreACLErrors   = 0x00000004
+)
+
+func renameFile(src, dst string, canOverwrite bool) error {
+	return renameFileWithFallback(src, dst, canOverwrite, os.Rename, replaceFile)
+}
+
+func renameFileWithFallback(
+	src, dst string,
+	canOverwrite bool,
+	renameFn func(oldpath, newpath string) error,
+	replaceFn func(dst, src string) error,
+) error {
+	err := renameFn(src, dst)
+	if err == nil {
+		return nil
+	}
+	// On Windows containers running with Process isolation and a Docker volume,
+	// MoveFileEx(MOVEFILE_REPLACE_EXISTING) used by os.Rename may fail with
+	// ERROR_PATH_NOT_FOUND ("The system cannot find the path specified.")
+	// even when both the source file and destination directory exist.
+	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/10660
+	if !errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		return err
+	}
+	if _, statErr := os.Stat(src); statErr != nil {
+		return err
+	}
+	if _, statErr := os.Stat(filepath.Dir(dst)); statErr != nil {
+		return err
+	}
+
+	dstExists := false
+	if _, statErr := os.Stat(dst); statErr == nil {
+		dstExists = true
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return err
+	}
+
+	if dstExists {
+		if !canOverwrite {
+			return err
+		}
+		if replaceErr := replaceFn(dst, src); replaceErr == nil {
+			return nil
+		}
+		if removeErr := os.Remove(dst); removeErr != nil {
+			return fmt.Errorf("%w (cannot remove existing destination: %w)", err, removeErr)
+		}
+		if retryErr := renameFn(src, dst); retryErr == nil {
+			return nil
+		}
+	}
+
+	if copyErr := copyAndRemoveFile(src, dst); copyErr != nil {
+		return fmt.Errorf("%w (fallback copy failed: %w)", err, copyErr)
+	}
+	return nil
+}
+
+func replaceFile(dst, src string) error {
+	dstPtr, err := windows.UTF16PtrFromString(dst)
+	if err != nil {
+		return err
+	}
+	srcPtr, err := windows.UTF16PtrFromString(src)
+	if err != nil {
+		return err
+	}
+	r1, _, callErr := procReplaceFileW.Call(
+		uintptr(unsafe.Pointer(dstPtr)),
+		uintptr(unsafe.Pointer(srcPtr)),
+		0,
+		uintptr(replaceFileIgnoreMergeErrors|replaceFileIgnoreACLErrors),
+		0,
+		0,
+	)
+	if r1 == 0 {
+		return callErr
+	}
+	return nil
+}
+
+func copyAndRemoveFile(src, dst string) error {
+	srcF, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	dstF, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	if err != nil {
+		_ = srcF.Close()
+		return err
+	}
+	if _, err := io.Copy(dstF, srcF); err != nil {
+		_ = dstF.Close()
+		_ = srcF.Close()
+		return err
+	}
+	if !fsutil.IsFsyncDisabled() {
+		if err := dstF.Sync(); err != nil {
+			_ = dstF.Close()
+			_ = srcF.Close()
+			return err
+		}
+	}
+	if err := dstF.Close(); err != nil {
+		_ = srcF.Close()
+		return err
+	}
+	if err := srcF.Close(); err != nil {
+		return err
+	}
+	return os.Remove(src)
 }
