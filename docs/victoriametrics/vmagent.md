@@ -870,6 +870,22 @@ This reduces network traffic and resource usage when metadata is not required.
 Metadata sending is always disabled for `-remoteWrite.url` destinations with [MDX](https://docs.victoriametrics.com/victoriametrics/vmagent/#monitoring-data-exchange) enabled,
 even when the corresponding `-remoteWrite.disableMetadata=false` value is set explicitly.
 
+## Normalizing le and quantile label values
+
+Prometheus 3 normalizes values of `le` labels in classic histograms and `quantile` labels in summaries to the float format.
+For example, `le="1"` becomes `le="1.0"`. See the [Prometheus 3 migration guide](https://prometheus.io/docs/prometheus/latest/migration/#le-and-quantile-label-values).
+By default, `vmagent` keeps these values as the scrape target exposes them.
+The different label values create new time series when you move scraping from Prometheus 3 to `vmagent`.
+
+Pass `-promscrape.normalizeLeAndQuantileLabels` command-line flag {{% available_from "tip" %}} to `vmagent` or single-node VictoriaMetrics
+to normalize these values to the Prometheus 3 float format:
+
+* `le="1"` becomes `le="1.0"`
+* `le="1000000"` and `le="1e6"` become `le="1e+06"`
+* `le="0.5"` and `le="+Inf"` stay unchanged
+
+`vmagent` normalizes `le` and `quantile` labels of all the scraped metrics before [relabeling](https://docs.victoriametrics.com/victoriametrics/relabeling/).
+
 ## Stream parsing mode
 
 By default, `vmagent` parses the full response from the scrape target, applies [relabeling](https://docs.victoriametrics.com/victoriametrics/relabeling/)
