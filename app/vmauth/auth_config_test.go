@@ -1151,7 +1151,7 @@ func TestGetFirstAvailableBackend(t *testing.T) {
 }
 
 func TestDiscoverBackendIPsLookupFailure(t *testing.T) {
-	f := func(up *URLPrefix, want ...string) {
+	f := func(up *URLPrefix, want []string) {
 		t.Helper()
 
 		up.discoverBackendIPs = true
@@ -1176,10 +1176,22 @@ func TestDiscoverBackendIPsLookupFailure(t *testing.T) {
 		"backend.valid": {{IP: net.ParseIP("192.0.2.10")}},
 	})
 
-	f(mustParseURL("http://backend.invalid:9428/"), "http://backend.invalid:9428/")
-	f(mustParseURL("https://backend.invalid/"), "https://backend.invalid/")
-	f(mustParseURL("http://srv+_vmselect._tcp.backend.invalid:8481/"), "http://srv+_vmselect._tcp.backend.invalid:8481/")
-	f(mustParseURL("http://backend.valid:9428/select"), "http://192.0.2.10:9428/select")
+	f(mustParseURL("http://backend.invalid:9428/"), []string{"http://backend.invalid:9428/"})
+	f(mustParseURL("https://backend.invalid/"), []string{"https://backend.invalid/"})
+	f(mustParseURLs([]string{
+		"http://backend.invalid:9428/",
+		"http://backend.valid:9428/",
+	}), []string{
+		"http://backend.invalid:9428/",
+		"http://192.0.2.10:9428/",
+	})
+	f(mustParseURLs([]string{
+		"http://backend.valid:9428/",
+		"http://backend.valid:8481/select",
+	}), []string{
+		"http://192.0.2.10:9428/",
+		"http://192.0.2.10:8481/select",
+	})
 }
 
 func getRegexs(paths []string) []*Regex {

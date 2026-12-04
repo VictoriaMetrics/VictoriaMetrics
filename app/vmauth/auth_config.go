@@ -579,12 +579,12 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 
 	// Discover ips for all the backendURLs
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second*time.Duration(intervalSec))
-	hostToAddrs := make(map[string][]string)
+	backendHostToAddrs := make(map[string][]string)
 	for _, bu := range up.busOriginal {
 		host := bu.Hostname()
 		port := bu.Port()
-		if _, ok := hostToAddrs[host]; ok {
-			// ips for the given host have been already discovered
+		if _, ok := backendHostToAddrs[bu.Host]; ok {
+			// ips for the given host and port have been already discovered
 			continue
 		}
 
@@ -628,14 +628,14 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 		}
 		// sort resolvedAddrs, so they could be compared below in areEqualBackendURLs()
 		sort.Strings(resolvedAddrs)
-		hostToAddrs[host] = resolvedAddrs
+		backendHostToAddrs[bu.Host] = resolvedAddrs
 	}
 	cancel()
 
 	// generate new backendURLs for the resolved IPs
 	busNew := newBackendURLs()
 	for _, bu := range up.busOriginal {
-		addrs := hostToAddrs[bu.Hostname()]
+		addrs := backendHostToAddrs[bu.Host]
 		if addrs == nil {
 			busNew.add(bu)
 			continue
