@@ -228,7 +228,7 @@ func parsePrometheusInstantResponse(resp *http.Response) (res Result, err error)
 	return res, nil
 }
 
-func parsePrometheusRangeResponse(resp *http.Response) (res Result, err error) {
+func parsePrometheusRangeResponse(resp *http.Response, _ time.Duration) (res Result, err error) {
 	r, err := parsePromResponse(resp)
 	if err != nil {
 		return res, fmt.Errorf("failed to parse response: %w", err)
