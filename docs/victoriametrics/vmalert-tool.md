@@ -296,7 +296,7 @@ In all tests, functions that depend on the current time, such as `time()` and `d
 
 By default, at the start of test evaluation, `time()` returns `946684800` (Unix timestamp: January 1, 2000, at 00:00:00 UTC). The `eval_time` field specifies a duration relative to this test start time. Therefore, by default, `time()` returns `946684800 + eval_time`.
 
-The test start time can be changed per test group with `start_timestamp` {{% available_from "#" %}}. It accepts a Unix timestamp in seconds, such as `1700000000`, or an RFC3339 string, such as `2023-11-14T22:13:20Z`. Then `time()` returns `start_timestamp + eval_time`.
+The test start time can be changed per test group with `start_timestamp` {{% available_from "v1.158.0" %}}. It accepts a Unix timestamp in seconds, such as `1700000000`, or an RFC3339 string, such as `2023-11-14T22:13:20Z`. Then `time()` returns `start_timestamp + eval_time`.
 
 `start_timestamp` can't be earlier than `1970-01-02T00:00:00Z`, since the whole `1970-01-01` day is reserved for global index search in VictoriaMetrics storage, and samples on that day are dropped. See [#11326](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/11326).
 Samples more than 2 days ahead of the current time are dropped too, so do not set `start_timestamp` in the future.
