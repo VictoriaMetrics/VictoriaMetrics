@@ -1334,6 +1334,11 @@ See also:
 We recommend setting up regular scraping of this page either through `vmagent` itself or by a Prometheus-compatible scraper,
 so that the exported metrics may be analyzed later.
 
+{{% available_from "#" %}} The `vmagent_http_request_duration_seconds` histogram measures local handling time
+for write requests on the main HTTP listener, including parsing and enqueueing. It records successful requests
+and write-handler errors. The `path` and `protocol` labels match the HTTP request counters, so aliases, tenant IDs
+and Pushgateway job names share the histogram for the canonical endpoint.
+
 If you use Google Cloud Managed Prometheus for scraping metrics from VictoriaMetrics components, then pass `-metrics.exposeMetadata`
 command-line to them, so they add `TYPE` and `HELP` comments for each exposed metric on the `/metrics` page.
 See [these docs](https://cloud.google.com/stackdriver/docs/managed-prometheus/troubleshooting#missing-metric-type) for details.
