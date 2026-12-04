@@ -44,7 +44,7 @@ type Part struct {
 
 // key returns a string, which uniquely identifies p.
 func (p *Part) key() string {
-	if IsMutable(p.Path) {
+	if p.IsMutable() {
 		if p.MD5 == "" {
 			// Mutable files may change without changing size, so they are copied on every run if their md5 is unknown.
 			// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5005
@@ -60,9 +60,9 @@ func (p *Part) key() string {
 
 var uniqueKeyID atomic.Uint64
 
-// IsMutable returns true for files which may be rewritten in place without changing size.
-func IsMutable(partPath string) bool {
-	name := path.Base(partPath)
+// IsMutable returns true if p belongs to a file which may be rewritten in place without changing size.
+func (p *Part) IsMutable() bool {
+	name := path.Base(p.Path)
 	return name == "parts.json" || name == "appliedRetention.txt"
 }
 

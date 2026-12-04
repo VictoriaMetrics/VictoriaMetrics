@@ -56,8 +56,9 @@ func TestIsLocalPathInsideDir(t *testing.T) {
 func TestIsMutable(t *testing.T) {
 	f := func(partPath string, expected bool) {
 		t.Helper()
-		if got := IsMutable(partPath); got != expected {
-			t.Fatalf("IsMutable(%q): got %v, want %v", partPath, got, expected)
+		p := Part{Path: partPath}
+		if got := p.IsMutable(); got != expected {
+			t.Fatalf("IsMutable() for %q: got %v, want %v", partPath, got, expected)
 		}
 	}
 
