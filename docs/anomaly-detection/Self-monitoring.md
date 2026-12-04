@@ -155,5 +155,6 @@ These alerting rules use MetricsQL and are intended for vmalert with a VictoriaM
 - **`SkippedModelRunsDetected`**: Alerts if model runs are skipped, potentially due to no new valid data, absence of trained ML models for new time series, or invalid data points (like `Inf` or `NaN`).
 - **`HighReadErrorRate`**: Alerts when the error rate for read operations exceeds 5% in a 5-minute window, suggesting issues with the data source, server constraints, or network.
 - **`HighWriteErrorRate`**: Alerts when the error rate for write operations exceeds 5% in a 5-minute window, indicating issues with data writing, potential server-side violations, or network problems.
+- **`EmptyReaderQueryResults`**: Warns when a query keeps receiving successful responses that contain zero series and zero datapoints (`vmanomaly_reader_timeseries_received_total` and `vmanomaly_reader_datapoints_received_total` do not grow) for an hour. This is similar to vmalert's detection of rules that return no series, and usually means that a query expression or label selectors no longer match data, or that ingestion of the source metrics has stopped. The 1-hour window must be longer than the scheduler's fit and infer intervals; increase it for infrequent schedules.
 
 ![firing-alerts-example-skipped-runs](firing-alerts-example-skipped-runs.webp)
