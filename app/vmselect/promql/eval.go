@@ -1259,7 +1259,9 @@ func evalInstantRollup(qt *querytracer.Tracer, ec *EvalConfig, funcName string, 
 				tss, err := evalAt(qt, timestamp, window)
 				return tss, 0, err
 			}
-			rollupResultCacheV.PutInstantValues(qt, ec, expr, window, tss)
+			if !ec.IsPartialResponse.Load() {
+				rollupResultCacheV.PutInstantValues(qt, ec, expr, window, tss)
+			}
 			return tss, offset, nil
 		}
 		// Cache hit. Verify whether it is OK to use the cached data.

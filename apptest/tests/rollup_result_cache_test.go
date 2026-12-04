@@ -1,7 +1,10 @@
 package tests
 
 import (
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -95,4 +98,71 @@ func TestClusterRollupResultCache(t *testing.T) {
 	if diff := cmp.Diff(want, got, cmpOpt); diff != "" {
 		t.Errorf("unexpected response (-want, +got):\n%s", diff)
 	}
+}
+
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12094
+func TestClusterInstantRollupResultCachePartialResponse(t *testing.T) {
+	fs.MustRemoveDir(t.Name())
+
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	vmstorages := make([]*apptest.Vmstorage, 2)
+	vminsertAddrs := make([]string, len(vmstorages))
+	vmselectAddrs := make([]string, len(vmstorages))
+	for i := range vmstorages {
+		instance := fmt.Sprintf("vmstorage-%d", i)
+		vmstorages[i] = tc.MustStartVmstorage(instance, []string{
+			"-storageDataPath=" + tc.Dir() + "/" + instance,
+			"-retentionPeriod=100y",
+		})
+		vminsertAddrs[i] = vmstorages[i].VminsertAddr()
+		vmselectAddrs[i] = vmstorages[i].VmselectAddr()
+	}
+	vminsert := tc.MustStartVminsert("vminsert", []string{
+		"-storageNode=" + strings.Join(vminsertAddrs, ","),
+	})
+	apptest.EnsureBlockingIngestion(t, vminsert, vmstorages)
+	vmselect := tc.MustStartVmselect("vmselect", []string{
+		"-storageNode=" + strings.Join(vmselectAddrs, ","),
+		"-search.minWindowForInstantRollupOptimization=3h",
+	})
+
+	const numSeries = 100
+	ts := time.Now().Add(-time.Hour).UnixMilli()
+	recs := make([]string, numSeries)
+	for i := range numSeries {
+		recs[i] = fmt.Sprintf("metric_%d %d %d", i, i, ts)
+	}
+	vminsert.PrometheusAPIV1ImportPrometheus(t, recs, apptest.QueryOpts{})
+	tc.ForceFlush(vmstorages...)
+
+	type result struct {
+		IsPartial bool
+		Series    int
+	}
+	query := func() result {
+		resp := vmselect.PrometheusAPIV1Query(t, `max_over_time({__name__=~"metric_.*"}[3h])`, apptest.QueryOpts{})
+		return result{IsPartial: resp.IsPartial, Series: len(resp.Data.Result)}
+	}
+
+	tc.StopApp(vmstorages[0].Name())
+	tc.Assert(&apptest.AssertOptions{
+		Msg:  "unexpected response with one vmstorage stopped",
+		Got:  func() any { return query().IsPartial },
+		Want: true,
+	})
+
+	tc.MustStartVmstorage(vmstorages[0].Name(), []string{
+		"-storageDataPath=" + tc.Dir() + "/" + vmstorages[0].Name(),
+		"-retentionPeriod=100y",
+		"-vminsertAddr=" + vminsertAddrs[0],
+		"-vmselectAddr=" + vmselectAddrs[0],
+	})
+	tc.Assert(&apptest.AssertOptions{
+		Msg:     "unexpected response after the vmstorage is back",
+		Got:     func() any { return query() },
+		Want:    result{IsPartial: false, Series: numSeries},
+		Retries: 100,
+	})
 }
