@@ -70,7 +70,7 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 			return nil, fmt.Errorf("cannot stat file %q for part %q: %w", file, p.Path, err)
 		}
 		p.ActualSize = uint64(fi.Size())
-		if common.IsMutableFile(p.Path) {
+		if common.IsMutable(p.Path) {
 			p.MD5, err = calcMD5(file)
 			if err != nil {
 				return nil, err

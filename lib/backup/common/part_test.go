@@ -53,11 +53,11 @@ func TestIsLocalPathInsideDir(t *testing.T) {
 	f("/data/storage", "../storagefoo/evil.txt", false)
 }
 
-func TestIsMutableFile(t *testing.T) {
+func TestIsMutable(t *testing.T) {
 	f := func(partPath string, expected bool) {
 		t.Helper()
-		if got := IsMutableFile(partPath); got != expected {
-			t.Fatalf("IsMutableFile(%q): got %v, want %v", partPath, got, expected)
+		if got := IsMutable(partPath); got != expected {
+			t.Fatalf("IsMutable(%q): got %v, want %v", partPath, got, expected)
 		}
 	}
 

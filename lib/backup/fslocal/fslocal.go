@@ -103,7 +103,7 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 				Size:       n,
 				ActualSize: n,
 			}
-			if common.IsMutableFile(p.Path) {
+			if common.IsMutable(p.Path) {
 				p.MD5, err = fs.calcMD5(p)
 				if err != nil {
 					return nil, err
