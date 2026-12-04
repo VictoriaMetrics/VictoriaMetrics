@@ -1543,7 +1543,7 @@ VictoriaMetrics uses two types of inverted indexes:
   [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate)
   (Kubernetes).
 
-VictoriaMetrics writes and uses only one index type{{% available_from "#" %}}:
+VictoriaMetrics writes and uses only one index type{{% available_from "v1.158.0" %}}:
 the per-day index by default, or the global index if the
 `-disablePerDayIndex`{{% available_from "v1.112.0" %}} flag is set. The other
 index type isn't written. Set the flag once, when the deployment is created, and
