@@ -433,13 +433,13 @@ func (s *Storage) DebugFlush() {
 	s.updateCurrHourMetricIDs(hour)
 }
 
-// MustCreateSnapshot creates snapshot for s and returns the snapshot name.
+// CreateSnapshot creates a snapshot for s and returns the snapshot name.
 //
-// The method panics in case of any error since it does not accept any user
-// input and therefore the error is not recoverable.
-func (s *Storage) MustCreateSnapshot() string {
-	logger.Infof("creating Storage snapshot for %q...", s.path)
+// On cancellation it removes the partial snapshot and returns an empty name and the context error.
+// Unrecoverable filesystem errors cause a panic.
+func (s *Storage) CreateSnapshot(ctx context.Context) (_ string, err error) {
 	startTime := time.Now()
+	logger.Infof("creating Storage snapshot for %q...", s.path)
 
 	s.snapshotLock.Lock()
 	defer s.snapshotLock.Unlock()
@@ -449,7 +449,20 @@ func (s *Storage) MustCreateSnapshot() string {
 	dstDir := filepath.Join(srcDir, snapshotsDirname, snapshotName)
 	fs.MustMkdirFailIfExist(dstDir)
 
-	smallDir, bigDir, indexDBDir := s.tb.MustCreateSnapshot(snapshotName)
+	defer func() {
+		if err == nil {
+			return
+		}
+		logger.Errorf("creating Storage snapshot for %q at %q failed after %.3f seconds: %s", srcDir, dstDir, time.Since(startTime).Seconds(), err)
+		if err := s.DeleteSnapshot(snapshotName); err != nil {
+			logger.Errorf("cannot delete snapshot %q: %s", snapshotName, err)
+		}
+	}()
+
+	smallDir, bigDir, indexDBDir, err := s.tb.CreateSnapshot(ctx, snapshotName)
+	if err != nil {
+		return "", err
+	}
 
 	dstDataDir := filepath.Join(dstDir, dataDirname)
 	fs.MustMkdirFailIfExist(dstDataDir)
@@ -469,12 +482,13 @@ func (s *Storage) MustCreateSnapshot() string {
 	dstMetadataDir := filepath.Join(dstDir, metadataDirname)
 	fs.MustCopyDirectory(srcMetadataDir, dstMetadataDir)
 
-	s.legacyCreateSnapshot(snapshotName, srcDir, dstDir)
-
+	if err := s.legacyCreateSnapshot(ctx, snapshotName, srcDir, dstDir); err != nil {
+		return "", err
+	}
 	fs.MustSyncPathAndParentDir(dstDir)
 
 	logger.Infof("created Storage snapshot for %q at %q in %.3f seconds", srcDir, dstDir, time.Since(startTime).Seconds())
-	return snapshotName
+	return snapshotName, nil
 }
 
 func (s *Storage) mustGetSnapshotsCount() int {

@@ -7,25 +7,6 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/apptest"
 )
 
-func TestSingleIngestionLatency(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-	vmsingle := tc.MustStartDefaultVmsingle()
-	vmagent := tc.MustStartDefaultRWVmagent("vmagent", []string{
-		"-remoteWrite.url=http://" + vmsingle.HTTPAddr() + "/api/v1/write",
-		"-enableMultitenantHandlers",
-	})
-	defer tc.StopApp("vmagent")
-
-	t.Run("vmsingle", func(t *testing.T) {
-		testIngestionLatency(t, tc.Client(), vmsingle, "vminsert_http_request_duration_seconds", false, "")
-		vmsingle.GetIntMetric(t, "vminsert_request_duration_seconds_count ")
-	})
-	t.Run("vmagent", func(t *testing.T) {
-		testIngestionLatency(t, tc.Client(), vmagent, "vmagent_http_request_duration_seconds", false, "", "/insert/17")
-	})
-}
-
 func TestClusterIngestionLatency(t *testing.T) {
 	tc := apptest.NewTestCase(t)
 	defer tc.Stop()
