@@ -3,7 +3,6 @@ package fslocal
 import (
 	"crypto/md5"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -104,7 +103,7 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 				ActualSize: n,
 			}
 			if common.IsMutable(p.Path) {
-				p.MD5, err = fs.calcMD5(p)
+				p.MD5, err = calcMD5(file)
 				if err != nil {
 					return nil, err
 				}
@@ -116,28 +115,17 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 	return parts, nil
 }
 
-func (fs *FS) calcMD5(p common.Part) (string, error) {
+func calcMD5(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("cannot open %q for hashing: %w", path, err)
+	}
+	defer f.Close()
 	h := md5.New()
-	if err := fs.DownloadPart(p, h); err != nil {
-		return "", fmt.Errorf("cannot calculate md5 for %s: %w", &p, err)
+	if _, err := io.Copy(h, f); err != nil {
+		return "", fmt.Errorf("cannot read %q for hashing: %w", path, err)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// DownloadPart copies part p from fs to w.
-func (fs *FS) DownloadPart(p common.Part, w io.Writer) error {
-	rc, err := fs.NewReadCloser(p)
-	if err != nil {
-		return err
-	}
-	n, err := io.Copy(w, rc)
-	if err := errors.Join(err, rc.Close()); err != nil {
-		return err
-	}
-	if uint64(n) != p.Size {
-		return fmt.Errorf("wrong data size read from %q at %q; got %d bytes; want %d bytes", p.Path, fs.Dir, n, p.Size)
-	}
-	return nil
 }
 
 // NewReadCloser returns io.ReadCloser for the given part p located in fs.
