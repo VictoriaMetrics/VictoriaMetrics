@@ -3,6 +3,7 @@ package rule
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -507,6 +508,23 @@ func TestRecordingRuleExec_LabelValuesWithSeparators(t *testing.T) {
 	if len(tss) != 2 {
 		t.Fatalf("expected to get 2 time series; got %d", len(tss))
 	}
+}
+
+func TestMarshalUnmarshalLabelsFast(t *testing.T) {
+	f := func(labels []prompb.Label) {
+		t.Helper()
+		key := string(marshalLabelsFast(nil, labels))
+		got := unmarshalLabelsFast(key)
+		if !reflect.DeepEqual(got, labels) {
+			t.Fatalf("unexpected labels after unmarshal;\ngot\n%v\nwant\n%v", got, labels)
+		}
+	}
+
+	f(nil)
+	f([]prompb.Label{{Name: "__name__", Value: "foo"}})
+	f([]prompb.Label{{Name: "__name__", Value: "foo"}, {Name: "job", Value: ""}})
+	f([]prompb.Label{{Name: "x", Value: "1,y=2"}, {Name: "z", Value: `"quoted" \ value`}})
+	f([]prompb.Label{{Name: "", Value: "empty name"}, {Name: "long", Value: strings.Repeat("a", 300)}})
 }
 
 func TestSetIntervalAsTimeFilter(t *testing.T) {
