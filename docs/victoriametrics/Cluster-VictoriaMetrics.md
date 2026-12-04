@@ -1125,6 +1125,16 @@ By default, the following TCP ports are used:
 - `vmselect` - 8481
 - `vmstorage` - 8482
 
+{{% available_from "#" %}} The `vminsert_http_request_duration_seconds` histogram measures handling time
+for write requests on the main HTTP listener, including successful requests and write-handler errors. The `path`
+and `protocol` labels match the HTTP request counters, so aliases and tenant IDs share the histogram for the
+canonical endpoint.
+
+The histogram records one observation when an instrumented HTTP write handler returns. For streaming imports
+such as native imports, the duration includes receiving the request body and waiting for outstanding block
+processing. Large or rate-limited uploads can take minutes while ingestion continues. Interpret high percentiles
+alongside import throughput, errors and the number of completed requests; in-flight requests are not recorded yet.
+
 > Prefer giving distinct scrape job names per each component type. I.e. `vmstorage`, `vminsert` and `vmselect` should have corresponding job names.
 
 Use [the official Grafana dashboard for VictoriaMetrics cluster](https://grafana.com/grafana/dashboards/11176).

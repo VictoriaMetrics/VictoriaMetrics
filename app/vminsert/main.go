@@ -237,6 +237,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	if strings.HasPrefix(p.Suffix, "prometheus/api/v1/import/prometheus") {
+		defer prometheusimportDuration.UpdateDuration(time.Now())
 		prometheusimportRequests.Inc()
 		if err := prometheusimport.InsertHandler(at, r); err != nil {
 			prometheusimportErrors.Inc()
@@ -262,6 +263,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 		if protoparserutil.HandleVMProtoServerHandshake(w, r) {
 			return true
 		}
+		defer prometheusWriteDuration.UpdateDuration(time.Now())
 		prometheusWriteRequests.Inc()
 		if err := promremotewrite.InsertHandler(at, r); err != nil {
 			prometheusWriteErrors.Inc()
@@ -271,6 +273,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 		w.WriteHeader(http.StatusNoContent)
 		return true
 	case "prometheus/api/v1/import":
+		defer vmimportDuration.UpdateDuration(time.Now())
 		vmimportRequests.Inc()
 		if err := vmimport.InsertHandler(at, r); err != nil {
 			vmimportErrors.Inc()
@@ -280,6 +283,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 		w.WriteHeader(http.StatusNoContent)
 		return true
 	case "prometheus/api/v1/import/csv":
+		defer csvimportDuration.UpdateDuration(time.Now())
 		csvimportRequests.Inc()
 		if err := csvimport.InsertHandler(at, r); err != nil {
 			csvimportErrors.Inc()
@@ -289,6 +293,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 		w.WriteHeader(http.StatusNoContent)
 		return true
 	case "prometheus/api/v1/import/native":
+		defer nativeimportDuration.UpdateDuration(time.Now())
 		nativeimportRequests.Inc()
 		if err := native.InsertHandler(at, r); err != nil {
 			nativeimportErrors.Inc()
@@ -298,6 +303,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 		w.WriteHeader(http.StatusNoContent)
 		return true
 	case "influx/write", "influx/api/v2/write":
+		defer influxWriteDuration.UpdateDuration(time.Now())
 		influxWriteRequests.Inc()
 		addInfluxResponseHeaders(w)
 		if err := influx.InsertHandlerForHTTP(at, r); err != nil {
@@ -323,6 +329,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 		w.WriteHeader(http.StatusNoContent)
 		return true
 	case "opentelemetry/api/v1/push", "opentelemetry/v1/metrics":
+		defer opentelemetryPushDuration.UpdateDuration(time.Now())
 		opentelemetryPushRequests.Inc()
 		if err := opentelemetry.InsertHandler(at, r); err != nil {
 			opentelemetryPushErrors.Inc()
@@ -332,6 +339,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 		firehose.WriteSuccessResponse(w, r)
 		return true
 	case "zabbixconnector/api/v1/history":
+		defer zabbixconnectorHistoryDuration.UpdateDuration(time.Now())
 		zabbixconnectorHistoryRequests.Inc()
 		if err := zabbixconnector.InsertHandlerForHTTP(at, r); err != nil {
 			zabbixconnectorHistoryErrors.Inc()
@@ -355,6 +363,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 		fmt.Fprintf(w, `{"payload":{"version": 1, "state": {}, "reset": "false"}}`)
 		return true
 	case "newrelic/infra/v2/metrics/events/bulk":
+		defer newrelicWriteDuration.UpdateDuration(time.Now())
 		newrelicWriteRequests.Inc()
 		if err := newrelic.InsertHandlerForHTTP(at, r); err != nil {
 			newrelicWriteErrors.Inc()
@@ -366,6 +375,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 		fmt.Fprintf(w, `{"status":"ok"}`)
 		return true
 	case "datadog/api/v1/series":
+		defer datadogv1WriteDuration.UpdateDuration(time.Now())
 		datadogv1WriteRequests.Inc()
 		if err := datadogv1.InsertHandlerForHTTP(at, r); err != nil {
 			datadogv1WriteErrors.Inc()
@@ -377,6 +387,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 		fmt.Fprintf(w, `{"status":"ok"}`)
 		return true
 	case "datadog/api/v2/series":
+		defer datadogv2WriteDuration.UpdateDuration(time.Now())
 		datadogv2WriteRequests.Inc()
 		if err := datadogv2.InsertHandlerForHTTP(at, r); err != nil {
 			datadogv2WriteErrors.Inc()
@@ -389,6 +400,7 @@ func requestHandler(w http.ResponseWriter, r *http.Request) bool {
 		fmt.Fprintf(w, `{"status":"ok"}`)
 		return true
 	case "datadog/api/beta/sketches":
+		defer datadogsketchesWriteDuration.UpdateDuration(time.Now())
 		datadogsketchesWriteRequests.Inc()
 		if err := datadogsketches.InsertHandlerForHTTP(at, r); err != nil {
 			datadogsketchesWriteErrors.Inc()
@@ -448,21 +460,27 @@ var (
 
 	prometheusWriteRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/prometheus/", protocol="promremotewrite"}`)
 	prometheusWriteErrors   = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/prometheus/", protocol="promremotewrite"}`)
+	prometheusWriteDuration = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/prometheus/", protocol="promremotewrite"}`)
 
 	vmimportRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/prometheus/api/v1/import", protocol="vmimport"}`)
 	vmimportErrors   = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/prometheus/api/v1/import", protocol="vmimport"}`)
+	vmimportDuration = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/prometheus/api/v1/import", protocol="vmimport"}`)
 
 	csvimportRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/prometheus/api/v1/import/csv", protocol="csvimport"}`)
 	csvimportErrors   = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/prometheus/api/v1/import/csv", protocol="csvimport"}`)
+	csvimportDuration = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/prometheus/api/v1/import/csv", protocol="csvimport"}`)
 
 	prometheusimportRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/prometheus/api/v1/import/prometheus", protocol="prometheusimport"}`)
 	prometheusimportErrors   = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/prometheus/api/v1/import/prometheus", protocol="prometheusimport"}`)
+	prometheusimportDuration = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/prometheus/api/v1/import/prometheus", protocol="prometheusimport"}`)
 
 	nativeimportRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/prometheus/api/v1/import/native", protocol="nativeimport"}`)
 	nativeimportErrors   = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/prometheus/api/v1/import/native", protocol="nativeimport"}`)
+	nativeimportDuration = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/prometheus/api/v1/import/native", protocol="nativeimport"}`)
 
 	influxWriteRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/influx/write", protocol="influx"}`)
 	influxWriteErrors   = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/influx/write", protocol="influx"}`)
+	influxWriteDuration = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/influx/write", protocol="influx"}`)
 
 	influxQueryRequests  = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/influx/query", protocol="influx"}`)
 	influxHealthRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/influx/health", protocol="influx"}`)
@@ -470,23 +488,29 @@ var (
 
 	opentelemetryPushRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/opentelemetry/v1/metrics", protocol="opentelemetry"}`)
 	opentelemetryPushErrors   = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/opentelemetry/v1/metrics", protocol="opentelemetry"}`)
+	opentelemetryPushDuration = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/opentelemetry/v1/metrics", protocol="opentelemetry"}`)
 
 	newrelicWriteRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/newrelic/infra/v2/metrics/events/bulk", protocol="newrelic"}`)
 	newrelicWriteErrors   = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/newrelic/infra/v2/metrics/events/bulk", protocol="newrelic"}`)
+	newrelicWriteDuration = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/newrelic/infra/v2/metrics/events/bulk", protocol="newrelic"}`)
 
 	newrelicInventoryRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/newrelic/inventory/deltas", protocol="newrelic"}`)
 	newrelicCheckRequest      = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/newrelic", protocol="newrelic"}`)
 
 	datadogv1WriteRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/datadog/api/v1/series", protocol="datadog"}`)
 	datadogv1WriteErrors   = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/datadog/api/v1/series", protocol="datadog"}`)
+	datadogv1WriteDuration = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/datadog/api/v1/series", protocol="datadog"}`)
 
 	datadogv2WriteRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/datadog/api/v2/series", protocol="datadog"}`)
 	datadogv2WriteErrors   = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/datadog/api/v2/series", protocol="datadog"}`)
+	datadogv2WriteDuration = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/datadog/api/v2/series", protocol="datadog"}`)
 
 	datadogsketchesWriteRequests   = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/datadog/api/beta/sketches", protocol="datadog"}`)
 	datadogsketchesWriteErrors     = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/datadog/api/beta/sketches", protocol="datadog"}`)
+	datadogsketchesWriteDuration   = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/datadog/api/beta/sketches", protocol="datadog"}`)
 	zabbixconnectorHistoryRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/zabbixconnector/api/v1/history", protocol="zabbixconnector"}`)
 	zabbixconnectorHistoryErrors   = metrics.NewCounter(`vm_http_request_errors_total{path="/insert/{}/zabbixconnector/api/v1/history", protocol="zabbixconnector"}`)
+	zabbixconnectorHistoryDuration = metrics.NewHistogram(`vminsert_http_request_duration_seconds{path="/insert/{}/zabbixconnector/api/v1/history", protocol="zabbixconnector"}`)
 
 	datadogValidateRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/datadog/api/v1/validate", protocol="datadog"}`)
 	datadogCheckRunRequests = metrics.NewCounter(`vm_http_requests_total{path="/insert/{}/datadog/api/v1/check_run", protocol="datadog"}`)
