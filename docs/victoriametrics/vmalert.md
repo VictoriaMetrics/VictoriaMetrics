@@ -85,6 +85,8 @@ Then run `vmalert`:
 
 > _To validate the syntax of configured rules simply run vmalert with `-rule` and `-dryRun` cmd-line flags._
 
+`-dryRun` validates rules strictly: it always checks rule expressions and annotation/label templates, regardless of the `-rule.validateExpressions` and `-rule.validateTemplates` flags. Use it when a rule file must be rejected for any invalid expression or template. Without `-dryRun`, those checks follow the flags.
+
 Note there's a separate `-remoteWrite.url` command-line flag to allow writing results of
 alerting/recording rules into a different storage than the initial data that's
 queried. This allows using `vmalert` to aggregate data from a short-term,
