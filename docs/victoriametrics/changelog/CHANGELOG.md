@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: all VictoriaMetrics components: add `-loggerMask` command-line flag for masking sensitive data in log messages with regexp rules. See [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#masking-sensitive-data-in-logs) and [#12075](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12075).
+
 ## [v1.158.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.158.0)
 
 Release candidate
