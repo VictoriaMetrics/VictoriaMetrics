@@ -85,7 +85,7 @@ VictoriaMetrics has the following prominent features:
   [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate) issues via [series limiter](#cardinality-limiter).
 * It ideally works for big amounts of time series with both [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate) (APM, Kubernetes)
   and low churn rate (IoT sensors, connected cars, industrial telemetry, financial data - see
-  [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#index-tuning-for-low-churn-rate)),
+  [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#indexdb)),
   plus various [Enterprise workloads](https://docs.victoriametrics.com/victoriametrics/enterprise/).
 * It has an open source [cluster version](https://github.com/VictoriaMetrics/VictoriaMetrics/tree/cluster).
 * It can store data on [NFS-based storages](https://en.wikipedia.org/wiki/Network_File_System) such as [Amazon EFS](https://aws.amazon.com/efs/)
@@ -1537,27 +1537,23 @@ VictoriaMetrics uses two types of inverted indexes:
 * Global index. Entries in this index are created only once per partition and
   searches are performed across the entire partition time range. This type of
   index is ideal for deployments with low or no churn rate (IoT).
-* Per-day index. This index stores entries for the same data as the global
-  index, with the date included in each entry. Searches are performed across
-  only those entries whose dates fall within the search time range. This type of
+* Per-day index. Entries in this index include the date, so searches scan only
+  the entries for the dates within the search time range. This type of
   index is ideal for deployments with
   [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate)
   (Kubernetes).
 
-VictoriaMetrics uses per-day index by default. In order to switch to global
-index, set the `-disablePerDayIndex`{{% available_from "v1.112.0" %}} flag. The
-flag must be set only once and on a fresh deployment. The flag must not change
-during the deployment's lifetime or else some or all of historical data will not
-be searchable.
+VictoriaMetrics writes and uses only one index type{{% available_from "#" %}}:
+the per-day index by default, or the global index if the
+`-disablePerDayIndex`{{% available_from "v1.112.0" %}} flag is set. The other
+index type isn't written. Set the flag once, when the deployment is created, and
+never change it: changing it makes some or all historical data not searchable.
+To switch to the other index type, start a new deployment and redirect writes to it.
 
-Since indexDB is a part of a partition, it is dropped along with it as it
-becomes outside the [retention period](#retention).
+Since indexDB is a part of a partition, it is dropped together with the
+partition once the partition falls outside the [retention period](#retention).
 
 See also [Why IndexDB size is so large?](https://docs.victoriametrics.com/victoriametrics/faq/#why-indexdb-size-is-so-large).
-
-### Index tuning for low churn rate
-
-See [IndexDB](#indexdb).
 
 ## Retention
 
@@ -2835,3 +2831,7 @@ Moved to [integrations](https://docs.victoriametrics.com/victoriametrics/integra
 ###### Playgrounds
 
 The VictoriaMetrics playgrounds have been moved to [Playgrounds](https://docs.victoriametrics.com/playgrounds/).
+
+###### Index tuning for low churn rate
+
+Moved to [IndexDB](#indexdb).
