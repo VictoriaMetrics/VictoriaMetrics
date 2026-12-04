@@ -1339,6 +1339,11 @@ for write requests on the main HTTP listener, including parsing and enqueueing. 
 and write-handler errors. The `path` and `protocol` labels match the HTTP request counters, so aliases, tenant IDs
 and Pushgateway job names share the histogram for the canonical endpoint.
 
+The histogram records one observation when an instrumented HTTP write handler returns. For streaming imports
+such as native imports, the duration includes receiving the request body and waiting for outstanding block
+processing. Large or rate-limited uploads can take minutes while ingestion continues. Interpret high percentiles
+alongside import throughput, errors and the number of completed requests; in-flight requests are not recorded yet.
+
 If you use Google Cloud Managed Prometheus for scraping metrics from VictoriaMetrics components, then pass `-metrics.exposeMetadata`
 command-line to them, so they add `TYPE` and `HELP` comments for each exposed metric on the `/metrics` page.
 See [these docs](https://cloud.google.com/stackdriver/docs/managed-prometheus/troubleshooting#missing-metric-type) for details.
