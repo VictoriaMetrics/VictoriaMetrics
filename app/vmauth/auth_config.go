@@ -583,7 +583,7 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 	for _, bu := range up.busOriginal {
 		host := bu.Hostname()
 		port := bu.Port()
-		if hostToAddrs[host] != nil {
+		if _, ok := hostToAddrs[host]; ok {
 			// ips for the given host have been already discovered
 			continue
 		}
@@ -595,7 +595,6 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 			_, addrs, err := netutil.Resolver.LookupSRV(ctx, "", "", srvHost)
 			if err != nil {
 				logger.Warnf("cannot discover backend SRV records for %s: %s; use it literally", bu, err)
-				resolvedAddrs = []string{host}
 			} else {
 				resolvedAddrs = make([]string, len(addrs))
 				for i, addr := range addrs {
@@ -610,7 +609,6 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 			addrs, err := netutil.Resolver.LookupIPAddr(ctx, host)
 			if err != nil {
 				logger.Warnf("cannot discover backend IPs for %s: %s; use it literally", bu, err)
-				resolvedAddrs = []string{host}
 			} else {
 				resolvedAddrs = make([]string, 0, len(addrs))
 				for _, addr := range addrs {
@@ -637,8 +635,12 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 	// generate new backendURLs for the resolved IPs
 	busNew := newBackendURLs()
 	for _, bu := range up.busOriginal {
-		host := bu.Hostname()
-		for _, addr := range hostToAddrs[host] {
+		addrs := hostToAddrs[bu.Hostname()]
+		if addrs == nil {
+			busNew.add(bu)
+			continue
+		}
+		for _, addr := range addrs {
 			buCopy := *bu
 			buCopy.Host = addr
 			busNew.add(&buCopy)
