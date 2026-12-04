@@ -26,6 +26,10 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+## [v1.158.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.158.0)
+
+Release candidate
+
 **Update Note 1:** [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/), `vmselect` and `vmstorage` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): state-changing HTTP endpoints such as `/api/v1/admin/tsdb/delete_series`, `/snapshot/create` and `/internal/force_merge` no longer accept `GET` requests. Use `POST` instead. See the `SECURITY` entry below for the full list of endpoints.
 
 **Update Note 2:** [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): multiple `extra_filters` and `extra_filters[]` query args are now merged with `and` logic instead of `or` logic. To select time series matching any of multiple filters, put them into a single `extra_filters` arg with [`or` filters](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering-by-multiple-or-filters), e.g. `extra_filters={env="prod" or team="dev"}`. See the `SECURITY` entry below for details.
