@@ -46,7 +46,7 @@ type Part struct {
 func (p *Part) key() string {
 	if IsMutable(p.Path) {
 		if p.MD5 == "" {
-			// Mutable files may change without changing size. Without a hash to compare, we are forced to copy the file.
+			// Mutable files may change without changing size, so they are copied on every run if their md5 is unknown.
 			// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5005
 			id := uniqueKeyID.Add(1)
 			return fmt.Sprintf("unique-%016X", id)
