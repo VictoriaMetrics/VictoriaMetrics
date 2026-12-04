@@ -1,6 +1,8 @@
 package fslocal
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -94,20 +96,32 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 		offset := uint64(0)
 		for offset < size {
 			n := min(size-offset, common.MaxPartSize)
-			parts = append(parts, common.Part{
+			p := common.Part{
 				Path:       path,
 				FileSize:   size,
 				Offset:     offset,
 				Size:       n,
 				ActualSize: n,
-			})
+			}
+			if common.IsMutableFile(p.Path) {
+				p.MD5, err = fs.calcMD5(p)
+				if err != nil {
+					return nil, err
+				}
+			}
+			parts = append(parts, p)
 			offset += n
 		}
 	}
-	if err := common.FillMD5(parts, fs.DownloadPart); err != nil {
-		return nil, err
-	}
 	return parts, nil
+}
+
+func (fs *FS) calcMD5(p common.Part) (string, error) {
+	h := md5.New()
+	if err := fs.DownloadPart(p, h); err != nil {
+		return "", fmt.Errorf("cannot calculate md5 for %s: %w", &p, err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // DownloadPart copies part p from fs to w.

@@ -1,6 +1,8 @@
 package fsremote
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -68,12 +70,28 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 			return nil, fmt.Errorf("cannot stat file %q for part %q: %w", file, p.Path, err)
 		}
 		p.ActualSize = uint64(fi.Size())
+		if common.IsMutableFile(p.Path) {
+			p.MD5, err = calcMD5(file)
+			if err != nil {
+				return nil, err
+			}
+		}
 		parts = append(parts, p)
 	}
-	if err := common.FillMD5(parts, fs.DownloadPart); err != nil {
-		return nil, err
-	}
 	return parts, nil
+}
+
+func calcMD5(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("cannot open %q for hashing: %w", path, err)
+	}
+	defer f.Close()
+	h := md5.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", fmt.Errorf("cannot read %q for hashing: %w", path, err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // DeletePart deletes the given part p from fs.
