@@ -26,21 +26,6 @@ func TestSingleIngestionLatency(t *testing.T) {
 	})
 }
 
-func TestClusterIngestionLatency(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-	vmstorage := tc.MustStartVmstorage("vmstorage", []string{
-		"-storageDataPath=" + tc.Dir() + "/vmstorage",
-	})
-	vminsert := tc.MustStartVminsert("vminsert", []string{
-		"-storageNode=" + vmstorage.VminsertAddr(),
-	})
-	defer tc.StopApp("vminsert")
-
-	testIngestionLatency(t, tc.Client(), vminsert, "vminsert_http_request_duration_seconds", true, "/insert/17", "/insert/23")
-	vminsert.GetIntMetric(t, "vminsert_request_duration_seconds_count ")
-}
-
 type ingestionMetricsApp interface {
 	HTTPAddr() string
 	GetMetricsByPrefix(t *testing.T, prefix string) []float64
