@@ -1972,6 +1972,11 @@ via [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/) or any 
 for write requests on the main HTTP listener, including successful requests and write-handler errors. The `path`
 and `protocol` labels match the HTTP request counters and use the same canonical path for each endpoint alias.
 
+The histogram records one observation when an instrumented HTTP write handler returns. For streaming imports
+such as native imports, the duration includes receiving the request body and waiting for outstanding block
+processing. Large or rate-limited uploads can take minutes while ingestion continues. Interpret high percentiles
+alongside import throughput, errors and the number of completed requests; in-flight requests are not recorded yet.
+
 > Single-node VictoriaMetrics can self-scrape its metrics when `-selfScrapeInterval` command-line flag is
 set to duration greater than 0. For example, `-selfScrapeInterval=10s` scrapes `/metrics` page every 10 seconds.
 
