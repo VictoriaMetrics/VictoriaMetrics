@@ -226,6 +226,48 @@ func TestParseTimeAtSuccess(t *testing.T) {
 	f("2023-05-20T04:57:43.123456789-02:30", now, 1684567663_123_456_789)
 }
 
+func TestParseTimeAtLocalTimezone(t *testing.T) {
+	// Use the +02:30 local timezone offset, so the test doesn't depend on the timezone of the host.
+	const offsetNsecs = int64(2*3600+30*60) * 1e9
+	offsetOrig := localTimezoneOffsetNsecs.Load()
+	defer localTimezoneOffsetNsecs.Store(offsetOrig)
+
+	f := func(s string, resultExpected int64) {
+		t.Helper()
+		for {
+			localTimezoneOffsetNsecs.Store(offsetNsecs)
+			result, err := ParseTimeAt(s, time.Now().UnixNano())
+			if localTimezoneOffsetNsecs.Load() != offsetNsecs {
+				// The offset has been replaced with the host offset by the background updater
+				// during the ParseTimeAt call. Try again.
+				continue
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			if result != resultExpected {
+				t.Fatalf("unexpected result; got %v; want %v", result, resultExpected)
+			}
+			return
+		}
+	}
+
+	// The time without timezone information must be parsed in the local timezone,
+	// e.g. it must match the corresponding time with +02:30 suffix at TestParseTimeAtSuccess.
+	f("2023", 1.6725222e+09*1e9)
+	f("2023-05", 1.6828902e+09*1e9)
+	f("2023-05-20", 1.6845318e+09*1e9)
+	f("2023-05-20T04", 1.6845462e+09*1e9)
+	f("2023-05-20T04:57", 1.68454962e+09*1e9)
+	f("2023-05-20T04:57:43", 1.684549663e+09*1e9)
+
+	// The local timezone must be ignored if the time contains timezone information.
+	f("2023Z", 1.6725312e+09*1e9)
+	f("2023-02:00", 1.6725384e+09*1e9)
+	f("2023-05-20Z", 1.6845408e+09*1e9)
+	f("2023-05-20T04:57:43-02:30", 1.684567663e+09*1e9)
+}
+
 func TestParseTimeAtLimits(t *testing.T) {
 	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 
