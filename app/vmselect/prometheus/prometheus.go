@@ -609,8 +609,6 @@ func LabelValuesHandler(qt *querytracer.Tracer, startTime time.Time, labelName s
 
 var labelValuesDuration = metrics.NewSummary(`vm_request_duration_seconds{path="/api/v1/label/{}/values"}`)
 
-const secsPerDay = 3600 * 24
-
 // TSDBStatusHandler processes /api/v1/status/tsdb request.
 //
 // See https://prometheus.io/docs/prometheus/latest/querying/api/#tsdb-stats
@@ -626,18 +624,9 @@ func TSDBStatusHandler(qt *querytracer.Tracer, startTime time.Time, w http.Respo
 	ctx, cancel := searchutil.GetContextForStatusRequest(r, startTime)
 	defer cancel()
 
-	date := fasttime.UnixDate()
-	dateStr := r.FormValue("date")
-	if len(dateStr) > 0 {
-		if dateStr == "0" {
-			date = 0
-		} else {
-			t, err := time.Parse("2006-01-02", dateStr)
-			if err != nil {
-				return httpserver.InvalidParamError(fmt.Errorf("cannot parse `date` arg %q: %w", dateStr, err))
-			}
-			date = uint64(t.Unix()) / secsPerDay
-		}
+	start, end, err := tsdbStatusTimeRange(r.FormValue("date"), r.FormValue("timezone"), startTime)
+	if err != nil {
+		return httpserver.InvalidParamError(err)
 	}
 	focusLabel := r.FormValue("focusLabel")
 	topN := 10
@@ -655,8 +644,6 @@ func TSDBStatusHandler(qt *querytracer.Tracer, startTime time.Time, w http.Respo
 		}
 		topN = n
 	}
-	start := int64(date*secsPerDay) * 1000
-	end := int64((date+1)*secsPerDay)*1000 - 1
 	sq := storage.NewSearchQuery(start, end, cp.filterss, *maxTSDBStatusSeries)
 	status, err := netstorage.TSDBStatus(ctx, qt, sq, focusLabel, topN)
 	if err != nil {
