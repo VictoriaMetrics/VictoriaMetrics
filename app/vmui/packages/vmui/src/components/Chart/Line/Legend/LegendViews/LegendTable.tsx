@@ -1,4 +1,4 @@
-import { FC, useCallback, useMemo } from "preact/compat";
+import { FC, useMemo } from "preact/compat";
 import { LegendProps } from "../LegendGroup";
 import "./style.scss";
 import { LegendItemType } from "../../../../../types";
@@ -6,11 +6,17 @@ import { MouseEvent } from "react";
 import classNames from "classnames";
 import { STATS_ORDER_LEGEND } from "../../../../../constants/graph";
 import { useShowStats } from "../hooks/useShowStats";
-import { getValueByPath } from "../../../../../utils/object";
 
-const statsColumns = STATS_ORDER_LEGEND.map(k => ({
+type Column = {
+  key: string;
+  title: string;
+  source: "freeFormFields" | "statsFormatted";
+};
+
+const statsColumns: Column[] = STATS_ORDER_LEGEND.map(k => ({
   key: `statsFormatted.${k}`,
-  title: k
+  title: k,
+  source: "statsFormatted",
 }));
 
 const LegendTable: FC<LegendProps> = ({ labels, duplicateFields, onChange }) => {
@@ -18,9 +24,9 @@ const LegendTable: FC<LegendProps> = ({ labels, duplicateFields, onChange }) => 
 
   const stats = hideStats ? [] : statsColumns;
 
-  const fields = useMemo(() => {
-    const fields = [...new Set(labels.flatMap(item => Object.keys(item.freeFormFields)))]
-      .map(f => ({ key: `freeFormFields.${f}`, title: f }));
+  const fields = useMemo<Column[]>(() => {
+    const fields: Column[] = [...new Set(labels.flatMap(item => Object.keys(item.freeFormFields)))]
+      .map(f => ({ key: `freeFormFields.${f}`, title: f, source: "freeFormFields" }));
 
     return duplicateFields?.length
       ? fields.filter(f => !duplicateFields.includes(f.title))
@@ -33,10 +39,11 @@ const LegendTable: FC<LegendProps> = ({ labels, duplicateFields, onChange }) => 
     onChange && onChange(legend, e.ctrlKey || e.metaKey);
   };
 
-  const getLegendTypeField = useCallback((row: LegendItemType, path: string) => {
-    const value = getValueByPath(row, path);
+  const getCellValue = (row: LegendItemType, col: Column): string => {
+    const group = row[col.source] as Record<string, unknown> | undefined;
+    const value = group?.[col.title];
     return typeof value === "string" ? value : "";
-  }, []);
+  };
 
   return (
     <div className="vm-legend-table__wrapper">
@@ -77,7 +84,7 @@ const LegendTable: FC<LegendProps> = ({ labels, duplicateFields, onChange }) => 
                   className="vm-legend-table-col"
                 >
                   <span className="vm-legend-table-col__content">
-                    {getLegendTypeField(row, col.key)}
+                    {getCellValue(row, col)}
                   </span>
                 </td>
               ))}
