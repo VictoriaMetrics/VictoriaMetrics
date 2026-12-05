@@ -19,6 +19,7 @@ DOCKER_IMAGE_LS ?= $(DOCKER) image ls --format '{{.Repository}}:{{.Tag}}'
 
 # buildx builder used for publishing multiarch images. See docker-builder.
 # Set it to an empty value in order to use the current default builder instead.
+# Requires BuildKit v0.32.0+.
 DOCKER_BUILDX_BUILDER ?= vm-multiarch
 DOCKER_BUILDX_BUILD ?= $(DOCKER) buildx build $(if $(DOCKER_BUILDX_BUILDER),--builder $(DOCKER_BUILDX_BUILDER))
 
