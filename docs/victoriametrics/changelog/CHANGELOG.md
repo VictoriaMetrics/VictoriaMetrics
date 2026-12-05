@@ -26,7 +26,7 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
-* BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/), `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/) and [vmctl](https://docs.victoriametrics.com/victoriametrics/vmctl/): parse year-only time values such as `2022` in the local timezone, as [documented](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#timestamp-formats) for partial RFC3339 times. Previously, `2022` was parsed in UTC, while the other partial formats such as `2022-01` were parsed in the local timezone, so `start=2022` and `start=2022-01` pointed to different times on hosts with non-UTC timezone.
+* BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/), `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/) and [vmctl](https://docs.victoriametrics.com/victoriametrics/vmctl/): parse year-only time values such as `2022` in the local timezone, as [documented](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#timestamp-formats) for partial RFC3339 times. Previously, `2022` was parsed in UTC, while the other partial formats such as `2022-01` were parsed in the local timezone, so `start=2022` and `start=2022-01` pointed to different times on hosts with non-UTC timezone. See [#12123](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12123).
 
 ## [v1.158.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.158.0)
 
