@@ -100,7 +100,6 @@ publish-via-docker:
 		app-via-docker-linux-arm64 \
 		app-via-docker-linux-ppc64le \
 		app-via-docker-linux-386
-	$(MAKE) docker-builder
 	$(MAKE_PARALLEL) publish-via-docker-alpine \
 		publish-via-docker-scratch
 	cd bin && rm -rf \
@@ -110,7 +109,7 @@ publish-via-docker:
 		$(APP_NAME)-linux-ppc64le-prod \
 		$(APP_NAME)-linux-386-prod
 
-publish-via-docker-alpine:
+publish-via-docker-alpine: docker-builder
 	$(DOCKER_BUILDX_BUILD) \
 		--progress=plain \
 		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/386 \
@@ -132,7 +131,7 @@ publish-via-docker-alpine:
 		-f app/$(APP_NAME)/multiarch/Dockerfile \
 		bin
 
-publish-via-docker-scratch:
+publish-via-docker-scratch: docker-builder
 	$(DOCKER_BUILDX_BUILD) \
 		--progress=plain \
 		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/386 \
