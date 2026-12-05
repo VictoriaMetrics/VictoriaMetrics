@@ -61,6 +61,10 @@ func ParseTimeAt(s string, currentTimestamp int64) (int64, error) {
 				s = s[:len(s)-1]
 			}
 		}
+	} else if !strings.HasSuffix(s, "Z") {
+		// The string is too short to contain timezone offset, e.g. YYYY.
+		// Use the local timezone in the same way as for longer strings without timezone information.
+		tzOffset = -GetLocalTimezoneOffsetNsecs()
 	}
 	s = strings.TrimSuffix(s, "Z")
 	if len(s) > 0 && (s[len(s)-1] > '9' || s[0] == '-') || strings.HasPrefix(s, "now") {
