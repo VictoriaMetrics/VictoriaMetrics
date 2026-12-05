@@ -227,19 +227,28 @@ func TestParseTimeAtSuccess(t *testing.T) {
 }
 
 func TestParseTimeAtLocalTimezone(t *testing.T) {
-	// Set the local timezone offset to +02:30, so the test doesn't depend on the timezone of the host.
+	// Use the +02:30 local timezone offset, so the test doesn't depend on the timezone of the host.
+	const offsetNsecs = int64(2*3600+30*60) * 1e9
 	offsetOrig := localTimezoneOffsetNsecs.Load()
-	localTimezoneOffsetNsecs.Store((2*3600 + 30*60) * 1e9)
 	defer localTimezoneOffsetNsecs.Store(offsetOrig)
 
 	f := func(s string, resultExpected int64) {
 		t.Helper()
-		result, err := ParseTimeAt(s, time.Now().UnixNano())
-		if err != nil {
-			t.Fatalf("unexpected error: %s", err)
-		}
-		if result != resultExpected {
-			t.Fatalf("unexpected result; got %v; want %v", result, resultExpected)
+		for {
+			localTimezoneOffsetNsecs.Store(offsetNsecs)
+			result, err := ParseTimeAt(s, time.Now().UnixNano())
+			if localTimezoneOffsetNsecs.Load() != offsetNsecs {
+				// The offset has been replaced with the host offset by the background updater
+				// during the ParseTimeAt call. Try again.
+				continue
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			if result != resultExpected {
+				t.Fatalf("unexpected result; got %v; want %v", result, resultExpected)
+			}
+			return
 		}
 	}
 
