@@ -82,3 +82,36 @@ func TestModeNoNaNs(t *testing.T) {
 	f(1, []float64{2, 3, 3, 4, 4}, 3)
 	f(1, []float64{4, 3, 2, 3, 4}, 3)
 }
+
+func TestCountValuesDoesNotMutateCachedExpr(t *testing.T) {
+	f := func(q string) {
+		t.Helper()
+		ec := &EvalConfig{
+			Start:              1000e3,
+			End:                2000e3,
+			Step:               200e3,
+			MaxPointsPerSeries: 1e4,
+			MaxSeries:          1000,
+			RoundDigits:        100,
+		}
+		e, err := parsePromQLWithCache(q)
+		if err != nil {
+			t.Fatalf("cannot parse %q: %s", q, err)
+		}
+		exprExpected := e.AppendString(nil)
+		for range 3 {
+			if _, err := Exec(nil, ec, q, false); err != nil {
+				t.Fatalf("unexpected error when executing %q: %s", q, err)
+			}
+			e, err := parsePromQLWithCache(q)
+			if err != nil {
+				t.Fatalf("cannot parse %q: %s", q, err)
+			}
+			if expr := e.AppendString(nil); string(expr) != string(exprExpected) {
+				t.Fatalf("count_values() mutated the cached expression\ngot\n%s\nwant\n%s", expr, exprExpected)
+			}
+		}
+	}
+	f(`count_values("xxx", label_set(floor(time()/600), "foo", "bar")) without (baz)`)
+	f(`count_values("xxx", label_set(floor(time()/600), "foo", "bar", "xxx", "aaa")) by (foo, xxx)`)
+}

@@ -574,12 +574,17 @@ func aggrFuncCountValues(afa *aggrFuncArg) ([]*timeseries, error) {
 	}
 
 	// Remove dstLabel from grouping like Prometheus does.
-	modifier := &afa.ae.Modifier
+	//
+	// Modify a copy of the modifier, since afa.ae may be shared with concurrent
+	// and subsequent queries via the parsed query cache.
+	modifier := afa.ae.Modifier
 	switch strings.ToLower(modifier.Op) {
 	case "without":
-		modifier.Args = append(modifier.Args, dstLabel)
+		dstArgs := make([]string, 0, len(modifier.Args)+1)
+		dstArgs = append(dstArgs, modifier.Args...)
+		modifier.Args = append(dstArgs, dstLabel)
 	case "by":
-		dstArgs := modifier.Args[:0]
+		dstArgs := make([]string, 0, len(modifier.Args))
 		for _, arg := range modifier.Args {
 			if arg == dstLabel {
 				continue
@@ -628,10 +633,10 @@ func aggrFuncCountValues(afa *aggrFuncArg) ([]*timeseries, error) {
 		return rvs, nil
 	}
 
-	m := aggrPrepareSeries(args[1], &afa.ae.Modifier, afa.ae.Limit, false)
+	m := aggrPrepareSeries(args[1], &modifier, afa.ae.Limit, false)
 	rvs := make([]*timeseries, 0, len(m))
 	for _, tssl := range m {
-		rv, err := afe(tssl.tss, modifier)
+		rv, err := afe(tssl.tss, &modifier)
 		if err != nil {
 			return nil, err
 		}
