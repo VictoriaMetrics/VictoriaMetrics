@@ -55,57 +55,6 @@ func runParallel(concurrency int, parts []common.Part, f func(p common.Part) err
 	return err
 }
 
-func runParallelInternal(concurrency int, parts []common.Part, f func(p common.Part) error) error {
-	if concurrency <= 0 {
-		concurrency = 1
-	}
-	if len(parts) == 0 {
-		return nil
-	}
-
-	// len(parts) capacity guarantees non-blocking behavior below.
-	resultCh := make(chan error, len(parts))
-	workCh := make(chan common.Part, len(parts))
-	stopCh := make(chan struct{})
-
-	// Start workers
-	var wg sync.WaitGroup
-	for range concurrency {
-		wg.Go(func() {
-			for p := range workCh {
-				select {
-				case <-stopCh:
-					return
-				default:
-				}
-				resultCh <- f(p)
-			}
-		})
-	}
-
-	// Feed workers with work.
-	for _, p := range parts {
-		workCh <- p
-	}
-	close(workCh)
-
-	// Read results.
-	var err error
-	for range parts {
-		err = <-resultCh
-		if err != nil {
-			// Stop the work.
-			close(stopCh)
-			break
-		}
-	}
-
-	// Wait for all the workers to stop.
-	wg.Wait()
-
-	return err
-}
-
 func (r *Restore) runParallelPerPath(ctx context.Context, concurrency int, perPath map[string][]common.Part, bytesDownloaded *atomic.Uint64, progress func(elapsed time.Duration)) error {
 	var err error
 	runWithProgress(progress, func() {
@@ -240,6 +189,57 @@ func (r *Restore) downloadPartWithRetry(ctx context.Context, p common.Part, byte
 		case <-t.C:
 		}
 	}
+}
+
+func runParallelInternal(concurrency int, parts []common.Part, f func(p common.Part) error) error {
+	if concurrency <= 0 {
+		concurrency = 1
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+
+	// len(parts) capacity guarantees non-blocking behavior below.
+	resultCh := make(chan error, len(parts))
+	workCh := make(chan common.Part, len(parts))
+	stopCh := make(chan struct{})
+
+	// Start workers
+	var wg sync.WaitGroup
+	for range concurrency {
+		wg.Go(func() {
+			for p := range workCh {
+				select {
+				case <-stopCh:
+					return
+				default:
+				}
+				resultCh <- f(p)
+			}
+		})
+	}
+
+	// Feed workers with work.
+	for _, p := range parts {
+		workCh <- p
+	}
+	close(workCh)
+
+	// Read results.
+	var err error
+	for range parts {
+		err = <-resultCh
+		if err != nil {
+			// Stop the work.
+			close(stopCh)
+			break
+		}
+	}
+
+	// Wait for all the workers to stop.
+	wg.Wait()
+
+	return err
 }
 
 func runWithProgress(progress func(elapsed time.Duration), f func()) {
