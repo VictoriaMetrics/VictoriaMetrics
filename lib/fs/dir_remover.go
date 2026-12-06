@@ -132,7 +132,7 @@ func MustRemoveDirContents(dir string) {
 	MustSyncPath(dir)
 }
 
-// tryRemoveDir attemps to remove a directory and returns true if the removal
+// tryRemoveDir attempts to remove a directory and returns true if the removal
 // succeeded.
 //
 // The function returns false if:
@@ -142,7 +142,7 @@ func MustRemoveDirContents(dir string) {
 //     them and lets the NFS do it gracefully (i.e. remove them when they are no
 //     longer needed). See
 //     https://wiki.linux-nfs.org/wiki/index.php/Server-side_silly_rename
-//  2. OR there has been a temprorary NFS error while deleting a dir entry.
+//  2. OR there has been a temporary NFS error while deleting a dir entry.
 //
 // Returning false indicates that the caller should retry.
 //
