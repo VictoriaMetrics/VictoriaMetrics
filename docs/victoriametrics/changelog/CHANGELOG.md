@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): prevent memory leak for [count_values](https://docs.victoriametrics.com/victoriametrics/metricsql/#count_values) function with `without` modifier. Previously, subsequent calls `count_values(...) without (...)` query caused slow memory leak. See [#12125](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12125). Thanks to @akhandagrwl-29 for contribution.
+
 ## [v1.158.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.158.0)
 
 Released at 2026-12-07
