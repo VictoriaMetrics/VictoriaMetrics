@@ -2275,21 +2275,19 @@ func transformLabelGraphiteGroup(tfa *transformFuncArg) ([]*timeseries, error) {
 		}
 		groupIDs[i] = groupID
 	}
-	var groupName []byte
+	var groupNameBuf []byte
 	for _, ts := range tss {
 		groups := bytes.Split(ts.MetricName.MetricGroup, dotSeparator)
-		// Build the new name in a separate buffer, since groups point to ts.MetricName.MetricGroup,
-		// so they cannot be overwritten until all the requested groups are read.
-		groupName = groupName[:0]
+		groupNameBuf = groupNameBuf[:0]
 		for j, groupID := range groupIDs {
 			if groupID >= 0 && groupID < len(groups) {
-				groupName = append(groupName, groups[groupID]...)
+				groupNameBuf = append(groupNameBuf, groups[groupID]...)
 			}
 			if j < len(groupIDs)-1 {
-				groupName = append(groupName, '.')
+				groupNameBuf = append(groupNameBuf, '.')
 			}
 		}
-		ts.MetricName.MetricGroup = append(ts.MetricName.MetricGroup[:0], groupName...)
+		ts.MetricName.MetricGroup = append(ts.MetricName.MetricGroup[:0], groupNameBuf...)
 	}
 	return tss, nil
 }
