@@ -28,7 +28,7 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## [v1.158.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.158.0)
 
-Release candidate
+Released at 2026-12-07
 
 **Update Note 1:** [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/), `vmselect` and `vmstorage` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): state-changing HTTP endpoints such as `/api/v1/admin/tsdb/delete_series`, `/snapshot/create` and `/internal/force_merge` no longer accept `GET` requests. Use `POST` instead. See the `SECURITY` entry below for the full list of endpoints.
 
