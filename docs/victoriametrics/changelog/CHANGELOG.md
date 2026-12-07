@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: all VictoriaMetrics components: expose `vm_max_map_count` metric on Linux, which shows the per-process limit on memory-mapped areas (`/proc/sys/vm/max_map_count`). Compare it with `vm_mmapped_files` in order to detect when the limit is about to be reached. See [VictoriaLogs#1991](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1991).
+
 * BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): prevent memory leak for [count_values](https://docs.victoriametrics.com/victoriametrics/metricsql/#count_values) function with `without` modifier. Previously, subsequent calls `count_values(...) without (...)` query caused slow memory leak. See [#12125](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12125). Thanks to @akhandagrwl-29 for contribution.
 
 ## [v1.158.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.158.0)
