@@ -1794,6 +1794,84 @@ func TestExecSuccess(t *testing.T) {
 		resultExpected := []netstorage.Result{r}
 		f(q, resultExpected)
 	})
+	t.Run(`label_uppercase(missing_label_after_label_del)`, func(t *testing.T) {
+		t.Parallel()
+		q := `label_uppercase(
+			label_del(label_set(time(), "a", "x", "b", "yy"), "a"),
+			"c"
+		)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1000, 1200, 1400, 1600, 1800, 2000},
+			Timestamps: timestampsExpected,
+		}
+		r.MetricName.Tags = []storage.Tag{{
+			Key:   []byte("b"),
+			Value: []byte("yy"),
+		}}
+		resultExpected := []netstorage.Result{r}
+		f(q, resultExpected)
+	})
+	t.Run(`label_lowercase(missing_label_after_aggr)`, func(t *testing.T) {
+		t.Parallel()
+		q := `label_lowercase(
+			sum(label_set(time(), "instance", "host1", "job", "Node")) by (job),
+			"env"
+		)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1000, 1200, 1400, 1600, 1800, 2000},
+			Timestamps: timestampsExpected,
+		}
+		r.MetricName.Tags = []storage.Tag{{
+			Key:   []byte("job"),
+			Value: []byte("Node"),
+		}}
+		resultExpected := []netstorage.Result{r}
+		f(q, resultExpected)
+	})
+	t.Run(`label_map(missing_label_after_label_del)`, func(t *testing.T) {
+		t.Parallel()
+		q := `label_map(
+			label_del(label_set(time(), "a", "x", "b", "yy"), "a"),
+			"c", "foo", "bar"
+		)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1000, 1200, 1400, 1600, 1800, 2000},
+			Timestamps: timestampsExpected,
+		}
+		r.MetricName.Tags = []storage.Tag{{
+			Key:   []byte("b"),
+			Value: []byte("yy"),
+		}}
+		resultExpected := []netstorage.Result{r}
+		f(q, resultExpected)
+	})
+	t.Run(`label_map(missing_label_after_aggr)`, func(t *testing.T) {
+		t.Parallel()
+		q := `label_map(
+			sum(label_set(time(), "instance", "host1", "job", "node")) by (job),
+			"env", "", "unknown"
+		)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1000, 1200, 1400, 1600, 1800, 2000},
+			Timestamps: timestampsExpected,
+		}
+		r.MetricName.Tags = []storage.Tag{
+			{
+				Key:   []byte("env"),
+				Value: []byte("unknown"),
+			},
+			{
+				Key:   []byte("job"),
+				Value: []byte("node"),
+			},
+		}
+		resultExpected := []netstorage.Result{r}
+		f(q, resultExpected)
+	})
 	t.Run(`label_copy(new_tag)`, func(t *testing.T) {
 		t.Parallel()
 		q := `label_copy(
