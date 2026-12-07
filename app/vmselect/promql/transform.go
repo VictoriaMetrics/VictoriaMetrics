@@ -2901,6 +2901,9 @@ func getDstValue(mn *storage.MetricName, dstLabel string) *[]byte {
 	mn.Tags = tags
 	tag := &tags[len(tags)-1]
 	tag.Key = append(tag.Key[:0], dstLabel...)
+	// The tag may be re-used from the previously removed tag,
+	// so reset its value in order to prevent from leaking it to the caller.
+	tag.Value = tag.Value[:0]
 	return &tag.Value
 }
 
