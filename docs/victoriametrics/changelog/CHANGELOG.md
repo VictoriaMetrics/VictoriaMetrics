@@ -26,7 +26,7 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
-* BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): stop [count_values](https://docs.victoriametrics.com/victoriametrics/metricsql/#count_values) from modifying the cached query expression. Previously, every execution of `count_values(...) without (...)` appended the destination label to the cached `without` list, so it grew without bound for frequently executed queries, and concurrent executions of `count_values(...) by (...)` caused a data race. See [#12125](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12125).
+* BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): prevent memory leak for [count_values](https://docs.victoriametrics.com/victoriametrics/metricsql/#count_values) function with `without` modifier. Previously, subsequent calls `count_values(...) without (...)` query caused slow memory leak. See [#12125](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12125). Thanks to @akhandagrwl-29 for contribution.
 
 ## [v1.158.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.158.0)
 

@@ -65,12 +65,24 @@ func TestExecSuccess(t *testing.T) {
 			MaxSeries:          1000,
 			RoundDigits:        100,
 		}
+		parsedExpr, err := parsePromQLWithCache(q)
+		if err != nil {
+			t.Fatalf("cannot parse query: %s", err)
+		}
+		originExprStr := string(parsedExpr.AppendString(nil))
+
 		for range 5 {
 			result, err := Exec(nil, ec, q, false)
 			if err != nil {
 				t.Fatalf(`unexpected error when executing %q: %s`, q, err)
 			}
 			testResultsEqual(t, result, resultExpected)
+
+			// make sure that Exec doesn't modify originally parsed Expr.
+			afterExprStr := string(parsedExpr.AppendString(nil))
+			if originExprStr != afterExprStr {
+				t.Fatalf("unexpected modified metricsql.Expr after Exec, \nwant:\n%s\ngot:\n%s", originExprStr, afterExprStr)
+			}
 		}
 	}
 
@@ -10484,7 +10496,6 @@ func TestExecSuccess(t *testing.T) {
 		resultExpected := []netstorage.Result{r1, r2}
 		f(q, resultExpected)
 	})
-
 }
 
 func TestExecError(t *testing.T) {
