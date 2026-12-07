@@ -65,12 +65,24 @@ func TestExecSuccess(t *testing.T) {
 			MaxSeries:          1000,
 			RoundDigits:        100,
 		}
+		parsedExpr, err := parsePromQLWithCache(q)
+		if err != nil {
+			t.Fatalf("cannot parse query: %s", err)
+		}
+		originExprStr := string(parsedExpr.AppendString(nil))
+
 		for range 5 {
 			result, err := Exec(nil, ec, q, false)
 			if err != nil {
 				t.Fatalf(`unexpected error when executing %q: %s`, q, err)
 			}
 			testResultsEqual(t, result, resultExpected)
+
+			// make sure that Exec doesn't modify originally parsed Expr.
+			afterExprStr := string(parsedExpr.AppendString(nil))
+			if originExprStr != afterExprStr {
+				t.Fatalf("unexpected modified metricsql.Expr after Exec, \nwant:\n%s\ngot:\n%s", originExprStr, afterExprStr)
+			}
 		}
 	}
 
@@ -2618,6 +2630,43 @@ func TestExecSuccess(t *testing.T) {
 			Value: []byte("rty"),
 		}}
 		resultExpected := []netstorage.Result{r1, r2, r3}
+		f(q, resultExpected)
+	})
+	t.Run(`label_graphite_group(reordered_groups)`, func(t *testing.T) {
+		t.Parallel()
+		q := `sort(label_graphite_group((
+			alias(1, "foo.bar.baz"),
+			label_set(alias(2, "a.bcdef"), "qwe", "rty"),
+		), 1, 0))`
+		r1 := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1, 1, 1, 1, 1, 1},
+			Timestamps: timestampsExpected,
+		}
+		r1.MetricName.MetricGroup = []byte("bar.foo")
+		r2 := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{2, 2, 2, 2, 2, 2},
+			Timestamps: timestampsExpected,
+		}
+		r2.MetricName.MetricGroup = []byte("bcdef.a")
+		r2.MetricName.Tags = []storage.Tag{{
+			Key:   []byte("qwe"),
+			Value: []byte("rty"),
+		}}
+		resultExpected := []netstorage.Result{r1, r2}
+		f(q, resultExpected)
+	})
+	t.Run(`label_graphite_group(repeated_groups)`, func(t *testing.T) {
+		t.Parallel()
+		q := `label_graphite_group(alias(1, "a.b"), 0, 0, 1)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1, 1, 1, 1, 1, 1},
+			Timestamps: timestampsExpected,
+		}
+		r.MetricName.MetricGroup = []byte("a.a.b")
+		resultExpected := []netstorage.Result{r}
 		f(q, resultExpected)
 	})
 	t.Run(`limit_offset`, func(t *testing.T) {
@@ -10562,7 +10611,6 @@ func TestExecSuccess(t *testing.T) {
 		resultExpected := []netstorage.Result{r1, r2}
 		f(q, resultExpected)
 	})
-
 }
 
 func TestExecError(t *testing.T) {

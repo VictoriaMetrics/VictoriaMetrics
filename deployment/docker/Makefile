@@ -3,9 +3,9 @@
 DOCKER_REGISTRIES ?= docker.io quay.io
 DOCKER_NAMESPACE ?= victoriametrics
 
-ROOT_IMAGE ?= alpine:3.24.3
+ROOT_IMAGE ?= alpine:3.25.0	
 ROOT_IMAGE_SCRATCH ?= scratch
-CERTS_IMAGE := alpine:3.24.3
+CERTS_IMAGE := alpine:3.25.0
 
 GO_BUILDER_IMAGE := golang:1.27.4
 
