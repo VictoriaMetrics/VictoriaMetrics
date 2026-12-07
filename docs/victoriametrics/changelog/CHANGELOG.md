@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmui](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#vmui): show execution time and the number of time series fetched next to each query by default. See [#11440](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11440).
+
 ## [v1.158.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.158.0)
 
 Released at 2026-12-07

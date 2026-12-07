@@ -8,6 +8,8 @@ import { AutocompleteOptions } from "../../Main/Autocomplete/Autocomplete";
 import useDeviceDetect from "../../../hooks/useDeviceDetect";
 import { useQueryState } from "../../../state/query/QueryStateContext";
 import debounce from "lodash.debounce";
+import { ClockIcon, MetricIcon } from "../../Main/Icons";
+import Tooltip from "../../Main/Tooltip/Tooltip";
 
 export interface QueryEditorAutocompleteProps {
   value: string;
@@ -71,9 +73,20 @@ const QueryEditor: FC<QueryEditorProps> = ({
     }
   ].filter((w) => w.show).map(w => w.text).join("");
 
-  if (stats) {
-    label = `${label} (${stats.executionTimeMsec || 0}ms)`;
-  }
+  const statItems = [
+    {
+      show: stats?.executionTimeMsec,
+      text: `${stats?.executionTimeMsec}ms`,
+      icon: <ClockIcon />,
+      tooltip: "Time spent executing the query on the server"
+    },
+    {
+      show: stats?.seriesFetched,
+      text: `${stats?.seriesFetched} series fetched`,
+      icon: <MetricIcon />,
+      tooltip: "Number of series that were fetched from database before filtering"
+    }
+  ].filter((s) => s.show);
 
   const handleSelect = (val: string, caretPosition: number) => {
     onChange(val);
@@ -150,6 +163,24 @@ const QueryEditor: FC<QueryEditorProps> = ({
         inputmode={"search"}
         caretPosition={caretPositionInput}
       />
+
+      <div className="vm-query-editor-stats">
+        <div
+          className="vm-query-editor-stats__label"
+          aria-hidden
+        >
+          {label}
+        </div>
+        {statItems.map(({ icon, text, tooltip }) => (
+          <Tooltip
+            title={tooltip}
+            key={text}
+            placement="top-center"
+          >
+            <div className="vm-query-editor-stats-item">{icon} {text}</div>
+          </Tooltip>
+        ))}
+      </div>
       {showAutocomplete && autocomplete && AutocompleteEl && (
         <AutocompleteEl
           value={value}
