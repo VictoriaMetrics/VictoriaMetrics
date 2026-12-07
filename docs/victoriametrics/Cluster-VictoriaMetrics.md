@@ -588,7 +588,7 @@ The precedence for applying filters for tenants follows this order:
 
 1. Filter tenants by `extra_label`, and `extra_filters` filters.
    These filters have the highest priority and are applied first when provided through the query arguments.
-   Multiple `extra_label` and `extra_filters` args are merged with `AND` logic {{% available_from "#" %}} (previously `OR`) - a tenant is selected only if it matches all of them.
+   Multiple `extra_label` and `extra_filters` args are merged with `AND` logic {{% available_from "v1.158.0" %}} (previously `OR`) - a tenant is selected only if it matches all of them.
    To select multiple tenants, put them into a single `extra_filters` arg separated by [`or`](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering-by-multiple-or-filters),
    as shown in the example above.
 2. Filter tenants from labels selectors defined at metricsQL query expression.
@@ -1138,12 +1138,9 @@ See more details on [how to monitor VictoriaMetrics components](https://docs.vic
 - `-storage.maxHourlySeries` is the limit on the number of [active time series](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-an-active-time-series) during the last hour.
 - `-storage.maxDailySeries` is the limit on the number of unique time series during the day. This limit can be used for limiting daily [time series churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate).
 
-It is possible to use `-1` as a value for these flags{{% available_from "v1.140.0" %}} in order to enable series tracking but set limit to maximum possible value.
-This is useful in order to estimate the number of unique series written to `vmstorage` without enforcing limits.
-
 Note that these limits are set and applied individually per each `vmstorage` node in the cluster. So, if the cluster has `N` `vmstorage` nodes, then the cluster-level limits will be `N` times bigger than the per-`vmstorage` limits.
 
-See more details about cardinality limiter in [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#cardinality-limiter).
+See more details about cardinality limiter in [these docs](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter).
 
 ## Capacity planning
 

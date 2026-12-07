@@ -194,6 +194,7 @@ See [our guides](https://docs.victoriametrics.com/guides/) for the up-to-date gu
 * [Prometheus Monitoring: Functions, Subqueries, Operators, and Modifiers](https://victoriametrics.com/blog/prometheus-monitoring-function-operator-modifier/)
 * [Prometheus Alerting 101: Rules, Recording Rules, and Alertmanager](https://victoriametrics.com/blog/alerting-recording-rules-alertmanager/)
 * [Alerting Best Practices](https://victoriametrics.com/blog/alerting-best-practices/)
+* Interactive course [Observability 101: Metrics](https://labs.iximiuz.com/courses/observability-101)
 
 ### Other articles
 
