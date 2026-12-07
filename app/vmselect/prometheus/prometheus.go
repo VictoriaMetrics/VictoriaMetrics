@@ -63,7 +63,7 @@ var (
 		"This option doesn't limit the number of scanned raw samples in the database. The main purpose of this option is to limit the number of per-series points "+
 		"returned to graphing UI such as VMUI or Grafana. There is no sense in setting this limit to values bigger than the horizontal resolution of the graph. "+
 		"See also -search.maxResponseSeries")
-	ignoreExtraFiltersAtLabelsAPI = flag.Bool("search.ignoreExtraFiltersAtLabelsAPI", false, "Whether to ignore match[], extra_filters[] and extra_label query args at "+
+	ignoreExtraFiltersAtLabelsAPI = flag.Bool("search.ignoreExtraFiltersAtLabelsAPI", false, "Whether to ignore match[], extra_filters and extra_label query args at "+
 		"/api/v1/labels and /api/v1/label/.../values . This may be useful for decreasing load on VictoriaMetrics when extra filters "+
 		"match too many time series. The downside is that superfluous labels or series could be returned, which do not match the extra filters. "+
 		"See also -search.maxLabelsAPISeries and -search.maxLabelsAPIDuration")
@@ -76,6 +76,13 @@ const defaultStep = 5 * 60 * 1000
 func ExpandWithExprs(w http.ResponseWriter, r *http.Request) {
 	query := r.FormValue("query")
 	format := r.FormValue("format")
+	maxLen := searchutil.GetMaxQueryLen()
+	if len(query) > maxLen {
+		err := httpserver.InvalidParamError(fmt.Errorf("too long query; got %d bytes; mustn't exceed `-search.maxQueryLen=%d` bytes", len(query), maxLen))
+		httpserver.LogHTTPError(r, err.Error())
+		httpserver.SendPrometheusError(w, r, err)
+		return
+	}
 	bw := bufferedwriter.Get(w)
 	defer bufferedwriter.Put(bw)
 	if format == "json" {
@@ -91,6 +98,13 @@ func ExpandWithExprs(w http.ResponseWriter, r *http.Request) {
 // PrettifyQuery handles the request /prettify-query
 func PrettifyQuery(w http.ResponseWriter, r *http.Request) {
 	query := r.FormValue("query")
+	maxLen := searchutil.GetMaxQueryLen()
+	if len(query) > maxLen {
+		err := httpserver.InvalidParamError(fmt.Errorf("too long query; got %d bytes; mustn't exceed `-search.maxQueryLen=%d` bytes", len(query), maxLen))
+		httpserver.LogHTTPError(r, err.Error())
+		httpserver.SendPrometheusError(w, r, err)
+		return
+	}
 	bw := bufferedwriter.Get(w)
 	defer bufferedwriter.Put(bw)
 	w.Header().Set("Content-Type", "application/json")
@@ -1225,7 +1239,7 @@ func QueryStatsHandler(w http.ResponseWriter, r *http.Request) error {
 
 // commonParams contains common parameters for all /api/v1/* handlers
 //
-// timeout, start, end, match[], extra_label, extra_filters[]
+// timeout, start, end, match[], extra_label, extra_filters, DEPRECATED extra_filters[]
 type commonParams struct {
 	start            int64
 	end              int64
@@ -1244,7 +1258,8 @@ func (cp *commonParams) IsDefaultTimeRange() bool {
 // - end
 // - match[]
 // - extra_label
-// - extra_filters[]
+// - extra_filters
+// - extra_filters[] DEPRECATED
 func getExportParams(r *http.Request, startTime time.Time) (*commonParams, error) {
 	cp, err := getCommonParams(r, startTime, true)
 	if err != nil {
@@ -1271,7 +1286,8 @@ func getCommonParamsForLabelsAPI(r *http.Request, startTime time.Time, requireNo
 // - end
 // - match[]
 // - extra_label
-// - extra_filters[]
+// - extra_filters
+// - extra_filters[] DEPRECATED
 func getCommonParams(r *http.Request, startTime time.Time, requireNonEmptyMatch bool) (*commonParams, error) {
 	return getCommonParamsInternal(r, startTime, requireNonEmptyMatch, false)
 }

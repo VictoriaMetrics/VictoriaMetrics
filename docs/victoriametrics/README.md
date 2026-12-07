@@ -85,7 +85,7 @@ VictoriaMetrics has the following prominent features:
   [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate) issues via [series limiter](#cardinality-limiter).
 * It ideally works for big amounts of time series with both [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate) (APM, Kubernetes)
   and low churn rate (IoT sensors, connected cars, industrial telemetry, financial data - see
-  [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#index-tuning-for-low-churn-rate)),
+  [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#indexdb)),
   plus various [Enterprise workloads](https://docs.victoriametrics.com/victoriametrics/enterprise/).
 * It has an open source [cluster version](https://github.com/VictoriaMetrics/VictoriaMetrics/tree/cluster).
 * It can store data on [NFS-based storages](https://en.wikipedia.org/wiki/Network_File_System) such as [Amazon EFS](https://aws.amazon.com/efs/)
@@ -471,10 +471,10 @@ This functionality can be used for limiting the scope of time series visible to 
 It is expected that the `extra_label` query args are automatically set by auth proxy sitting in front of VictoriaMetrics.
 See [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/) and [vmgateway](https://docs.victoriametrics.com/victoriametrics/vmgateway/) as examples of such proxies.
 
-VictoriaMetrics accepts optional `extra_filters[]=series_selector` query arg, which can be used for enforcing arbitrary label filters for queries.
-For example, `/api/v1/query_range?extra_filters[]={env=~"prod|staging",user="xyz"}&query=<query>` would automatically
+VictoriaMetrics accepts optional `extra_filters=series_selector` query arg, which can be used for enforcing arbitrary label filters for queries.
+For example, `/api/v1/query_range?extra_filters={env=~"prod|staging",user="xyz"}&query=<query>` would automatically
 add `{env=~"prod|staging",user="xyz"}` label filters to the given `<query>`. This functionality can be used for limiting
-the scope of time series visible to the given tenant. It is expected that the `extra_filters[]` query args are automatically
+the scope of time series visible to the given tenant. It is expected that the `extra_filters` query args are automatically
 set by auth proxy sitting in front of VictoriaMetrics.
 See [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/) and [vmgateway](https://docs.victoriametrics.com/victoriametrics/vmgateway/) as examples of such proxies.
 
@@ -629,7 +629,7 @@ Note that `production` builds are not supported via Podman because Podman does n
 
 ### Create snapshot
 
-Send a request to `http://<victoriametrics-addr>:8428/snapshot/create` endpoint in order to create
+Send a POST request to `http://<victoriametrics-addr>:8428/snapshot/create` endpoint in order to create
 an [instant snapshot](https://medium.com/@valyala/how-victoriametrics-makes-instant-snapshots-for-multi-terabyte-time-series-data-e1f3fb0e0282).
 The page returns the following JSON response on successful creation of snapshot:
 
@@ -656,10 +656,10 @@ The `http://<victoriametrics-addr>:8428/snapshot/list` endpoint returns the list
 
 ### Delete snapshot
 
-Send a query to `http://<victoriametrics-addr>:8428/snapshot/delete?snapshot=<snapshot-name>` in order
+Send a POST request to `http://<victoriametrics-addr>:8428/snapshot/delete?snapshot=<snapshot-name>` in order
 to delete the snapshot with `<snapshot-name>` name.
 
-Navigate to `http://<victoriametrics-addr>:8428/snapshot/delete_all` in order to delete all the snapshots.
+Send a POST request to `http://<victoriametrics-addr>:8428/snapshot/delete_all` in order to delete all the snapshots.
 
 ### How to restore from a snapshot
 
@@ -721,8 +721,8 @@ VictoriaMetrics performs [data compaction in background](https://medium.com/@val
 to keep high performance during ingestion. These compactions (merges) are performed independently on per-month partitions.
 Partitions that don't receive new data will eventually stop being merged, as they reach an optimal state.
 Sometimes it is necessary to trigger merges for old partitions. For example, to free up disk space occupied by [deleted time series](https://docs.victoriametrics.com/victoriametrics/#how-to-delete-time-series).
-The user can **force** compaction on the specified per-month partition by sending a request to `/internal/force_merge?partition_prefix=YYYY_MM`,
-where `YYYY_MM` is the per-month partition name. For example, `http://victoriametrics:8428/internal/force_merge?partition_prefix=2020_08` would initiate a forced
+The user can **force** compaction on the specified per-month partition by sending a POST request to `/internal/force_merge?partition_prefix=YYYY_MM`,
+where `YYYY_MM` is the per-month partition name. For example, `curl -X POST 'http://victoriametrics:8428/internal/force_merge?partition_prefix=2020_08'` would initiate a forced
 merge for the August 2020 partition. The call to `/internal/force_merge` returns immediately, while the corresponding forced merge continues running in the background.
 
 Forced merges may require additional CPU, disk I/O, and storage space. It is unnecessary to run a forced merge under normal conditions,
@@ -736,7 +736,7 @@ See [General security recommendations](https://docs.victoriametrics.com/victoria
 
 VictoriaMetrics puts the recently [ingested samples](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#write-data) into in-memory buffers,
 which aren't available for [querying](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#query-data) for up to a few seconds.
-If you need to query the samples immediately after they are ingested, then call the `/internal/force_flush` HTTP endpoint before running your query.
+If you need to query the samples immediately after they are ingested, then send a POST request to the `/internal/force_flush` HTTP endpoint before running your query.
 This endpoint converts in-memory buffers containing recently ingested samples into searchable data blocks.
 
 It isn't recommended to force flush on a regular basis, as this increases CPU usage and slows data ingestion.
@@ -1200,7 +1200,7 @@ By default, VictoriaMetrics is tuned for an optimal resource usage under typical
   of additional memory. So it is better to limit the number of concurrent queries, while pausing additional incoming queries if the concurrency limit is reached.
   VictoriaMetrics provides `-search.maxQueueDuration` command-line flag for limiting the max wait time for paused queries. See also `-search.maxMemoryPerQuery` command-line flag.
 * `-search.maxQueueDuration` limits the maximum duration queries may wait for execution when `-search.maxConcurrentRequests` concurrent queries are executed.
-* `-search.ignoreExtraFiltersAtLabelsAPI` enables ignoring of `match[]`, [`extra_filters[]` and `extra_label`](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#prometheus-querying-api-enhancements)
+* `-search.ignoreExtraFiltersAtLabelsAPI` enables ignoring of `match[]`, [`extra_filters` and `extra_label`](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#prometheus-querying-api-enhancements)
   query args at [/api/v1/labels](https://docs.victoriametrics.com/victoriametrics/url-examples/#apiv1labels) and
   [/api/v1/label/.../values](https://docs.victoriametrics.com/victoriametrics/url-examples/#apiv1labelvalues).
   This may be useful for reducing the load on VictoriaMetrics if the provided extra filters match too many time series.
@@ -1534,65 +1534,24 @@ value by mapping these values to the corresponding TSIDs. Every data
 
 VictoriaMetrics uses two types of inverted indexes:
 
-* Global index. Searches using this index is performed across the entire
-  partition time range.
-* Per-day index. This index stores mappings similar to ones in global index
-  but also includes the date in each mapping. This speeds up data retrieval
-  for queries within a shorter time range (which is often just the last day).
+* Global index. Entries in this index are created only once per partition and
+  searches are performed across the entire partition time range. This type of
+  index is ideal for deployments with low or no churn rate (IoT).
+* Per-day index. Entries in this index include the date, so searches scan only
+  the entries for the dates within the search time range. This type of
+  index is ideal for deployments with
+  [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate)
+  (Kubernetes).
 
-When the search query is executed, VictoriaMetrics decides which index to use
-based on the time range of the query:
+VictoriaMetrics writes and uses only one index type{{% available_from "v1.158.0" %}}:
+the per-day index by default, or the global index if the
+`-disablePerDayIndex`{{% available_from "v1.112.0" %}} flag is set. The other
+index type isn't written. Set the flag once, when the deployment is created, and
+never change it: changing it makes some or all historical data not searchable.
+To switch to the other index type, start a new deployment and redirect writes to it.
 
-* Per-day index is used if the search time range is less than the partition time range.
-* Global index is used for search queries with a time range that matches exactly
-  or greater than the partition time range.
-
-Mappings are added to the indexes during the data ingestion:
-
-* In global index each mapping is created only once per partition.
-* In the per-day index each mapping is created for each unique date that
-  has been seen in the samples for the corresponding time series.
-
-Since indexDB is a part of a partition, it is dropped along with it as it
-becomes outside the [retention period](#retention).
-
-See also [Why IndexDB size is so large?](https://docs.victoriametrics.com/victoriametrics/faq/#why-indexdb-size-is-so-large).
-
-### Index tuning for low churn rate
-
-By default, VictoriaMetrics uses the following indexes for data retrieval: `global` and `per-day`.
-Both store the same data and on query time VictoriaMetrics can choose between indexes for optimal performance.
-See [IndexDB](#indexdb) for details.
-
-If your use case involves [high cardinality](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-cardinality)
-with [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate)
-then this default setting should be ideal for you.
-
-A prominent example is Kubernetes. Services in k8s expose big number of series with short lifetime, significantly
-increasing churn rate. The per-day index speeds up data retrieval in this case.
-
-But if your use case assumes low or no churn rate, then you might benefit from disabling the per-day index by setting
-the flag `-disablePerDayIndex`{{% available_from "v1.112.0" %}}. This will improve the time series ingestion speed and decrease disk space usage,
-since no time or disk space is spent maintaining the per-day index.
-
-Example use cases:
-
-* Historical weather data, such as [ERA5](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels?tab=overview).
-  It consists of millions time series whose hourly values span tens of years. The time series set never changes.
-  If the per-day index is disabled, once the first hour of data is ingested the entire time series set will be written
-  into the global index and subsequent portions of data will not result in index update. But if the per-day index
-  is enabled, the same set of time-series will be written to the per-day index for every day of data.
-
-* IoT: a huge set of sensors exports time series with the sensor ID used as a metric label value. Since sensor additions
-  or removals happen infrequently, the time series churn rate will be low. With the per-day index disabled, the entire
-  time series set will be registered in global index during the initial data ingestion and the global index will receive
-  small updates when a sensor is added or removed.
-
-What to expect:
-
-* Prefer setting this flag on fresh installations.
-* Disabling per-day index on installations with historical data is Ok.
-* Re-enabling per-day index on installations with historical data will make it unsearchable.
+Since indexDB is a part of a partition, it is dropped together with the
+partition once the partition falls outside the [retention period](#retention).
 
 See also [Why IndexDB size is so large?](https://docs.victoriametrics.com/victoriametrics/faq/#why-indexdb-size-is-so-large).
 
@@ -2125,7 +2084,7 @@ VictoriaMetrics exposes the following metrics for the metric name tracker:
 An alerting rule with query `vm_cache_size_bytes{type="storage/metricNamesStatsTracker"} \ vm_cache_size_max_bytes{type="storage/metricNamesStatsTracker"} > 0.9`
 can be used to notify the user of cache utilization exceeding 90%.
 
-The metric name tracker state can be **reset** via the API endpoint `/api/v1/admin/status/metric_names_stats/reset`
+The metric name tracker state can be **reset** via a POST request to the API endpoint `/api/v1/admin/status/metric_names_stats/reset`
 for a single-node VictoriaMetrics (or at `http://<vmselect>:8481/admin/api/v1/admin/status/metric_names_stats/reset`
 in [cluster version of VictoriaMetrics](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/)) or
 via [cache removal](https://docs.victoriametrics.com/victoriametrics/#cache-removal) procedure. This reset state endpoint can be protected via `-metricNamesStatsResetAuthKey`
@@ -2214,15 +2173,12 @@ By default, VictoriaMetrics doesn't limit the number of stored time series. The 
 
 Both limits can be set simultaneously. If any of these limits is reached, then incoming samples for new time series are dropped. A sample of dropped series is put in the log with `WARNING` level.
 
-It is possible to use `-1` as a value for these flags{{% available_from "v1.140.0" %}} in order to enable series tracking but set limit to maximum possible value.
-This is useful in order to estimate the number of unique series which is written to VictoriaMetrics single without enforcing limits.
+> VictoriaMetrics consumes a certain amount of memory for each set limiter. See [the section on memory usage](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage) for details.
 
 The exceeded limits can be [monitored](#monitoring) with the following metrics:
 
 * `vm_hourly_series_limit_rows_dropped_total` - the number of metrics dropped due to exceeded hourly limit on the number of unique time series.
-
 * `vm_hourly_series_limit_max_series` - the hourly series limit set via `-storage.maxHourlySeries` command-line flag.
-
 * `vm_hourly_series_limit_current_series` - the current number of unique series during the last hour.
   The following query can be useful for alerting when the number of unique series during the last hour exceeds 90% of the `-storage.maxHourlySeries`:
 
@@ -2231,9 +2187,7 @@ The exceeded limits can be [monitored](#monitoring) with the following metrics:
   ```
 
 * `vm_daily_series_limit_rows_dropped_total` - the number of metrics dropped due to exceeded daily limit on the number of unique time series.
-
 * `vm_daily_series_limit_max_series` - the daily series limit set via `-storage.maxDailySeries` command-line flag.
-
 * `vm_daily_series_limit_current_series` - the current number of unique series during the last day.
   The following query can be useful for alerting when the number of unique series during the last day exceeds 90% of the `-storage.maxDailySeries`:
 
@@ -2243,10 +2197,35 @@ The exceeded limits can be [monitored](#monitoring) with the following metrics:
 
 These limits are approximate, so VictoriaMetrics can underflow/overflow the limit by a small percentage (usually less than 1%).
 
+VictoriaMetrics can limit cardinality of targets [during scraping](https://docs.victoriametrics.com/victoriametrics/#how-to-scrape-prometheus-exporters-such-as-node-exporter). In this case, cardinality limits are configured [in the same way as for vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#limiting-cardinality-of-scraped-targets).
+
+If you need to limit cardinality per team or per environment, consider [using limiter on vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#limiting-cardinality-of-forwarded-series).
+
 See also:
-- [vmagent - Cardinality Limiter](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter).
-- [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#cardinality-explorer).
-- [vmestimator](https://docs.victoriametrics.com/victoriametrics/vmestimator/).
+- [Estimating limiter memory usage](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage).
+- [Estimating cardinality limit value](https://docs.victoriametrics.com/victoriametrics/#estimating-cardinality-limits).
+
+### Cardinality limiter memory usage
+
+The limiter keeps unique series in a bloom filter in memory and uses 2 bytes per series. Enabling the limiter increases the memory usage
+depending on the limit size and the number of the enabled limiters. For example, if both `-storage.maxHourlySeries=1000000`
+and `-storage.maxDailySeries=10000000` are set, then estimated memory usage will be the following:
+
+```
+2 bytes per series * (-storage.maxHourlySeries=1000000 + -storage.maxDailySeries=10000000) = 2 * 11M = 22MB
+```
+
+VictoriaMetrics can consume more than estimated memory due to limiters rotation once per interval, so it is safer to 
+account for the double of memory estimate to be available to the process.
+
+### Estimating cardinality limits
+
+To estimate the number of series stored by VictoriaMetrics use one of the following methods:
+- use VictoriaMetrics [Cardinality Explorer](https://docs.victoriametrics.com/victoriametrics/#cardinality-explorer) to see how many unique series are created per day.
+- use [vmestimator](https://docs.victoriametrics.com/victoriametrics/vmestimator/) for estimating cardinality and churn rate over arbitrary time intervals.
+- Run VictoriaMetrics with `-storage.maxHourlySeries` or `-storage.maxDailySeries` with values several times larger than the expected number of series, so it won't drop any series but will start exposing limiter metrics. But be aware that high values will consume more memory for filters. See [memory usage estimation](https://docs.victoriametrics.com/victoriametrics/#cardinality-limiter-memory-usage).
+
+See also [vmagent - Cardinality Limiter](https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter).
 
 ## Troubleshooting
 
@@ -2312,7 +2291,7 @@ See also:
   or [high churn rate](https://docs.victoriametrics.com/victoriametrics/faq/#what-is-high-churn-rate) can be determined
   via [cardinality explorer](#cardinality-explorer) and via [/api/v1/status/tsdb](#tsdb-stats) endpoint.
 
-* New time series can be logged if `-logNewSeries` command-line flag is passed to VictoriaMetrics or temporary enabled via `/internal/log_new_series` API call.
+* New time series can be logged if `-logNewSeries` command-line flag is passed to VictoriaMetrics or temporary enabled via a POST request to `/internal/log_new_series` API.
   `/internal/log_new_series` API accepts query parameter `seconds`, with default value of `60`, which defines a duration for logging newly created series.
 
 * VictoriaMetrics limits the number of labels per each series, label name length and label value length
@@ -2852,3 +2831,7 @@ Moved to [integrations](https://docs.victoriametrics.com/victoriametrics/integra
 ###### Playgrounds
 
 The VictoriaMetrics playgrounds have been moved to [Playgrounds](https://docs.victoriametrics.com/playgrounds/).
+
+###### Index tuning for low churn rate
+
+Moved to [IndexDB](#indexdb).
