@@ -126,6 +126,7 @@ See also [case studies](https://docs.victoriametrics.com/victoriametrics/casestu
 * [VictoriaMetrics vs Prometheus: Differences & When to Switch](https://www.ivinco.com/blog/victoriametrics-vs-prometheus)
 * [Leaving prometheus-operator without breaking anything: a calm migration to Victoria Metrics](https://medium.com/@sam59510/leaving-prometheus-operator-without-breaking-anything-a-calm-migration-to-victoria-metrics-103685b0e96d)
 * [Sovereign observability with VictoriaMetrics: what I learned by running the architecture before proposing it](https://medium.com/@sam59510/sovereign-observability-with-victoriametrics-what-i-learned-by-running-the-architecture-before-f2d40c1e1190)
+* [Prometheus vs VictoriaMetrics: When the Default Stops Being the Answer](https://ankra.ai/blog/prometheus-vs-victoriametrics)
 
 ## Third-party articles and slides about VictoriaLogs
 
