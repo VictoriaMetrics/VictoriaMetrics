@@ -55,6 +55,7 @@ const getDefaultFilename = (title: string) => {
 
 const DownloadReport: FC<Props> = ({ fetchUrl, reportType = ReportType.QUERY_DATA }) => {
   const { query } = useQueryState();
+  const hasQuery = query.some(q => q.trim());
 
   const defaultTitle = getDefaultTitle(reportType);
   const defaultFilename = getDefaultFilename(defaultTitle);
@@ -173,6 +174,8 @@ const DownloadReport: FC<Props> = ({ fetchUrl, reportType = ReportType.QUERY_DAT
       for await (const fetchOps of fetchUrlReport) {
         if (!fetchOps) continue;
         const { url, id } = fetchOps;
+        const expr = new URL(url).searchParams.get("query") || "";
+        if (!expr.trim()) continue;
         const response = await fetch(url);
         const data = await processResponse(response, { id, url, comment, title });
         result.push(data);
@@ -217,14 +220,16 @@ const DownloadReport: FC<Props> = ({ fetchUrl, reportType = ReportType.QUERY_DAT
 
   return (
     <>
-      <Tooltip title={"Debug query"}>
-        <Button
-          variant="text"
-          startIcon={<DebugIcon />}
-          onClick={toggleOpen}
-          ariaLabel="Debug query"
-        />
-      </Tooltip>
+      {hasQuery && (
+        <Tooltip title={"Debug query"}>
+          <Button
+            variant="text"
+            startIcon={<DebugIcon />}
+            onClick={toggleOpen}
+            ariaLabel="Debug query"
+          />
+        </Tooltip>
+      )}
       {openModal && (
         <Modal
           title={"Debug query"}

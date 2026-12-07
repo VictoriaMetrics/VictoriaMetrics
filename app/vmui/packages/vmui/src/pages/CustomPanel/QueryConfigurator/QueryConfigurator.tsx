@@ -223,47 +223,59 @@ const QueryConfigurator: FC<QueryConfiguratorProps> = ({
             disabled={hideQuery.includes(i)}
             includeFunctions={includeFunctions}
           />
-          {onHideQuery && (
-            <Tooltip title={hideQuery.includes(i) ? "Enable query" : "Disable query"}>
-              <div className="vm-query-configurator-list-row__button">
-                <Button
-                  variant={"text"}
-                  color={"gray"}
-                  startIcon={hideQuery.includes(i) ? <VisibilityOffIcon/> : <VisibilityIcon/>}
-                  onClick={createHandlerHideQuery(i)}
-                  ariaLabel="visibility query"
-                />
-              </div>
-            </Tooltip>
-          )}
 
-          {!hideButtons?.prettify && (
-            <Tooltip title={"Prettify query"}>
-              <div className="vm-query-configurator-list-row__button">
-                <Button
-                  variant={"text"}
-                  color={"gray"}
-                  startIcon={<Prettify/>}
-                  onClick={async () => await handlePrettifyQuery(i)}
-                  className="prettify"
-                  ariaLabel="prettify the query"
-                />
-              </div>
-            </Tooltip>)}
+          <div className="vm-query-configurator-list-row-controls">
+            {onHideQuery && (
+              <Tooltip title={hideQuery.includes(i) ? "Enable query" : "Disable query"}>
+                <div className="vm-query-configurator-list-row-controls__button">
+                  <Button
+                    variant={"text"}
+                    color={"gray"}
+                    startIcon={hideQuery.includes(i) ? <VisibilityOffIcon/> : <VisibilityIcon/>}
+                    onClick={createHandlerHideQuery(i)}
+                    ariaLabel={hideQuery.includes(i) ? "Enable query" : "Disable query"}
+                  >
+                    {isMobile
+                      ? (hideQuery.includes(i) ? "Enable" : "Disable")
+                      : ""
+                    }
+                  </Button>
+                </div>
+              </Tooltip>
+            )}
 
-          {stateQuery.length > 1 && (
-            <Tooltip title="Remove Query">
-              <div className="vm-query-configurator-list-row__button">
-                <Button
-                  variant={"text"}
-                  color={"error"}
-                  startIcon={<DeleteIcon/>}
-                  onClick={createHandlerRemoveQuery(i)}
-                  ariaLabel="remove query"
-                />
-              </div>
-            </Tooltip>
-          )}
+            {!hideButtons?.prettify && (
+              <Tooltip title={"Prettify query"}>
+                <div className="vm-query-configurator-list-row-controls__button">
+                  <Button
+                    variant={"text"}
+                    color={"gray"}
+                    startIcon={<Prettify/>}
+                    onClick={async () => await handlePrettifyQuery(i)}
+                    className="prettify"
+                    ariaLabel="prettify the query"
+                  >
+                    {isMobile ? "Prettify" : ""}
+                  </Button>
+                </div>
+              </Tooltip>)}
+
+            {stateQuery.length > 1 && (
+              <Tooltip title="Remove Query">
+                <div className="vm-query-configurator-list-row-controls__button">
+                  <Button
+                    variant={"text"}
+                    color={"error"}
+                    startIcon={<DeleteIcon/>}
+                    onClick={createHandlerRemoveQuery(i)}
+                    ariaLabel="remove query"
+                  >
+                    {isMobile ? "Remove" : ""}
+                  </Button>
+                </div>
+              </Tooltip>
+            )}
+          </div>
         </div>
       ))}
     </div>

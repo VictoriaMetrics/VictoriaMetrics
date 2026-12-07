@@ -96,16 +96,18 @@ export const useFetchQuery = ({
       let isHistogramResult = false;
 
       for await (const url of fetchUrl) {
+        const urlObj = new URL(url);
 
+        const isEmptyExpr = !urlObj.searchParams.get("query")?.trim();
         const isHideQuery = hideQuery?.includes(counter - 1);
-        if (isHideQuery) {
-          tempErrors.push("");
+
+        if (isHideQuery || isEmptyExpr) {
+          tempErrors.push(isEmptyExpr && !isHideQuery ? ErrorTypes.validQuery : "");
           tempStats.push({});
           counter++;
           continue;
         }
 
-        const urlObj = new URL(url);
         const response = await fetch(`${urlObj.origin}${urlObj.pathname}`, {
           signal: controller.signal,
           method: "POST",
@@ -137,11 +139,14 @@ export const useFetchQuery = ({
 
           totalLength += resp.data.result.length;
         } else {
-          tempData.push({ metric: {}, values: [], group: counter } as MetricBase);
           const errorType = resp.errorType || ErrorTypes.unknownType;
           const errorMessage = resp?.error || resp?.message || "see console for more details";
           const error = [errorType, errorMessage].join(",\r\n");
+
+          tempData.push({ metric: {}, values: [], group: counter } as MetricBase);
           tempErrors.push(error);
+          tempStats.push({});
+
           console.error(`Fetch query error: ${errorType}`, resp);
         }
         counter++;
@@ -182,7 +187,7 @@ export const useFetchQuery = ({
   const throttledFetchData = useCallback(debounce(fetchData, 300), []);
 
   const fetchUrl = useMemo(() => {
-    const expr = (predefinedQuery ?? query).filter(Boolean);
+    const expr = (predefinedQuery ?? query);
     const displayChart = (display || displayType) === DisplayType.chart;
 
     if (!period || !serverUrl || !isValidHttpUrl(serverUrl) || !expr.length) return;
