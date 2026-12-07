@@ -109,10 +109,8 @@ func (r *Restore) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("cannot list src parts: %w", err)
 	}
-	for _, srcPart := range srcParts {
-		if !srcPart.IsLocalPathInsideDir(r.Dst.Dir) {
-			return fmt.Errorf("part file %s would be written outside storage directory %s", srcPart.Path, r.Dst.Dir)
-		}
+	if err := checkPartsInsideDir(r.Dst.Dir, srcParts); err != nil {
+		return err
 	}
 	if r.RestoreSince > 0 || r.RestorePartitions != nil {
 		if slices.ContainsFunc(srcParts, func(p common.Part) bool {

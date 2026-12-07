@@ -3,7 +3,14 @@
 package fs
 
 import (
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/VictoriaMetrics/metrics"
 	"golang.org/x/sys/unix"
+
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 )
 
 type statfs_t = unix.Statfs_t
@@ -62,4 +69,22 @@ func getFsType(path string) string {
 		fsName = fsn
 	}
 	return fsName
+}
+
+// vm_max_map_count is the per-process limit on memory-mapped areas. mmapFile fails when vm_mmapped_files gets close to it.
+var _ = metrics.NewGauge("vm_max_map_count", func() float64 {
+	n, err := getMaxMapCount()
+	if err != nil {
+		logger.Errorf("cannot read /proc/sys/vm/max_map_count: %s", err)
+		return 0
+	}
+	return float64(n)
+})
+
+func getMaxMapCount() (uint64, error) {
+	data, err := os.ReadFile("/proc/sys/vm/max_map_count")
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
 }
