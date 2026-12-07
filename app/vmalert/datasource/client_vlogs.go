@@ -30,8 +30,8 @@ func (c *Client) setVLogsRangeReqParams(r *http.Request, query string, start, en
 		r.URL.Path += "/select/logsql/stats_query_range"
 	}
 	// stats_query_range stamps each bucket with its start, so parseVLogsRangeResponse moves timestamps one step forward.
-	start = start.Add(-c.evaluationInterval)
-	end = end.Add(-c.evaluationInterval)
+	start = start.Add(-c.evaluationInterval.Truncate(time.Second))
+	end = end.Add(-c.evaluationInterval.Truncate(time.Second))
 	q := r.URL.Query()
 	q.Add("start", start.Format(time.RFC3339))
 	q.Add("end", end.Format(time.RFC3339))
