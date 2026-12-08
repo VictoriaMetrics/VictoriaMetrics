@@ -238,7 +238,7 @@ func MustOpenTable(path string, flushInterval time.Duration, flushCallback func(
 		stopCh:                make(chan struct{}),
 	}
 	tb.mergeIdx.Store(uint64(time.Now().UnixNano()))
-	tb.rawItems.init()
+	tb.rawItems.Init()
 	tb.startBackgroundWorkers()
 
 	return tb
@@ -523,7 +523,7 @@ func (tb *Table) UpdateMetrics(m *TableMetrics) {
 // The function ignores items with length exceeding maxInmemoryBlockSize.
 // It logs the ignored items, so users could notice and fix the issue.
 func (tb *Table) AddItems(items [][]byte) {
-	tb.rawItems.addItems(tb, items)
+	tb.rawItems.AddItems(tb, items)
 	tb.itemsAdded.Add(uint64(len(items)))
 	n := 0
 	for _, item := range items {
@@ -636,7 +636,7 @@ func (tb *Table) inmemoryPartsFlusher() {
 
 func (tb *Table) flushPendingItems(isFinal bool) {
 	tb.flushPendingItemsWG.Add(1)
-	tb.rawItems.flush(tb, isFinal)
+	tb.rawItems.Flush(tb, isFinal)
 	tb.flushPendingItemsWG.Done()
 }
 

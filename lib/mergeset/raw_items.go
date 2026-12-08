@@ -33,7 +33,7 @@ type rawItemsShards struct {
 	ibsToFlush     []*inmemoryBlock
 }
 
-func (riss *rawItemsShards) init() {
+func (riss *rawItemsShards) Init() {
 	riss.shards = make([]rawItemsShard, rawItemsShardsPerTable)
 }
 
@@ -45,7 +45,44 @@ func (riss *rawItemsShards) Len() int {
 	return n
 }
 
-func (riss *rawItemsShards) flush(tb *Table, isFinal bool) {
+func (riss *rawItemsShards) AddItems(tb *Table, items [][]byte) {
+	shards := riss.shards
+	shardsLen := uint32(len(shards))
+	for len(items) > 0 {
+		n := riss.shardIdx.Add(1)
+		idx := n % shardsLen
+		tailItems, ibsToFlush := shards[idx].AddItems(items)
+		riss.addIbsToFlush(tb, ibsToFlush)
+		items = tailItems
+	}
+}
+
+func (riss *rawItemsShards) addIbsToFlush(tb *Table, ibsToFlush []*inmemoryBlock) {
+	if len(ibsToFlush) == 0 {
+		return
+	}
+
+	var ibsToMerge []*inmemoryBlock
+
+	riss.ibsToFlushLock.Lock()
+	if len(riss.ibsToFlush) == 0 {
+		riss.updateFlushDeadline()
+	}
+	riss.ibsToFlush = append(riss.ibsToFlush, ibsToFlush...)
+	if len(riss.ibsToFlush) >= maxBlocksPerShard*cgroup.AvailableCPUs() {
+		ibsToMerge = riss.ibsToFlush
+		riss.ibsToFlush = nil
+	}
+	riss.ibsToFlushLock.Unlock()
+
+	tb.flushBlocksToInmemoryParts(ibsToMerge, false)
+}
+
+func (riss *rawItemsShards) updateFlushDeadline() {
+	riss.flushDeadlineMs.Store(time.Now().Add(pendingItemsFlushInterval).UnixMilli())
+}
+
+func (riss *rawItemsShards) Flush(tb *Table, isFinal bool) {
 	var dst []*inmemoryBlock
 
 	currentTimeMs := time.Now().UnixMilli()
@@ -84,43 +121,6 @@ func (ris *rawItemsShard) appendBlocksToFlush(dst []*inmemoryBlock, currentTimeM
 	return dst
 }
 
-func (riss *rawItemsShards) addItems(tb *Table, items [][]byte) {
-	shards := riss.shards
-	shardsLen := uint32(len(shards))
-	for len(items) > 0 {
-		n := riss.shardIdx.Add(1)
-		idx := n % shardsLen
-		tailItems, ibsToFlush := shards[idx].addItems(items)
-		riss.addIbsToFlush(tb, ibsToFlush)
-		items = tailItems
-	}
-}
-
-func (riss *rawItemsShards) addIbsToFlush(tb *Table, ibsToFlush []*inmemoryBlock) {
-	if len(ibsToFlush) == 0 {
-		return
-	}
-
-	var ibsToMerge []*inmemoryBlock
-
-	riss.ibsToFlushLock.Lock()
-	if len(riss.ibsToFlush) == 0 {
-		riss.updateFlushDeadline()
-	}
-	riss.ibsToFlush = append(riss.ibsToFlush, ibsToFlush...)
-	if len(riss.ibsToFlush) >= maxBlocksPerShard*cgroup.AvailableCPUs() {
-		ibsToMerge = riss.ibsToFlush
-		riss.ibsToFlush = nil
-	}
-	riss.ibsToFlushLock.Unlock()
-
-	tb.flushBlocksToInmemoryParts(ibsToMerge, false)
-}
-
-func (riss *rawItemsShards) updateFlushDeadline() {
-	riss.flushDeadlineMs.Store(time.Now().Add(pendingItemsFlushInterval).UnixMilli())
-}
-
 type rawItemsShardNopad struct {
 	flushDeadlineMs atomic.Int64
 
@@ -145,7 +145,7 @@ func (ris *rawItemsShard) Len() int {
 	return n
 }
 
-func (ris *rawItemsShard) addItems(items [][]byte) ([][]byte, []*inmemoryBlock) {
+func (ris *rawItemsShard) AddItems(items [][]byte) ([][]byte, []*inmemoryBlock) {
 	var ibsToFlush []*inmemoryBlock
 	var tailItems [][]byte
 
