@@ -556,6 +556,10 @@ func getLinesIterator() *linesIterator {
 
 func putLinesIterator(li *linesIterator) {
 	li.a = nil
+	clear(li.rows[:cap(li.rows)])
+	li.rows = li.rows[:0]
+	clear(li.tagsPool[:cap(li.tagsPool)])
+	li.tagsPool = li.tagsPool[:0]
 	linesIteratorPool.Put(li)
 }
 
