@@ -257,6 +257,8 @@ func TestRowsUnmarshalFailure(t *testing.T) {
 	f(`{"a", "b = "c"}`)
 	// empty metric name
 	f(`{"a"="ok"} 1`)
+	// missing value before a comment or exemplar with braces
+	f(`foo # {bar="baz"} 1`)
 }
 
 func TestRowsUnmarshalSuccess(t *testing.T) {
@@ -658,6 +660,45 @@ cassandra_token_ownership_ratio 78.9`, &Rows{
 				Timestamp: 0,
 			},
 		},
+	})
+
+	// Braces in trailing comment or exemplar for metric without labels
+	f(`foo 17 # {trace_id="abc"} 9.8`, &Rows{
+		Rows: []Row{{
+			Metric: "foo",
+			Value:  17,
+		}},
+	})
+	f(`foo 17 456#{} 9.8`, &Rows{
+		Rows: []Row{{
+			Metric:    "foo",
+			Value:     17,
+			Timestamp: 456000,
+		}},
+	})
+	f("foo\t17\t# comment with {", &Rows{
+		Rows: []Row{{
+			Metric: "foo",
+			Value:  17,
+		}},
+	})
+
+	// `#` char in metric name and braces in trailing comment
+	f(`foo#bar 17 # {trace_id="abc"} 9.8`, &Rows{
+		Rows: []Row{{
+			Metric: "foo#bar",
+			Value:  17,
+		}},
+	})
+	f(`foo#bar {baz="#{}"} 17 # {trace_id="abc"} 9.8`, &Rows{
+		Rows: []Row{{
+			Metric: "foo#bar",
+			Tags: []Tag{{
+				Key:   "baz",
+				Value: "#{}",
+			}},
+			Value: 17,
+		}},
 	})
 }
 
