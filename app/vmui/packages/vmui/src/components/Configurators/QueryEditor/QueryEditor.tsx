@@ -78,13 +78,13 @@ const QueryEditor: FC<QueryEditorProps> = ({
       show: stats?.executionTimeMsec,
       text: `${stats?.executionTimeMsec}ms`,
       icon: <ClockIcon />,
-      tooltip: "Time spent executing the query on the server"
+      tooltip: "Time spent by the server to execute the query"
     },
     {
       show: stats?.seriesFetched,
       text: `${stats?.seriesFetched} series fetched`,
       icon: <MetricIcon />,
-      tooltip: "Number of series that were fetched from database before filtering"
+      tooltip: "Approximate number of time series matched by the query’s selectors before aggregation or filtering by values"
     }
   ].filter((s) => s.show);
 
