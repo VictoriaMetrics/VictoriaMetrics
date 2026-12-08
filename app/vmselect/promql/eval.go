@@ -1946,10 +1946,22 @@ func evalRollupWithIncrementalAggregate(ctx context.Context, qt *querytracer.Tra
 ) ([]*timeseries, error) {
 	qt = qt.NewChild("rollup %s() with incremental aggregation %s() over %d series; rollupConfigs=%s", funcName, iafc.ae.Name, rss.Len(), rcs)
 	defer qt.Done()
+	preserveOrder := iafc.callbacks.keepOriginal && hasDeferredCounterReset(rcs)
 	var samplesScannedTotal atomic.Uint64
 	err := rss.RunParallel(ctx, qt, func(rs *netstorage.Result, workerID uint) error {
 		rs.Values, rs.Timestamps = dropStaleNaNs(funcName, rs.Values, rs.Timestamps)
 		preFunc(rs.Values, rs.Timestamps)
+		if preserveOrder {
+			ordered := make([]timeseries, len(rcs))
+			evalRollupConfigs(rcs, rs.Values, rs.Timestamps, func(idx int, rc *rollupConfig) {
+				samplesScanned := doRollupForTimeseries(funcName, keepMetricNames, rc, &ordered[idx], &rs.MetricName, rs.Values, rs.Timestamps, sharedTimestamps)
+				samplesScannedTotal.Add(samplesScanned)
+			})
+			for i := range ordered {
+				iafc.updateTimeseries(&ordered[i], workerID)
+			}
+			return nil
+		}
 		ts := getTimeseries()
 		defer putTimeseries(ts)
 		evalRollupConfigs(rcs, rs.Values, rs.Timestamps, func(_ int, rc *rollupConfig) {
