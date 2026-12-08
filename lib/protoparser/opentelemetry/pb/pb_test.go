@@ -1,6 +1,7 @@
 package pb
 
 import (
+	"math"
 	"reflect"
 	"testing"
 
@@ -163,4 +164,33 @@ func TestDecodeScopeMetrics(t *testing.T) {
 		"job":    "vm",
 		"label1": "value1",
 	})
+}
+
+func TestDecodeArrayNonFiniteDouble(t *testing.T) {
+	av := &AnyValue{ArrayValue: &ArrayValue{Values: []*AnyValue{
+		{DoubleValue: new(math.NaN())},
+		{DoubleValue: new(math.Inf(1))},
+		{DoubleValue: new(math.Inf(-1))},
+		{DoubleValue: new(1.5)},
+	}}}
+	md := &MetricsData{ResourceMetrics: []*ResourceMetrics{{ScopeMetrics: []*ScopeMetrics{{Metrics: []*Metric{{
+		Name: "m",
+		Gauge: &Gauge{DataPoints: []*NumberDataPoint{{
+			Attributes: []*KeyValue{{Key: "a", Value: av}},
+			IntValue:   new(int64(1)),
+		}}},
+	}}}}}}}
+
+	mp := &testMetricPusher{}
+	if err := DecodeMetricsData(md.MarshalProtobuf(nil), mp, DecodeMetricsOptions{}); err != nil {
+		t.Fatalf("DecodeMetricsData error: %v", err)
+	}
+	if len(mp.samples) != 1 || len(mp.samples[0].labels) != 1 {
+		t.Fatalf("unexpected samples: %+v", mp.samples)
+	}
+	got := mp.samples[0].labels[0].Value
+	want := `["NaN","+Inf","-Inf",1.5]`
+	if got != want {
+		t.Fatalf("unexpected array value; got %s; want %s", got, want)
+	}
 }

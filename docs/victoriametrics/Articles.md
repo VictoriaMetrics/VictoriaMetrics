@@ -124,6 +124,10 @@ See also [case studies](https://docs.victoriametrics.com/victoriametrics/casestu
 * [Monitoring Short-Lived Kubernetes Jobs at Scale](https://www.doit.com/blog/monitoring-short-lived-kubernetes-jobs-at-scale)
 * [Wrangling Telemetry at Scale: A Guide to Self-Hosted Observability](https://www.infoq.com/presentations/self-hosted-observability-stack-tradeoffs)
 * [VictoriaMetrics vs Prometheus: Differences & When to Switch](https://www.ivinco.com/blog/victoriametrics-vs-prometheus)
+* [Leaving prometheus-operator without breaking anything: a calm migration to Victoria Metrics](https://medium.com/@sam59510/leaving-prometheus-operator-without-breaking-anything-a-calm-migration-to-victoria-metrics-103685b0e96d)
+* [Sovereign observability with VictoriaMetrics: what I learned by running the architecture before proposing it](https://medium.com/@sam59510/sovereign-observability-with-victoriametrics-what-i-learned-by-running-the-architecture-before-f2d40c1e1190)
+* [Prometheus vs VictoriaMetrics: When the Default Stops Being the Answer](https://ankra.ai/blog/prometheus-vs-victoriametrics)
+* [VictoriaMetrics vs Prometheus for Long-Term Metrics](https://www.matthewswong.com/en/blog/victoriametrics-vs-prometheus-long-term/)
 
 ## Third-party articles and slides about VictoriaLogs
 
@@ -194,6 +198,7 @@ See [our guides](https://docs.victoriametrics.com/guides/) for the up-to-date gu
 * [Prometheus Monitoring: Functions, Subqueries, Operators, and Modifiers](https://victoriametrics.com/blog/prometheus-monitoring-function-operator-modifier/)
 * [Prometheus Alerting 101: Rules, Recording Rules, and Alertmanager](https://victoriametrics.com/blog/alerting-recording-rules-alertmanager/)
 * [Alerting Best Practices](https://victoriametrics.com/blog/alerting-best-practices/)
+* Interactive course [Observability 101: Metrics](https://labs.iximiuz.com/courses/observability-101)
 
 ### Other articles
 
