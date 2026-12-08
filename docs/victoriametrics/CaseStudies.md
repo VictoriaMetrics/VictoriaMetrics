@@ -268,7 +268,7 @@ Dig Security replaced a Prometheus server on EKS with VictoriaMetrics to reduce 
 By the numbers:
 
 - Ingestion rate: ~150K samples/s
-- Active time series: ~105Mil
++- Peak active time series over the last 24h: ~105Mil
 
 See [detailed case study](https://victoriametrics.com/case-studies/dig-security/).
 
