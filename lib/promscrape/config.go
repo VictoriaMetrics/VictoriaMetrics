@@ -1359,13 +1359,16 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 	if scrapeInterval > 0 && scrapeTimeout > scrapeInterval {
 		if swc.targetScrapeTimeoutLimitWarned.CompareAndSwap(false, true) {
 			source := func(configured, discovered, final string) string {
-				if final != discovered {
+				switch {
+				case final != discovered:
 					return "modified by target relabeling"
-				}
-				if metaLabels != nil && discovered != configured {
+				case discovered == configured:
+					return "inherited from job config"
+				case metaLabels == nil:
+					return "modified by static_configs"
+				default:
 					return "modified by service discovery"
 				}
-				return "inherit from job config"
 			}
 			logger.Warnf("target %q in job %q: __scrape_interval__=%s (%s), __scrape_timeout__=%s (%s); timeout exceeds interval, limiting scrape_timeout from %s to %s. "+
 				"This warning is logged only once per job; other targets in this job may also be affected. Check the job's scrape configuration, discovery labels, and target relabeling rules",
