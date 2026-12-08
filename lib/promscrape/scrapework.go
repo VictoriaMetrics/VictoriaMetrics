@@ -324,6 +324,7 @@ func (sw *scrapeWork) run(stopCh <-chan struct{}, globalStopCh <-chan struct{}) 
 	timer := timerpool.Get(time.Duration(randSleep))
 	var timestamp int64
 	var ticker *time.Ticker
+	var prevTick time.Time
 	select {
 	case <-stopCh:
 		timerpool.Put(timer)
@@ -331,7 +332,8 @@ func (sw *scrapeWork) run(stopCh <-chan struct{}, globalStopCh <-chan struct{}) 
 	case <-timer.C:
 		timerpool.Put(timer)
 		ticker = time.NewTicker(scrapeInterval)
-		timestamp = time.Now().UnixMilli()
+		prevTick = time.Now()
+		timestamp = prevTick.UnixMilli()
 		sw.scrapeAndLogError(timestamp, timestamp)
 	}
 	defer ticker.Stop()
@@ -369,6 +371,11 @@ func (sw *scrapeWork) run(stopCh <-chan struct{}, globalStopCh <-chan struct{}) 
 			}
 			return
 		case tt := <-ticker.C:
+			elapsedIntervals := int64(math.Round(float64(tt.Sub(prevTick)) / float64(scrapeInterval)))
+			if elapsedIntervals > 1 {
+				scrapesMissed.AddInt64(elapsedIntervals - 1)
+			}
+			prevTick = tt
 			t := tt.UnixMilli()
 			if d := math.Abs(float64(t - timestamp)); d > 0 && d/float64(scrapeInterval.Milliseconds()) > 0.1 {
 				// Too big jitter. Adjust timestamp
@@ -443,6 +450,7 @@ var (
 	scrapesSkippedBySampleLimit = metrics.NewCounter("vm_promscrape_scrapes_skipped_by_sample_limit_total")
 	scrapesSkippedByLabelLimit  = metrics.NewCounter("vm_promscrape_scrapes_skipped_by_label_limit_total")
 	scrapesFailed               = metrics.NewCounter("vm_promscrape_scrapes_failed_total")
+	scrapesMissed               = metrics.NewCounter("vm_promscrape_scrapes_missed_total")
 	pushDataDuration            = metrics.NewHistogram("vm_promscrape_push_data_duration_seconds")
 )
 

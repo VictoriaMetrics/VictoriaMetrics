@@ -195,6 +195,17 @@ func getPartsSize(parts []common.Part) uint64 {
 	return n
 }
 
+// checkPartsInsideDir rejects parts that would escape dir via `..`.
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/security/advisories/GHSA-pmpp-45mf-4rc3
+func checkPartsInsideDir(dir string, parts []common.Part) error {
+	for _, p := range parts {
+		if !p.IsLocalPathInsideDir(dir) {
+			return fmt.Errorf("refusing to write part %q outside destination directory %q", p.Path, dir)
+		}
+	}
+	return nil
+}
+
 // NewRemoteFS returns new remote fs from the given path.
 func NewRemoteFS(ctx context.Context, path string, extraTags map[string]string) (common.RemoteFS, error) {
 	m, err := flagutil.ParseJSONMap(*objectMetadata)
