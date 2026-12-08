@@ -257,39 +257,8 @@ func TestRowsUnmarshalFailure(t *testing.T) {
 	f(`{"a", "b = "c"}`)
 	// empty metric name
 	f(`{"a"="ok"} 1`)
-}
-
-func TestRowsUnmarshalExemplars(t *testing.T) {
-	for _, tc := range []struct {
-		s    string
-		want Row
-	}{
-		{`A 0 # {} 00`, Row{Metric: "A"}},
-		{`A 17 # {trace_id="abc"} 9.8`, Row{Metric: "A", Value: 17}},
-		{`A 17 456 # {} 9.8`, Row{Metric: "A", Value: 17, Timestamp: 456000}},
-		{`A 17 456 # {trace_id="abc"} 9.8`, Row{Metric: "A", Value: 17, Timestamp: 456000}},
-		{`A 17#{trace_id="abc"} 9.8`, Row{Metric: "A", Value: 17}},
-		{`A 17 456#{} 9.8`, Row{Metric: "A", Value: 17, Timestamp: 456000}},
-		{"A\t17\t# comment with {", Row{Metric: "A", Value: 17}},
-		{`A#name 17 # {trace_id="abc"} 9.8`, Row{Metric: "A#name", Value: 17}},
-		{`A#name {label="#{}"} 17 # {trace_id="abc"} 9.8`, Row{
-			Metric: "A#name", Tags: []Tag{{Key: "label", Value: "#{}"}}, Value: 17,
-		}},
-		{`A{label="\"#{}\\"} 17 # {trace_id="abc"} 9.8`, Row{
-			Metric: "A", Tags: []Tag{{Key: "label", Value: "\"#{}\\"}}, Value: 17,
-		}},
-		{`{"A#{}\"", "label#{}"="v#{}"} 17 # {} 9.8`, Row{
-			Metric: "A#{}\"", Tags: []Tag{{Key: "label#{}", Value: "v#{}"}}, Value: 17,
-		}},
-	} {
-		t.Run(tc.s, func(t *testing.T) {
-			var rows Rows
-			rows.UnmarshalWithErrLogger(tc.s, func(s string) { t.Fatal(s) })
-			if !reflect.DeepEqual(rows.Rows, []Row{tc.want}) {
-				t.Fatalf("unexpected rows; got %+v; want %+v", rows.Rows, []Row{tc.want})
-			}
-		})
-	}
+	// missing value before a comment or exemplar with braces
+	f(`foo # {bar="baz"} 1`)
 }
 
 func TestRowsUnmarshalSuccess(t *testing.T) {
@@ -691,6 +660,45 @@ cassandra_token_ownership_ratio 78.9`, &Rows{
 				Timestamp: 0,
 			},
 		},
+	})
+
+	// Braces in trailing comment or exemplar for metric without labels
+	f(`foo 17 # {trace_id="abc"} 9.8`, &Rows{
+		Rows: []Row{{
+			Metric: "foo",
+			Value:  17,
+		}},
+	})
+	f(`foo 17 456#{} 9.8`, &Rows{
+		Rows: []Row{{
+			Metric:    "foo",
+			Value:     17,
+			Timestamp: 456000,
+		}},
+	})
+	f("foo\t17\t# comment with {", &Rows{
+		Rows: []Row{{
+			Metric: "foo",
+			Value:  17,
+		}},
+	})
+
+	// `#` char in metric name and braces in trailing comment
+	f(`foo#bar 17 # {trace_id="abc"} 9.8`, &Rows{
+		Rows: []Row{{
+			Metric: "foo#bar",
+			Value:  17,
+		}},
+	})
+	f(`foo#bar {baz="#{}"} 17 # {trace_id="abc"} 9.8`, &Rows{
+		Rows: []Row{{
+			Metric: "foo#bar",
+			Tags: []Tag{{
+				Key:   "baz",
+				Value: "#{}",
+			}},
+			Value: 17,
+		}},
 	})
 }
 

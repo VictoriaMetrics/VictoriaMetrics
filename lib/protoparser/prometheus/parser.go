@@ -159,9 +159,9 @@ func (r *Row) unmarshal(s string, tagsPool []Tag, noEscapes bool) ([]Tag, error)
 	r.reset()
 	s = skipLeadingWhitespace(s)
 	n := strings.IndexByte(s, '{')
-	if n >= 0 {
+	if n >= 0 && strings.IndexByte(s[:n], '#') >= 0 {
 		// Ignore braces in trailing comments, but preserve '#' in metric names.
-		if i := nextWhitespace(s[:n]); i >= 0 && strings.Contains(s[i:n], "#") {
+		if i := nextWhitespace(s[:n]); i >= 0 && strings.IndexByte(s[i:n], '#') >= 0 {
 			n = -1
 		}
 	}
