@@ -2067,3 +2067,98 @@ func TestRollupChangesWithStaleness(t *testing.T) {
 		testRowsEqual(t, gotValues, rc.Timestamps, valuesExpected, timestampsExpected)
 	})
 }
+
+func TestAggrOverTimeMixedCounterResets(t *testing.T) {
+	// https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11769
+	// Series with a counter reset: 1 -> 5 -> 0 -> 2.
+	// Without isolating counter reset removal, min_over_time and max_over_time
+	// saw the reset-adjusted series (1, 5, 5, 7) and returned 1 and 7 instead of 0 and 5.
+	const (
+		start  = 1704067350000
+		end    = 1704067350000
+		step   = 30000
+		window = 300000
+	)
+	sharedTimestamps := []int64{start}
+	baseTimestamps := []int64{1704067230000, 1704067260000, 1704067290000, 1704067320000}
+	baseValues := []float64{1, 5, 0, 2}
+
+	evalQuery := func(t *testing.T, q string, wantDeferred bool) map[string]float64 {
+		t.Helper()
+		expr, err := metricsql.Parse(q)
+		if err != nil {
+			t.Fatalf("metricsql.Parse(%q) failed: %v", q, err)
+		}
+		preFunc, rcs, err := getRollupConfigs("aggr_over_time", rollupFake, expr, start, end, step, 1e4, window, 0, sharedTimestamps)
+		if err != nil {
+			t.Fatalf("getRollupConfigs(%q) failed: %v", q, err)
+		}
+		if got := hasDeferredCounterReset(rcs); got != wantDeferred {
+			t.Fatalf("hasDeferredCounterReset(%q) = %v, want %v", q, got, wantDeferred)
+		}
+
+		values := append([]float64(nil), baseValues...)
+		timestamps := append([]int64(nil), baseTimestamps...)
+		preFunc(values, timestamps)
+
+		ordered := make([]string, len(rcs))
+		got := make(map[string]float64, len(rcs))
+		evalRollupConfigs(rcs, values, timestamps, func(idx int, rc *rollupConfig) {
+			res, _ := rc.Do(nil, values, timestamps)
+			ordered[idx] = rc.TagValue
+			got[rc.TagValue] = res[0]
+		})
+		for i, rc := range rcs {
+			if ordered[i] != rc.TagValue {
+				t.Fatalf("order mismatch at %d: got %q, want %q", i, ordered[i], rc.TagValue)
+			}
+		}
+		return got
+	}
+
+	t.Run("mixed-raw-before-reset", func(t *testing.T) {
+		got := evalQuery(t, `aggr_over_time(("min_over_time", "max_over_time", "increase"), foo[5m])`, true)
+		if got["min_over_time"] != 0 {
+			t.Fatalf("min_over_time = %v, want 0", got["min_over_time"])
+		}
+		if got["max_over_time"] != 5 {
+			t.Fatalf("max_over_time = %v, want 5", got["max_over_time"])
+		}
+		if got["increase"] != 7 {
+			t.Fatalf("increase = %v, want 7", got["increase"])
+		}
+	})
+
+	t.Run("mixed-reset-before-raw", func(t *testing.T) {
+		got := evalQuery(t, `aggr_over_time(("increase", "min_over_time", "max_over_time"), foo[5m])`, true)
+		if got["min_over_time"] != 0 {
+			t.Fatalf("min_over_time = %v, want 0", got["min_over_time"])
+		}
+		if got["max_over_time"] != 5 {
+			t.Fatalf("max_over_time = %v, want 5", got["max_over_time"])
+		}
+		if got["increase"] != 7 {
+			t.Fatalf("increase = %v, want 7", got["increase"])
+		}
+	})
+
+	t.Run("all-reset", func(t *testing.T) {
+		got := evalQuery(t, `aggr_over_time(("increase", "rate"), foo[5m])`, false)
+		if got["increase"] != 7 {
+			t.Fatalf("increase = %v, want 7", got["increase"])
+		}
+		if math.IsNaN(got["rate"]) || got["rate"] <= 0 {
+			t.Fatalf("rate = %v, want > 0", got["rate"])
+		}
+	})
+
+	t.Run("all-raw", func(t *testing.T) {
+		got := evalQuery(t, `aggr_over_time(("min_over_time", "max_over_time"), foo[5m])`, false)
+		if got["min_over_time"] != 0 {
+			t.Fatalf("min_over_time = %v, want 0", got["min_over_time"])
+		}
+		if got["max_over_time"] != 5 {
+			t.Fatalf("max_over_time = %v, want 5", got["max_over_time"])
+		}
+	})
+}

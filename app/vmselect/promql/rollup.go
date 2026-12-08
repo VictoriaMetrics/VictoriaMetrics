@@ -496,15 +496,28 @@ func getRollupConfigs(funcName string, rf rollupFunc, expr metricsql.Expr, start
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid args to %s: %w", expr.AppendString(nil), err)
 		}
+		hasRaw := false
+		hasReset := false
 		for _, aggrFuncName := range aggrFuncNames {
-			if rollupFuncsRemoveCounterResets[aggrFuncName] {
-				// There is no need to save the previous preFunc, since it is either empty or the same.
-				preFunc = func(values []float64, timestamps []int64) {
-					removeCounterResets(values, timestamps, stalenessInterval)
-				}
-			}
 			rf := rollupAggrFuncs[aggrFuncName]
-			rcs = append(rcs, newRollupConfig(rf, aggrFuncName))
+			rc := newRollupConfig(rf, aggrFuncName)
+			if rollupFuncsRemoveCounterResets[aggrFuncName] {
+				rc.removeCounterResets = true
+				rc.stalenessInterval = stalenessInterval
+				hasReset = true
+			} else {
+				hasRaw = true
+			}
+			rcs = append(rcs, rc)
+		}
+		if hasReset && !hasRaw {
+			// All aggregate functions require counter reset removal, so apply it once in preFunc.
+			for _, rc := range rcs {
+				rc.removeCounterResets = false
+			}
+			preFunc = func(values []float64, timestamps []int64) {
+				removeCounterResets(values, timestamps, stalenessInterval)
+			}
 		}
 	default:
 		rcs = append(rcs, newRollupConfig(rf, ""))
@@ -603,6 +616,49 @@ type rollupConfig struct {
 	//
 	// If zero, then it is considered that Func scans all the samples passed to it.
 	samplesScannedPerCall int
+
+	// Whether removeCounterResets must be applied before evaluating this config
+	// when aggr_over_time mixes raw-value and counter-reset rollup functions.
+	removeCounterResets bool
+
+	// Staleness interval passed to removeCounterResets when removeCounterResets is true.
+	stalenessInterval int64
+}
+
+func hasDeferredCounterReset(rcs []*rollupConfig) bool {
+	for _, rc := range rcs {
+		if rc.removeCounterResets {
+			return true
+		}
+	}
+	return false
+}
+
+// evalRollupConfigs evaluates each rc in rcs via evalFn.
+// When rcs mixes raw-value and counter-reset configs (from aggr_over_time),
+// raw-value configs run first on the original values, then removeCounterResets
+// runs once in place before counter-reset configs run.
+func evalRollupConfigs(rcs []*rollupConfig, values []float64, timestamps []int64, evalFn func(idx int, rc *rollupConfig)) {
+	var stalenessInterval int64
+	hasDeferredReset := false
+	for i, rc := range rcs {
+		if rc.removeCounterResets {
+			hasDeferredReset = true
+			stalenessInterval = rc.stalenessInterval
+			continue
+		}
+		evalFn(i, rc)
+	}
+	if !hasDeferredReset {
+		return
+	}
+	removeCounterResets(values, timestamps, stalenessInterval)
+	for i, rc := range rcs {
+		if !rc.removeCounterResets {
+			continue
+		}
+		evalFn(i, rc)
+	}
 }
 
 func (rc *rollupConfig) getTimestamps() []int64 {

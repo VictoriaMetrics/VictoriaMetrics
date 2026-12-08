@@ -1076,9 +1076,23 @@ func evalRollupFuncWithSubquery(qt *querytracer.Tracer, ec *EvalConfig, funcName
 	tsw := getTimeseriesByWorkerID()
 	defer putTimeseriesByWorkerID(tsw)
 	seriesByWorkerID := tsw.byWorkerID
+	deferredReset := hasDeferredCounterReset(rcs)
 	doParallel(tssSQ, func(tsSQ *timeseries, values []float64, timestamps []int64, workerID uint) ([]float64, []int64) {
 		values, timestamps = removeNanValues(values[:0], timestamps[:0], tsSQ.Values, tsSQ.Timestamps)
 		preFunc(values, timestamps)
+		if deferredReset {
+			workerTss := seriesByWorkerID[workerID].tss
+			base := len(workerTss)
+			workerTss = append(workerTss, make([]*timeseries, len(rcs))...)
+			evalRollupConfigs(rcs, values, timestamps, func(idx int, rc *rollupConfig) {
+				var ts timeseries
+				samplesScanned := doRollupForTimeseries(funcName, keepMetricNames, rc, &ts, &tsSQ.MetricName, values, timestamps, sharedTimestamps)
+				samplesScannedTotal.Add(samplesScanned)
+				workerTss[base+idx] = &ts
+			})
+			seriesByWorkerID[workerID].tss = workerTss
+			return values, timestamps
+		}
 		for _, rc := range rcs {
 			if tsm := newTimeseriesMap(funcName, keepMetricNames, sharedTimestamps, &tsSQ.MetricName); tsm != nil {
 				samplesScanned := rc.DoTimeseriesMap(tsm, values, timestamps)
@@ -1938,14 +1952,14 @@ func evalRollupWithIncrementalAggregate(ctx context.Context, qt *querytracer.Tra
 		preFunc(rs.Values, rs.Timestamps)
 		ts := getTimeseries()
 		defer putTimeseries(ts)
-		for _, rc := range rcs {
+		evalRollupConfigs(rcs, rs.Values, rs.Timestamps, func(_ int, rc *rollupConfig) {
 			if tsm := newTimeseriesMap(funcName, keepMetricNames, sharedTimestamps, &rs.MetricName); tsm != nil {
 				samplesScanned := rc.DoTimeseriesMap(tsm, rs.Values, rs.Timestamps)
 				for _, ts := range tsm.m {
 					iafc.updateTimeseries(ts, workerID)
 				}
 				samplesScannedTotal.Add(samplesScanned)
-				continue
+				return
 			}
 			ts.Reset()
 			samplesScanned := doRollupForTimeseries(funcName, keepMetricNames, rc, ts, &rs.MetricName, rs.Values, rs.Timestamps, sharedTimestamps)
@@ -1955,7 +1969,7 @@ func evalRollupWithIncrementalAggregate(ctx context.Context, qt *querytracer.Tra
 			// ts.Timestamps points to sharedTimestamps. Zero it, so it can be reused.
 			ts.Timestamps = nil
 			ts.denyReuse = false
-		}
+		})
 		return nil
 	})
 	if err != nil {
@@ -1978,9 +1992,23 @@ func evalRollupNoIncrementalAggregate(ctx context.Context, qt *querytracer.Trace
 	defer putTimeseriesByWorkerID(tsw)
 	seriesByWorkerID := tsw.byWorkerID
 	seriesLen := rss.Len()
+	deferredReset := hasDeferredCounterReset(rcs)
 	err := rss.RunParallel(ctx, qt, func(rs *netstorage.Result, workerID uint) error {
 		rs.Values, rs.Timestamps = dropStaleNaNs(funcName, rs.Values, rs.Timestamps)
 		preFunc(rs.Values, rs.Timestamps)
+		if deferredReset {
+			workerTss := seriesByWorkerID[workerID].tss
+			base := len(workerTss)
+			workerTss = append(workerTss, make([]*timeseries, len(rcs))...)
+			evalRollupConfigs(rcs, rs.Values, rs.Timestamps, func(idx int, rc *rollupConfig) {
+				var ts timeseries
+				samplesScanned := doRollupForTimeseries(funcName, keepMetricNames, rc, &ts, &rs.MetricName, rs.Values, rs.Timestamps, sharedTimestamps)
+				samplesScannedTotal.Add(samplesScanned)
+				workerTss[base+idx] = &ts
+			})
+			seriesByWorkerID[workerID].tss = workerTss
+			return nil
+		}
 		for _, rc := range rcs {
 			if tsm := newTimeseriesMap(funcName, keepMetricNames, sharedTimestamps, &rs.MetricName); tsm != nil {
 				samplesScanned := rc.DoTimeseriesMap(tsm, rs.Values, rs.Timestamps)
