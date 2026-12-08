@@ -22,7 +22,7 @@ var rawItemsShardsPerTable = func() int {
 }()
 
 // rawItemsShards is a temporary inmemory storage designed to quickly accumulate
-// ingested raw items and them flush them as the storage gets full (see
+// ingested raw items and then flush them as the storage gets full (see
 // AddItems()). The items can also be flushed at any moment with Flush() method.
 //
 // The storage must be initialized before use by calling Init() method.
