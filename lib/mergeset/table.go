@@ -1407,7 +1407,7 @@ func (tb *Table) swapSrcWithDstParts(pws []*partWrapper, pwNew *partWrapper, dst
 		}
 	}()
 
-	// Update inmemoryPartsLimitCh accordingly to the number of the remaining in-memory parts.
+	// Release the slots of the merged parts except one, which is kept for the new in-memory part.
 	inmemoryPartsToRelease := removedInmemoryParts
 	if dstPartType == partInmemory {
 		inmemoryPartsToRelease--
