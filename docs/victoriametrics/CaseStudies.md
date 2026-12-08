@@ -319,7 +319,7 @@ As a result of the migration, DreamHost achieved an 80% reduction in memory usag
 By the numbers:
 
 - Ingestion rate: ~450K samples/s
-- Active time series: ~76Mil
+- Active time series: ~76M
 
 See [detailed case study](https://victoriametrics.com/blog/dreamhost-case-study/).
 
