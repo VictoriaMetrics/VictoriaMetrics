@@ -187,3 +187,48 @@ func compareValues(vs1, vs2 []float64) error {
 	}
 	return nil
 }
+
+func TestIncrementalAggrLimitKeepsAllSeriesOfAcceptedGroups(t *testing.T) {
+	if netstorage.MaxWorkers() < 2 {
+		t.Skip("the test requires at least 2 workers")
+	}
+
+	timestamps := []int64{100e3}
+	newSeries := func(job, instance string, value float64) *timeseries {
+		ts := &timeseries{
+			Timestamps: timestamps,
+			Values:     []float64{value},
+		}
+		ts.MetricName.MetricGroup = []byte("m")
+		ts.MetricName.AddTag("job", job)
+		ts.MetricName.AddTag("instance", instance)
+		return ts
+	}
+
+	ae := &metricsql.AggrFuncExpr{
+		Name: "sum",
+		Modifier: metricsql.ModifierExpr{
+			Op:   "by",
+			Args: []string{"job"},
+		},
+		Limit: 1,
+	}
+	iafc := newIncrementalAggrFuncContext(ae, getIncrementalAggrFuncCallbacks("sum"))
+
+	// The first worker accepts the group job="a".
+	iafc.updateTimeseries(newSeries("a", "1", 1), 0)
+	// The second worker sees the group job="b" before the second series of the group job="a".
+	// The group job="b" must be dropped because of the limit, while the series for job="a" must be kept.
+	iafc.updateTimeseries(newSeries("b", "1", 100), 1)
+	iafc.updateTimeseries(newSeries("a", "2", 10), 1)
+
+	tssActual := iafc.finalizeTimeseries()
+	tsExpected := &timeseries{
+		Timestamps: timestamps,
+		Values:     []float64{11},
+	}
+	tsExpected.MetricName.AddTag("job", "a")
+	if err := expectTimeseriesEqual(tssActual, []*timeseries{tsExpected}); err != nil {
+		t.Fatalf("unexpected result: %s; tssActual=%v", err, tssActual)
+	}
+}
