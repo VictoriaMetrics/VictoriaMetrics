@@ -21,6 +21,20 @@ var rawItemsShardsPerTable = func() int {
 	return cpus * multiplier
 }()
 
+// rawItemsShards is a temporary inmemory storage designed to quickly accumulate
+// ingested raw items and them flush them as the storage gets full (see
+// AddItems()). The items can also be flushed at any moment with Flush() method.
+//
+// The storage must be initialized before use by calling Init() method.
+//
+// The storage is sharded to reduce lock contention. The number of shards can be
+// 16*numCPUs at most (see rawItemsShardsPerTable).
+//
+// Each shard stores raw items in the form of inmemoryBlocks (ibs) and has
+// limited capacity: maxInmemoryBlockSize * maxBlocksPerShard. Once a shard is
+// full its ibs are moved to the ibsToFlush storage (shared by all shards). Once
+// ibsToFlush is full (maxBlocksPerShard * numCPUs), the blocks are flushed by
+// calling flush() callback.
 type rawItemsShards struct {
 	flushDeadlineMs atomic.Int64
 
