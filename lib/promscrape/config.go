@@ -1233,6 +1233,8 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 	defer promutil.PutLabels(labels)
 
 	mergeLabels(labels, swc, target, extraLabels, metaLabels)
+	discoveredInterval := labels.Get("__scrape_interval__")
+	discoveredTimeout := labels.Get("__scrape_timeout__")
 	var originalLabels *compressedLabels
 	if !*dropOriginalLabels {
 		originalLabels = newCompressedLabels(labels)
@@ -1283,26 +1285,22 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 
 	// Read __scrape_interval__ and __scrape_timeout__ from labels.
 	scrapeInterval := swc.scrapeInterval
-	if s := labels.Get("__scrape_interval__"); len(s) > 0 {
-		d, err := timeutil.ParseDuration(s)
+	finalScrapeInterval := labels.Get("__scrape_interval__")
+	if finalScrapeInterval != "" {
+		d, err := timeutil.ParseDuration(finalScrapeInterval)
 		if err != nil {
-			return nil, fmt.Errorf("cannot parse __scrape_interval__=%q: %w", s, err)
+			return nil, fmt.Errorf("cannot parse __scrape_interval__=%q: %w", finalScrapeInterval, err)
 		}
 		scrapeInterval = d
 	}
 	scrapeTimeout := swc.scrapeTimeout
-	if s := labels.Get("__scrape_timeout__"); len(s) > 0 {
-		d, err := timeutil.ParseDuration(s)
+	finalScrapeTimeout := labels.Get("__scrape_timeout__")
+	if finalScrapeTimeout != "" {
+		d, err := timeutil.ParseDuration(finalScrapeTimeout)
 		if err != nil {
-			return nil, fmt.Errorf("cannot parse __scrape_timeout__=%q: %w", s, err)
+			return nil, fmt.Errorf("cannot parse __scrape_timeout__=%q: %w", finalScrapeTimeout, err)
 		}
 		scrapeTimeout = d
-	}
-	if scrapeInterval > 0 && scrapeTimeout > scrapeInterval {
-		if swc.targetScrapeTimeoutLimitWarned.CompareAndSwap(false, true) {
-			logger.Warnf("scrape_timeout exceeds scrape_interval for some targets in scrape job %q after service discovery and relabeling. Limiting scrape_timeout to scrape_interval. Check the discovery labels and relabel_configs", swc.jobName)
-		}
-		scrapeTimeout = scrapeInterval
 	}
 	// Read max_scrape_size option from __max_scrape_size__ label.
 	targetMaxScrapeSize := swc.maxScrapeSize
@@ -1357,6 +1355,25 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 	}
 	// Read __unix_socket__ option from __unix_socket__ label.
 	unixSocket := labels.Get("__unix_socket__")
+
+	if scrapeInterval > 0 && scrapeTimeout > scrapeInterval {
+		if swc.targetScrapeTimeoutLimitWarned.CompareAndSwap(false, true) {
+			source := func(configured, discovered, final string) string {
+				if final != discovered {
+					return "modified by target relabeling"
+				}
+				if metaLabels != nil && discovered != configured {
+					return "modified by service discovery"
+				}
+				return "inherit from job config"
+			}
+			logger.Warnf("target %q in job %q: __scrape_interval__=%s (%s), __scrape_timeout__=%s (%s); timeout exceeds interval, limiting scrape_timeout from %s to %s. "+
+				"This warning is logged only once per job; other targets in this job may also be affected. Check the job's scrape configuration, discovery labels, and target relabeling rules",
+				address, swc.jobName, scrapeInterval, source(swc.scrapeIntervalString, discoveredInterval, finalScrapeInterval),
+				scrapeTimeout, source(swc.scrapeTimeoutString, discoveredTimeout, finalScrapeTimeout), scrapeTimeout, scrapeInterval)
+		}
+		scrapeTimeout = scrapeInterval
+	}
 
 	// Remove labels with "__" prefix according to https://www.robustperception.io/life-of-a-label/
 	labels.RemoveLabelsWithDoubleUnderscorePrefix()
