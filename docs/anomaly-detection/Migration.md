@@ -67,6 +67,7 @@ Read each row as **source persisted state → target runtime**. The upgrade and 
 
 | Source state | Target runtime | Action and compatibility boundary |
 | --- | --- | --- |
+| v1.33.1 | v1.33.2 | Persisted formats and state remain compatible. No upgrade-only refit is required. |
 | v1.33.0 | v1.33.1 | Persisted formats remain readable. Refit models trained on unaligned or mixed-phase timestamps. See [reader alignment](#breaking-and-configuration-changes). |
 | v1.32.0 | v1.33.0 | Reuse compatible built-in model state and data dumps. No upgrade-only refit is required. Temporal Envelope warm-up fixes apply as inference continues. Review [licensing](#eula-based-licensing) and [configuration changes](#stateless-mode). |
 | v1.31.1 | v1.32.0 | Existing compatible state remains readable, including raw Temporal Envelope snapshots. Switching Envelope `model_version` requires a fresh fit. Refit models with previously affected trends and multivariate `auto` models that learned review/score metadata columns. |
@@ -95,6 +96,7 @@ Read each row as **source persisted state → target runtime**. The upgrade and 
 
 | Source state | Target runtime | Action and compatibility boundary |
 | --- | --- | --- |
+| v1.33.2 | v1.33.1 | Persisted formats are unchanged, but the older executable may reject newer state provenance. Plan refitting or restore a pre-upgrade snapshot. Do not rewrite provenance. |
 | v1.33.1 | v1.33.0 | The older executable may reject newer state provenance even though formats are unchanged. Plan refitting or restore a pre-upgrade snapshot. Do not rewrite provenance. Reader window/grid semantics revert. |
 | v1.33.0 | v1.32.0 | Reinitialize/refit on rollback: the older runtime does not recognize v1.33.0 state provenance. Restore [valid licensing](#eula-based-licensing) and remove or adapt [unsupported holiday configuration](#stateless-mode). |
 | v1.32.0 | v1.31.1 or earlier | Reinitialize/refit on rollback: older runtimes do not recognize the newer provenance, compressed Temporal Envelope snapshots or the v2 implementation. Remove unsupported configuration options. |

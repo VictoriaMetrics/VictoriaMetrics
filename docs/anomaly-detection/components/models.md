@@ -1935,7 +1935,7 @@ See the [component configuration reference](https://docs.victoriametrics.com/ano
 Pull the `vmanomaly` image:
 
 ```sh
-docker pull victoriametrics/vmanomaly:v1.33.1
+docker pull victoriametrics/vmanomaly:v1.33.2
 ```
 
 Mount the module at `/vmanomaly/src/model/custom.py`, which matches the configured import path `model.custom.CustomModel`. Validate the complete configuration with `--dryRun` before starting the long-running service.
@@ -1944,7 +1944,7 @@ Mount the module at `/vmanomaly/src/model/custom.py`, which matches the configur
 docker run --rm \
   -v "$PWD/custom_model.py:/vmanomaly/src/model/custom.py:ro" \
   -v "$PWD/config.yaml:/config.yaml:ro" \
-  victoriametrics/vmanomaly:v1.33.1 \
+  victoriametrics/vmanomaly:v1.33.2 \
   /config.yaml \
   -eula \
   --dryRun
