@@ -219,7 +219,6 @@ func TestGetInmemoryBlockWithZeroSizeBlock(t *testing.T) {
 	}
 
 	// iterate 4 times in order to place block into the cache
-	// storage caches it after 2 missed requests according to the flag blockcache.missesBeforeCaching=2
 	for i := range 4 {
 		if _, err := ps.getInmemoryBlock(&ps.bhs[1]); err != nil {
 			t.Fatalf("cannot load non-empty block at iteration %d: %s", i, err)

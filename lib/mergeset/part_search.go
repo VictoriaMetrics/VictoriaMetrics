@@ -5,10 +5,10 @@ import (
 	"io"
 	"sort"
 
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/blockcache"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/s3fifoblockcache"
 )
 
 type partSearch struct {
@@ -286,7 +286,7 @@ func (ps *partSearch) nextBHS() error {
 	}
 	mr := &ps.mrs[0]
 	ps.mrs = ps.mrs[1:]
-	idxbKey := blockcache.Key{
+	idxbKey := s3fifoblockcache.Key{
 		Part:   ps.p,
 		Offset: mr.indexBlockOffset,
 	}
@@ -339,7 +339,7 @@ func (ps *partSearch) getInmemoryBlock(bh *blockHeader) (*inmemoryBlock, error) 
 		ib.unmarshalSingleItem(bh.commonPrefix, bh.firstItem, bh.marshalType)
 		return ib, nil
 	}
-	ibKey := blockcache.Key{
+	ibKey := s3fifoblockcache.Key{
 		Part:   ps.p,
 		Offset: bh.itemsBlockOffset,
 	}

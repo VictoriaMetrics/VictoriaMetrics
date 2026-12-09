@@ -1,0 +1,218 @@
+# Local test stand for lib/blockcache (LRU + missesBeforeCaching) vs lib/s3fifoblockcache (S3-FIFO), single-node version.
+#
+# Build the single-node binary from this branch first (from the repo root):
+#   make victoria-metrics-linux-arm64 && mv bin/victoria-metrics-linux-arm64 bin/victoria-metrics-s3fifo-linux-arm64
+#
+# Query test (vmalert steady load + one-off heavy queries), no churn:
+#   docker compose --profile query up -d
+#
+# Ingestion only (set --scrapeConfigUpdatePercent below to enable churn):
+#   docker compose up -d
+#
+# Clean up, including the storage data:
+#   docker compose --profile query down -v
+#
+# vmagent writes every sample to both nodes, and each node gets its own identical vmalert, so the only difference
+# between the nodes is the block cache implementation. Compare per node:
+#   vm_cache_requests_total, vm_cache_misses_total, vm_cache_size_bytes
+#     for type=~"storage/indexBlocks|indexdb/indexBlocks|indexdb/dataBlocks|indexdb/dataBlocksSparse"
+#   process_cpu_seconds_total, vmalert_iteration_duration_seconds
+#
+# Host ports (add them to the local vmagent scrape config):
+#   8428  victoria-metrics-baseline   stock v1.158.0 (lib/blockcache)
+#   8528  victoria-metrics-s3fifo     this branch (lib/s3fifoblockcache)
+#   8980  vmalert-baseline
+#   8981  vmalert-s3fifo
+#   8529  vmagent (load generator)
+
+x-victoria-metrics-common: &victoria-metrics-common
+  image: 'victoriametrics/victoria-metrics:v1.158.0'
+  command:
+    - '-storageDataPath=/victoria-metrics-data'
+    # All the 2M series must fit, so the ingestion doesn't depend on the tsid cache.
+    - '-storage.cacheSizeStorageTSID=512MiB'
+    # ~106 bytes per name, so 128MiB holds ~1.26M of 2M names. The steady query working set (~300k series) fits,
+    # while the wipe query reading all the series doesn't, so it falls back to indexdb and reads indexdb/dataBlocks.
+    - '-storage.cacheSizeStorageMetricName=128MiB'
+    # storage/indexBlocks has no size flag, it is 10% of -memory.allowedBytes: 2GiB -> ~205MiB.
+    # With 1GiB (~102MiB) it missed 35% of requests on both nodes, so the steady working set didn't fit.
+    # This also grows the caches without size flags the same way on both nodes:
+    # storage/metricIDs, storage/regexps, storage/regexpPrefixes, indexdb/tagFiltersLoops.
+    - '-memory.allowedBytes=2GiB'
+    # Pin the other block caches to their sizes with -memory.allowedBytes=1GiB.
+    - '-storage.cacheSizeIndexDBIndexBlocks=102MiB'
+    - '-storage.cacheSizeIndexDBDataBlocksSparse=51MiB'
+    - '-storage.cacheSizeIndexDBTagFilters=32MiB'
+    # The steady working set should fit, while the wipe query should not.
+    - '-storage.cacheSizeIndexDBDataBlocks=64MiB'
+    # The one-off query reads millions of series.
+    - '-search.maxUniqueTimeseries=10000000'
+    - '-search.maxQueryDuration=5m'
+    # Many steady rules run concurrently, the default is 2x CPUs.
+    - '-search.maxConcurrentRequests=16'
+  deploy:
+    resources:
+      limits:
+        cpus: '4.0'
+        memory: '4G'
+  restart: unless-stopped
+
+services:
+  victoria-metrics-baseline:
+    <<: *victoria-metrics-common
+    volumes:
+      - 'victoria-metrics-baseline:/victoria-metrics-data'
+    ports:
+      - '8428:8428'
+
+  # Runs the branch build (bin/victoria-metrics-s3fifo-linux-arm64) in the stock image.
+  victoria-metrics-s3fifo:
+    <<: *victoria-metrics-common
+    entrypoint: ['/victoria-metrics-s3fifo']
+    volumes:
+      - 'victoria-metrics-s3fifo:/victoria-metrics-data'
+      - '../bin/victoria-metrics-s3fifo-linux-arm64:/victoria-metrics-s3fifo:ro'
+    ports:
+      - '8528:8428'
+
+  # Steady query load, one vmalert per node. Its working set should stay in the caches.
+  vmalert-baseline: &vmalert
+    profiles: ['query']
+    image: 'victoriametrics/vmalert:v1.158.0'
+    command:
+      - '-datasource.url=http://victoria-metrics-baseline:8428'
+      - '-remoteWrite.url=http://victoria-metrics-baseline:8428'
+      - '-rule=/etc/vmalert/rules.yml'
+    volumes:
+      - './vmalert-rules.yml:/etc/vmalert/rules.yml:ro'
+    ports:
+      # 8880 is used by the local vmalert.
+      - '8980:8880'
+    depends_on:
+      - victoria-metrics-baseline
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: '256M'
+    restart: unless-stopped
+
+  vmalert-s3fifo:
+    <<: *vmalert
+    command:
+      - '-datasource.url=http://victoria-metrics-s3fifo:8428'
+      - '-remoteWrite.url=http://victoria-metrics-s3fifo:8428'
+      - '-rule=/etc/vmalert/rules.yml'
+    ports:
+      - '8981:8880'
+    depends_on:
+      - victoria-metrics-s3fifo
+
+  # Cache wiper: a one-off query reading all the series on both nodes at the same time,
+  # then a 3 minutes pause, so the steady load recovers in between.
+  oneoff-query:
+    profiles: ['query']
+    image: 'curlimages/curl:8.11.1'
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        sleep 60
+        while true; do
+          for node in victoria-metrics-baseline victoria-metrics-s3fifo; do
+            curl -s -o /dev/null -w "$$(date -u +%FT%TZ) $$node code=%{http_code} time=%{time_total}s\n" \
+              http://$$node:8428/api/v1/query \
+              --data-urlencode 'query=count({__name__=~".+"})' \
+              -d nocache=1 &
+          done
+          wait
+          sleep 180
+        done
+    depends_on:
+      - victoria-metrics-baseline
+      - victoria-metrics-s3fifo
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: '32M'
+    restart: unless-stopped
+
+  node-exporter:
+    image: 'prom/node-exporter:v1.10.2'
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: '64M'
+    restart: unless-stopped
+
+  nginx:
+    image: 'nginx:1.31.8-alpine-slim'
+    command: ['nginx', '-c', '/opt/nginx/nginx.conf']
+    volumes:
+      - './nginx.conf:/opt/nginx/nginx.conf:ro'
+    tmpfs:
+      - '/tmp/nginx/client_temp'
+    depends_on:
+      - node-exporter
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: '128M'
+    restart: unless-stopped
+
+  vmagent:
+    image: 'victoriametrics/vmagent:v1.158.0'
+    command:
+      - '-promscrape.config=http://localhost:8436/api/v1/config'
+      # Must be smaller than vmagent-config-updater -scrapeConfigUpdateInterval, so every churn wave is picked up.
+      - '-promscrape.configCheckInterval=15s'
+      - '-promscrape.disableCompression'
+      - '-promscrape.noStaleMarkers'
+      # Every sample is sent to both nodes.
+      - '-remoteWrite.url=http://victoria-metrics-baseline:8428/api/v1/write'
+      - '-remoteWrite.url=http://victoria-metrics-s3fifo:8428/api/v1/write'
+      - '-remoteWrite.tmpDataPath=/vmagent-data'
+      - '-remoteWrite.maxDiskUsagePerURL=100MiB'
+    volumes:
+      - 'vmagent:/vmagent-data'
+    # Shares the network namespace with the config updater, so the scrape config is fetched from localhost.
+    # vmagent exits if the config is unavailable at start, so the updater owns the namespace and the ports.
+    network_mode: 'service:vmagent-config-updater'
+    depends_on:
+      - vmagent-config-updater
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: '2G'
+    restart: unless-stopped
+
+  # Generates -targetsCount scrape targets pointing to nginx and replaces -scrapeConfigUpdatePercent of them
+  # (i.e. creates new series) every -scrapeConfigUpdateInterval.
+  vmagent-config-updater:
+    image: 'victoriametrics/vmagent-config-updater:v2.1.0'
+    command:
+      - '--httpListenAddr=:8436'
+      # ~1400 series per target: 143 -> 200k, 429 -> 600k, 571 -> 800k, 857 -> 1.2M, 1429 -> 2M active series.
+      - '--targetsCount=1429'
+      - '--targetAddr=nginx:9102'
+      - '--scrapeInterval=10s'
+      # No churn for the query test.
+      - '--scrapeConfigUpdatePercent=0'
+      - '--scrapeConfigUpdateInterval=1m'
+    ports:
+      # vmagent metrics.
+      - '8529:8429'
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: '256M'
+    restart: unless-stopped
+
+volumes:
+  victoria-metrics-baseline:
+  victoria-metrics-s3fifo:
+  vmagent:
