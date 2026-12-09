@@ -17,6 +17,12 @@ DOCKER_BUILD ?= $(DOCKER) build
 DOCKER_COMPOSE ?= $(DOCKER) compose
 DOCKER_IMAGE_LS ?= $(DOCKER) image ls --format '{{.Repository}}:{{.Tag}}'
 
+# buildx builder used for publishing multiarch images. See docker-builder.
+# Set it to an empty value in order to use the current default builder instead.
+# Requires BuildKit v0.32.0+.
+DOCKER_BUILDX_BUILDER ?= vm-multiarch
+DOCKER_BUILDX_BUILD ?= $(DOCKER) buildx build $(if $(DOCKER_BUILDX_BUILDER),--builder $(DOCKER_BUILDX_BUILDER))
+
 package-base:
 	($(DOCKER_IMAGE_LS) | grep -q '$(BASE_IMAGE)$$') \
 		|| $(DOCKER_BUILD) \
@@ -31,6 +37,18 @@ package-builder:
 			--build-arg go_builder_image=$(GO_BUILDER_IMAGE) \
 			--tag $(BUILDER_IMAGE) \
 			deployment/docker/builder
+
+# docker-builder creates the $(DOCKER_BUILDX_BUILDER) buildx builder with deployment/docker/buildkitd.toml config
+# if it doesn't exist yet. The config is applied only on creation, so in order to apply its changes
+# remove the builder with `docker buildx rm $(DOCKER_BUILDX_BUILDER)` and run this target again.
+docker-builder:
+	$(if $(DOCKER_BUILDX_BUILDER),\
+		$(DOCKER) buildx inspect $(DOCKER_BUILDX_BUILDER) > /dev/null 2>&1 \
+			|| $(DOCKER) buildx create \
+				--name $(DOCKER_BUILDX_BUILDER) \
+				--driver docker-container \
+				--buildkitd-config deployment/docker/buildkitd.toml \
+				--bootstrap)
 
 app-via-docker: package-builder
 	mkdir -p gocache-for-docker
@@ -83,7 +101,18 @@ publish-via-docker:
 		app-via-docker-linux-arm64 \
 		app-via-docker-linux-ppc64le \
 		app-via-docker-linux-386
-	$(DOCKER) buildx build \
+	$(MAKE_PARALLEL) publish-via-docker-alpine \
+		publish-via-docker-scratch
+	cd bin && rm -rf \
+		$(APP_NAME)-linux-amd64-prod \
+		$(APP_NAME)-linux-arm-prod \
+		$(APP_NAME)-linux-arm64-prod \
+		$(APP_NAME)-linux-ppc64le-prod \
+		$(APP_NAME)-linux-386-prod
+
+publish-via-docker-alpine: docker-builder
+	$(DOCKER_BUILDX_BUILD) \
+		--progress=plain \
 		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/386 \
 		--build-arg certs_image=$(CERTS_IMAGE) \
 		--build-arg root_image=$(ROOT_IMAGE) \
@@ -96,15 +125,16 @@ publish-via-docker:
 		--label "org.opencontainers.image.version=$(PKG_TAG)" \
 		--label "org.opencontainers.image.created=$(shell date -u +"%Y-%m-%dT%H:%M:%SZ")" \
 		$(foreach registry,$(DOCKER_REGISTRIES),\
-		--tag $(registry)/$(DOCKER_NAMESPACE)/$(APP_NAME):$(PKG_TAG)$(RACE)$(EXTRA_DOCKER_TAG_SUFFIX) \
+		-o type=image,name=$(registry)/$(DOCKER_NAMESPACE)/$(APP_NAME):$(PKG_TAG)$(RACE)$(EXTRA_DOCKER_TAG_SUFFIX),push=true \
 		) \
-		-o type=image \
 		--provenance=false \
 		--sbom=true \
 		-f app/$(APP_NAME)/multiarch/Dockerfile \
-		--push \
 		bin
-	$(DOCKER) buildx build \
+
+publish-via-docker-scratch: docker-builder
+	$(DOCKER_BUILDX_BUILD) \
+		--progress=plain \
 		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/386 \
 		--build-arg certs_image=$(CERTS_IMAGE) \
 		--build-arg root_image=$(ROOT_IMAGE_SCRATCH) \
@@ -117,20 +147,12 @@ publish-via-docker:
 		--label "org.opencontainers.image.version=$(PKG_TAG)" \
 		--label "org.opencontainers.image.created=$(shell date -u +"%Y-%m-%dT%H:%M:%SZ")" \
 		$(foreach registry,$(DOCKER_REGISTRIES),\
-		--tag $(registry)/$(DOCKER_NAMESPACE)/$(APP_NAME):$(PKG_TAG)$(RACE)$(EXTRA_DOCKER_TAG_SUFFIX)-scratch \
+		-o type=image,name=$(registry)/$(DOCKER_NAMESPACE)/$(APP_NAME):$(PKG_TAG)$(RACE)$(EXTRA_DOCKER_TAG_SUFFIX)-scratch,push=true \
 		) \
-		-o type=image \
 		--provenance=false \
 		--sbom=true \
 		-f app/$(APP_NAME)/multiarch/Dockerfile \
-		--push \
 		bin
-	cd bin && rm -rf \
-		$(APP_NAME)-linux-amd64-prod \
-		$(APP_NAME)-linux-arm-prod \
-		$(APP_NAME)-linux-arm64-prod \
-		$(APP_NAME)-linux-ppc64le-prod \
-		$(APP_NAME)-linux-386-prod
 
 publish-via-docker-from-rc:
 	$(foreach registry,$(DOCKER_REGISTRIES),\
