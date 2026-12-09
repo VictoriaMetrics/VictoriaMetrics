@@ -164,6 +164,9 @@ func parseJWTUsers(ac *AuthConfig, oidcDP *oidcDiscovererPool) ([]*UserInfo, err
 			oidcDP.subscribeToVerifier(ui.JWT.OIDC.Issuer, &ui.JWT.verifierPool)
 		}
 
+		if err := ui.validate(); err != nil {
+			return nil, err
+		}
 		if err := parseJWTPlaceholdersForUserInfo(&ui, true); err != nil {
 			return nil, err
 		}
