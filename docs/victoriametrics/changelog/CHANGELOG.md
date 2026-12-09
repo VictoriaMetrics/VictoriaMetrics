@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* SECURITY: upgrade Go builder from Go1.27.4 to Go1.27.5. See [the list of issues addressed in Go1.27.5](https://github.com/golang/go/issues?q=milestone%3AGo1.27.5%20label%3ACherryPickApproved).
+
 * FEATURE: all VictoriaMetrics components: expose `vm_max_map_count` metric on Linux, which shows the per-process limit on memory-mapped areas (`/proc/sys/vm/max_map_count`). Compare it with `vm_mmapped_files` in order to detect when the limit is about to be reached. See [VictoriaLogs#1991](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1991).
 
 * BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/) and [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/): limit a target's scrape timeout to its scrape interval if service discovery or target relabeling results in `scrape_timeout` exceeding `scrape_interval`. Previously, `scrape_timeout` could exceed `scrape_interval`, so a slow scrape could run longer than the target's interval. See [#11597](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11597).
