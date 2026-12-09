@@ -519,6 +519,9 @@ func loadScrapeConfigFiles(baseDir string, scrapeConfigFiles []string, isStrict 
 					continue
 				}
 			}
+			if slices.Contains(scs, nil) {
+				return nil, fmt.Errorf("unsupported null value at root scrape config entry loaded from `scrape_config_files` %q", path)
+			}
 			scrapeConfigs = append(scrapeConfigs, scs...)
 		}
 	}
@@ -552,11 +555,7 @@ func (cfg *Config) parseData(data []byte, path string) error {
 
 	// Check that all the scrape configs have unique JobName
 	m := make(map[string]struct{}, len(cfg.ScrapeConfigs))
-	for i, sc := range cfg.ScrapeConfigs {
-		if sc == nil {
-			cfg.ScrapeConfigs = nil
-			return fmt.Errorf("`scrape_configs` entry #%d loaded from %q must not be null", i, path)
-		}
+	for _, sc := range cfg.ScrapeConfigs {
 		jobName := sc.JobName
 		if _, ok := m[jobName]; ok {
 			cfg.ScrapeConfigs = nil
