@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/VictoriaMetrics/metricsql"
@@ -88,6 +89,11 @@ type incrementalAggrFuncContext struct {
 	// It is shared among workers, so every worker aggregates all the time series
 	// for the accepted groups, and drops the time series for the remaining groups.
 	groups map[string]struct{}
+
+	// groupsFull is set when groups reaches ae.Limit.
+	//
+	// groups isn't modified after that, so it is read without groupsLock.
+	groupsFull atomic.Bool
 }
 
 func (iafc *incrementalAggrFuncContext) resetState() {
@@ -96,10 +102,16 @@ func (iafc *incrementalAggrFuncContext) resetState() {
 		byWorkerID[i].m = make(map[string]*incrementalAggrContext, len(byWorkerID[i].m))
 	}
 	iafc.groups = nil
+	iafc.groupsFull.Store(false)
 }
 
 // acceptGroup returns true if the output group with the key k can be aggregated without exceeding ae.Limit.
 func (iafc *incrementalAggrFuncContext) acceptGroup(k []byte) bool {
+	if iafc.groupsFull.Load() {
+		_, ok := iafc.groups[string(k)]
+		return ok
+	}
+
 	iafc.groupsLock.Lock()
 	defer iafc.groupsLock.Unlock()
 
@@ -113,6 +125,9 @@ func (iafc *incrementalAggrFuncContext) acceptGroup(k []byte) bool {
 		iafc.groups = make(map[string]struct{})
 	}
 	iafc.groups[string(k)] = struct{}{}
+	if len(iafc.groups) >= iafc.ae.Limit {
+		iafc.groupsFull.Store(true)
+	}
 	return true
 }
 
