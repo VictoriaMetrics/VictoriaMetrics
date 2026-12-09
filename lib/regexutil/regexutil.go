@@ -247,12 +247,6 @@ func simplifyRegex(expr string, keepAnchors bool) (string, string) {
 	s = strings.ReplaceAll(s, "(?:)", "")
 	s = strings.ReplaceAll(s, "(?s:.)", ".")
 	s = strings.ReplaceAll(s, "(?m:$)", "$")
-
-	// Wrapping a simplified suffix in `^(?:...)$` can exceed the nesting limit.
-	// Fall back to the original expression in that case.
-	if _, err := parseRegexp("^(?:" + s + ")$"); err != nil {
-		return "", expr
-	}
 	return prefix, s
 }
 

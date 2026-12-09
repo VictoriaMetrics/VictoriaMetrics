@@ -162,9 +162,6 @@ func TestSimplifyRegex(t *testing.T) {
 	f(".*;|;.*", "", "(?s:.*;|;.*)")
 	f("^(.*);|;(.*)$", "", "(?s-m:\\A.*;|;.*$)")
 	f("^(.*);$|^;(.*)$", "", "(?s-m:\\A.*;$|\\A;.*$)")
-
-	// Simplified regexp exceeds nesting limit after anchoring
-	f("a{0,500}", "", "a{0,500}")
 }
 
 func TestSimplifyPromRegex(t *testing.T) {
@@ -238,9 +235,6 @@ func TestSimplifyPromRegex(t *testing.T) {
 	f(".*;|;.*", "", "(?s:.*;|;.*)")
 	f("^(.*);|;(.*)$", "", "(?s:.*;|;.*)")
 	f("^(.*);$|^;(.*)$", "", "(?s:.*;|;.*)")
-
-	// Simplified regexp exceeds nesting limit after anchoring
-	f("a{0,500}", "", "a{0,500}")
 }
 
 func TestRemoveStartEndAnchors(t *testing.T) {

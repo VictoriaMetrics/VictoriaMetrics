@@ -2,6 +2,7 @@ package regexutil
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +20,10 @@ func TestPromRegexParseFailure(t *testing.T) {
 	}
 	f("fo[bar")
 	f("foo(bar")
+	// Anchoring the simplified expr exceeds the nesting limit
+	f("a{0,500}")
+	// Anchoring the original expr exceeds the nesting limit
+	f(strings.Repeat("(", 998) + "a{0,500}" + strings.Repeat(")", 998))
 }
 
 func TestPromRegex(t *testing.T) {
@@ -156,8 +161,4 @@ func TestPromRegex(t *testing.T) {
 	f("foo\\B.*", "foo bar", false)
 	f("fo\\Bo[x]*bar?", "foobar", true)
 	f("a(^foo|bar$)z", "afooz", false)
-
-	// Simplified regexp must not exceed nesting limit after anchoring
-	f("a{0,500}", "aaa", true)
-	f("a{0,500}", "aab", false)
 }
