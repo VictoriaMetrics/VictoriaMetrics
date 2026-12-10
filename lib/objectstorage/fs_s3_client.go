@@ -202,24 +202,23 @@ func (c *s3Client) getObject(ctx context.Context, key string) ([]byte, error) {
 	return data, nil
 }
 
-// getObjectRange reads up to len(buf) bytes of the object at key starting at offset
-// and returns the number of bytes read.
+// getObjectRange reads up to maxSize bytes of the object at key starting at offset.
 //
-// It reads fewer bytes without an error if the object ends earlier.
+// It returns fewer bytes without an error if the object ends earlier.
 // It returns an error if offset is at or beyond the object end.
 //
 // See https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html
-func (c *s3Client) getObjectRange(ctx context.Context, key string, buf []byte, offset int64) (int, error) {
-	if len(buf) == 0 {
-		return 0, nil
+func (c *s3Client) getObjectRange(ctx context.Context, key string, offset, maxSize int64) ([]byte, error) {
+	if maxSize <= 0 {
+		return nil, nil
 	}
 	out, err := c.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: new(c.bucket),
 		Key:    new(key),
-		Range:  new(fmt.Sprintf("bytes=%d-%d", offset, offset+int64(len(buf))-1)),
+		Range:  new(fmt.Sprintf("bytes=%d-%d", offset, offset+maxSize-1)),
 	})
 	if err != nil {
-		return 0, fmt.Errorf("cannot get object part %q: %w", key, err)
+		return nil, fmt.Errorf("cannot get object part %q: %w", key, err)
 	}
 	defer out.Body.Close()
 
@@ -231,15 +230,15 @@ func (c *s3Client) getObjectRange(ctx context.Context, key string, buf []byte, o
 	}
 
 	want := *out.ContentLength
-	if want > int64(len(buf)) {
-		logger.Panicf("FATAL: S3 server returned %d bytes for %q; want at most %d bytes", want, key, len(buf))
+	if want > maxSize {
+		logger.Panicf("FATAL: S3 server returned %d bytes for %q; want at most %d bytes", want, key, maxSize)
 	}
 
-	n, err := io.ReadFull(out.Body, buf[:want])
-	if err != nil {
-		return 0, fmt.Errorf("cannot read object part %q: %w", key, err)
+	buf := make([]byte, want)
+	if _, err := io.ReadFull(out.Body, buf); err != nil {
+		return nil, fmt.Errorf("cannot read object part %q: %w", key, err)
 	}
-	return n, nil
+	return buf, nil
 }
 
 // deleteObjects deletes up to maxDeleteObjects keys in one request.

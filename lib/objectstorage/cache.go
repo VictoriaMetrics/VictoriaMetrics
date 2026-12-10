@@ -3,6 +3,7 @@ package objectstorage
 import (
 	"container/list"
 	"errors"
+	"fmt"
 	"io"
 	stdfs "io/fs"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/VictoriaMetrics/metrics"
@@ -74,15 +76,18 @@ func openCache(cfg CacheOptions) *cache {
 }
 
 // get returns the value for key and reports whether the entry was found.
-func (c *cache) get(key string) ([]byte, bool) {
-	f, ok := c.getInternal(key)
+//
+// A negative wantSize disables the entry size check.
+func (c *cache) get(key string, wantSize int64) ([]byte, bool) {
+	f, ok := c.getInternal(key, wantSize)
 	if !ok {
 		return nil, false
 	}
 	defer f.Close()
 	data, err := io.ReadAll(f)
 	if err != nil {
-		logger.Fatalf("FATAL: cannot read cache entry %q: %s", key, err)
+		c.remove(key)
+		return nil, false
 	}
 	return data, true
 }
@@ -90,24 +95,30 @@ func (c *cache) get(key string) ([]byte, bool) {
 // getRange reads up to len(buf) bytes into buf from the entry for key starting at offset.
 //
 // It returns the number of bytes read and whether the entry was found.
-func (c *cache) getRange(key string, buf []byte, offset int64) (int, bool) {
-	f, ok := c.getInternal(key)
+func (c *cache) getRange(key string, buf []byte, offset int64, wantSize int64) (int, bool) {
+	f, ok := c.getInternal(key, wantSize)
 	if !ok {
 		return 0, false
 	}
 	defer f.Close()
 	n, err := f.ReadAt(buf, offset)
 	if err != nil && err != io.EOF {
-		logger.Fatalf("FATAL: cannot read cache entry %q: %s", key, err)
+		c.remove(key)
+		return 0, false
 	}
 	return n, true
 }
 
-func (c *cache) getInternal(key string) (*os.File, bool) {
+func (c *cache) getInternal(key string, wantSize int64) (*os.File, bool) {
 	c.mu.Lock()
 	elem := c.entries[key]
 	if elem != nil {
-		c.lru.MoveToFront(elem)
+		if wantSize >= 0 && elem.Value.(*cacheEntry).size != wantSize {
+			c.removeLocked(elem)
+			elem = nil
+		} else {
+			c.lru.MoveToFront(elem)
+		}
 	}
 	c.mu.Unlock()
 	if elem == nil {
@@ -128,7 +139,9 @@ func (c *cache) getInternal(key string) (*os.File, bool) {
 			cacheMissesTotal.Inc()
 			return nil, false
 		}
-		logger.Fatalf("FATAL: cannot open cache entry %q for reading: %s", p, err)
+		c.remove(key)
+		cacheMissesTotal.Inc()
+		return nil, false
 	}
 	cacheHitsTotal.Inc()
 	return f, true
@@ -145,8 +158,11 @@ func (c *cache) put(key string, data []byte) {
 
 	p := c.entryPath(key)
 	fs.MustMkdirIfNotExist(filepath.Dir(p))
-	// The atomic write guarantees that every entry file found by mustLoad is complete.
-	fs.MustWriteAtomic(p, data, true)
+	// The entry size is verified on reads, so the data isn't fsynced.
+	if err := writeFile(p, data); err != nil {
+		logger.Warnf("cannot store cache entry %q: %s", key, err)
+		return
+	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -162,6 +178,29 @@ func (c *cache) put(key string, data []byte) {
 	c.size += e.size
 	c.evictLocked()
 }
+
+func (c *cache) remove(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem := c.entries[key]; elem != nil {
+		c.removeLocked(elem)
+	}
+}
+
+func writeFile(path string, data []byte) error {
+	tmpPath := fmt.Sprintf("%s.tmp.%d", path, tmpFileNum.Add(1))
+	if err := os.WriteFile(tmpPath, data, 0o600); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
+var tmpFileNum atomic.Uint64
 
 // removePrefix removes all the entries with keys starting with prefix.
 func (c *cache) removePrefix(prefix string) {

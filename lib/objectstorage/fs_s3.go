@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/sync/singleflight"
 
@@ -35,6 +36,8 @@ type s3FS struct {
 	cache *cache
 	// chunkDownloads deduplicates concurrent downloads of the same chunk on cache misses.
 	chunkDownloads singleflight.Group
+	// sizes holds file sizes seen in ListFilesRecursive; they are used for validating cache entries.
+	sizes sync.Map
 
 	ctx    context.Context
 	cancel func()
@@ -67,13 +70,12 @@ func (fs *s3FS) WriteFile(path string, r io.Reader) error {
 	if err := fs.s3.uploadObject(fs.ctx, key, r); err != nil {
 		return fmt.Errorf("failed to upload to %s: %w", fs.GetPath(path), err)
 	}
-	// Drop the cached content, since the file could be overwritten.
-	fs.cache.removePrefix(path)
+	fs.forget(path)
 	return nil
 }
 
 func (fs *s3FS) ReadFile(path string) ([]byte, error) {
-	data, ok := fs.cache.get(path)
+	data, ok := fs.cache.get(path, fs.fileSize(path))
 	if ok {
 		// Fast path: file is in the cache.
 		return data, nil
@@ -116,7 +118,7 @@ func (fs *s3FS) readChunk(path string, buf []byte, chunkIdx, readOffset int) (in
 		return 0, nil
 	}
 	cacheKey := path + "." + strconv.Itoa(chunkIdx)
-	n, ok := fs.cache.getRange(cacheKey, buf, int64(readOffset))
+	n, ok := fs.cache.getRange(cacheKey, buf, int64(readOffset), fs.chunkSize(path, chunkIdx))
 	if ok {
 		// Fast path: chunk is in the cache.
 		return n, nil
@@ -143,16 +145,38 @@ func (fs *s3FS) readChunk(path string, buf []byte, chunkIdx, readOffset int) (in
 	return nn, nil
 }
 
+// fileSize returns the size of the file at path if it is known, or -1 otherwise.
+func (fs *s3FS) fileSize(path string) int64 {
+	if v, ok := fs.sizes.Load(path); ok {
+		return v.(int64)
+	}
+	return -1
+}
+
+// chunkSize returns the expected size of the chunk with the given chunkIdx, or -1 if it is unknown.
+func (fs *s3FS) chunkSize(path string, chunkIdx int) int64 {
+	size := fs.fileSize(path)
+	if size < 0 {
+		return -1
+	}
+	return min(chunkSize, size-int64(chunkIdx)*chunkSize)
+}
+
+// forget drops cached data and the known sizes for path and for all the files under it.
+func (fs *s3FS) forget(path string) {
+	fs.cache.removePrefix(path)
+	fs.sizes.Range(func(k, _ any) bool {
+		if strings.HasPrefix(k.(string), path) {
+			fs.sizes.Delete(k)
+		}
+		return true
+	})
+}
+
 func (fs *s3FS) downloadChunk(path string, chunkIdx int) ([]byte, error) {
 	key := fs.getS3Path(path)
-	chunk := make([]byte, chunkSize)
 	chunkOffset := chunkIdx * chunkSize
-	n, err := fs.s3.getObjectRange(fs.ctx, key, chunk, int64(chunkOffset))
-	if err != nil {
-		return nil, err
-	}
-	chunk = chunk[:n]
-	return chunk, nil
+	return fs.s3.getObjectRange(fs.ctx, key, int64(chunkOffset), chunkSize)
 }
 
 func (fs *s3FS) DeleteFiles(paths []string) error {
@@ -162,14 +186,14 @@ func (fs *s3FS) DeleteFiles(paths []string) error {
 	}
 	defer func() {
 		for _, path := range paths {
-			fs.cache.removePrefix(path)
+			fs.forget(path)
 		}
 	}()
 	return fs.deleteKeys(keys)
 }
 
 func (fs *s3FS) DeletePrefix(path string) error {
-	defer fs.cache.removePrefix(path)
+	defer fs.forget(path)
 
 	prefix := fs.getS3Prefix(path)
 	if prefix == "" || prefix == "/" {
@@ -241,6 +265,7 @@ func (fs *s3FS) ListFilesRecursive(path string) (map[string]uint64, error) {
 			logger.Panicf("object %s has negative size %d", object, size)
 		}
 		files[rel] = uint64(size)
+		fs.sizes.Store(filepath.Join(path, rel), size)
 	}
 	return files, nil
 }
