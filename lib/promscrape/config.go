@@ -555,7 +555,11 @@ func (cfg *Config) parseData(data []byte, path string) error {
 
 	// Check that all the scrape configs have unique JobName
 	m := make(map[string]struct{}, len(cfg.ScrapeConfigs))
-	for _, sc := range cfg.ScrapeConfigs {
+	for idx, sc := range cfg.ScrapeConfigs {
+		if sc == nil {
+			cfg.ScrapeConfigs = nil
+			return fmt.Errorf("`scrape_configs` entry=#%d cannot have `null` as a value", idx)
+		}
 		jobName := sc.JobName
 		if _, ok := m[jobName]; ok {
 			cfg.ScrapeConfigs = nil
