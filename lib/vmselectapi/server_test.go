@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -1514,6 +1515,48 @@ func startServer(t *testing.T, api API) *Server {
 	}
 
 	return s
+}
+
+func TestBeginConcurrentRequestQueueTimeoutPrefixed(t *testing.T) {
+	// The queue timeout error must carry the cluster native error message prefix,
+	// so the global vmselect does not treat it as a fatal vmstorage misconfiguration
+	// and falls back to partial results from the remaining regional vmselects.
+	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12144
+	f := func(maxConcurrentRequests int) {
+		t.Helper()
+		defer metrics.UnregisterAllMetrics()
+
+		limits := Limits{
+			MaxConcurrentRequests:         maxConcurrentRequests,
+			MaxConcurrentRequestsFlagName: "search.maxConcurrentRequests",
+			MaxQueueDuration:              time.Millisecond * 10,
+			MaxQueueDurationFlagName:      "search.maxQueueDuration",
+		}
+		s, err := NewServer("localhost:0", &testSearchMetricNamesV3API{}, limits, true)
+		if err != nil {
+			t.Fatalf("cannot create a server: %s", err)
+		}
+		defer s.MustStop()
+
+		// Occupying all the concurrency slots.
+		for range maxConcurrentRequests {
+			s.concurrencyLimitCh <- struct{}{}
+		}
+
+		ctx := &vmselectRequestCtx{
+			qt:      querytracer.New(false, "test"),
+			timeout: 60,
+		}
+		err = s.beginConcurrentRequest(ctx)
+		if err == nil {
+			t.Fatalf("expecting non-nil error")
+		}
+		if !strings.Contains(err.Error(), ClusterNativeErrMsgPrefix) {
+			t.Fatalf("expecting error message to contain %q prefix; got %q", ClusterNativeErrMsgPrefix, err.Error())
+		}
+	}
+	f(1)
+	f(4)
 }
 
 type conn struct {
