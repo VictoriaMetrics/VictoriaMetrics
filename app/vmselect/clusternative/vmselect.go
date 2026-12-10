@@ -215,5 +215,5 @@ func wrapClusterNativeError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("vmselectClusterNative: %w", err)
+	return fmt.Errorf("%s: %w", vmselectapi.ClusterNativeErrMsgPrefix, err)
 }

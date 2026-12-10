@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/cluster-victoriametrics/): do not fail the whole query with an error when a single regional `vmselect` cannot start request execution because its concurrency limit queue is full. Previously, a queue timeout on one regional `vmselect` aborted the query at the global `vmselect` instead of falling back to partial results from the remaining regional `vmselect` nodes. See [#12144](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12144).
+
 * SECURITY: upgrade Go builder from Go1.27.4 to Go1.27.5. See [the list of issues addressed in Go1.27.5](https://github.com/golang/go/issues?q=milestone%3AGo1.27.5%20label%3ACherryPickApproved).
 
 * FEATURE: all VictoriaMetrics components: expose `vm_max_map_count` metric on Linux, which shows the per-process limit on memory-mapped areas (`/proc/sys/vm/max_map_count`). Compare it with `vm_mmapped_files` in order to detect when the limit is about to be reached. See [VictoriaLogs#1991](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1991).

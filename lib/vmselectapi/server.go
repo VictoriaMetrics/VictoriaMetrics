@@ -28,6 +28,11 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timerpool"
 )
 
+// ClusterNativeErrMsgPrefix is prepended to all error messages returned by the cluster native
+// vmselect server. The global vmselect relies on this prefix to distinguish non-fatal
+// clusternative errors (see app/vmselect/netstorage collectResults) from vmstorage misconfigurations.
+const ClusterNativeErrMsgPrefix = "vmselectClusterNative"
+
 // Server processes vmselect requests.
 type Server struct {
 	// api contains the implementation of the server API for vmselect requests.
@@ -548,10 +553,10 @@ func (s *Server) beginConcurrentRequest(ctx *vmselectRequestCtx) error {
 		case <-t.C:
 			timerpool.Put(t)
 			s.concurrencyLimitTimeout.Inc()
-			return fmt.Errorf("couldn't start executing the request in %.3f seconds, since -%s=%d concurrent requests "+
+			return fmt.Errorf("%s: couldn't start executing the request in %.3f seconds, since -%s=%d concurrent requests "+
 				"are already executed. Possible solutions: to reduce the query load; to add more compute resources to the server; "+
 				"to increase -%s=%d; to increase -%s",
-				d.Seconds(), s.limits.MaxConcurrentRequestsFlagName, s.limits.MaxConcurrentRequests,
+				ClusterNativeErrMsgPrefix, d.Seconds(), s.limits.MaxConcurrentRequestsFlagName, s.limits.MaxConcurrentRequests,
 				s.limits.MaxQueueDurationFlagName, s.limits.MaxQueueDuration, s.limits.MaxConcurrentRequestsFlagName)
 		}
 	}
