@@ -1,5 +1,6 @@
 // Package s3fifoblockcache implements a block cache with S3-FIFO eviction policy.
 //
+// See https://s3fifo.com/
 // See https://dl.acm.org/doi/10.1145/3600006.3613147
 //
 // The cache has the same API as lib/blockcache, so it can be used as a drop-in replacement.
@@ -39,13 +40,13 @@ const stripesPerShard = 4
 // Cache caches Block entries.
 //
 // Call NewCache() for creating new Cache.
+//
+// Cache methods may be called from concurrently running goroutines.
 type Cache struct {
-	// shards contains independent S3-FIFO caches. A key is stored in the shard selected by the key hash.
-	//
-	// A single set of queues for the whole cache doesn't scale, since cache misses on all the CPU cores
-	// would contend on a single mutex when adding blocks to the cache.
-	shards     []shard
-	shardsMask uint64
+	shards []shard
+
+	// mask is len(shards)-1. It maps a key hash to a shard index.
+	mask uint64
 }
 
 // shard is S3-FIFO cache.
@@ -137,11 +138,15 @@ type entry struct {
 	// b is the cached block. It is protected by the index stripe mutex.
 	b Block
 
-	sizeBytes int
-
 	// freq is the number of hits for the entry, up to maxFreq.
 	// It is updated by getBlock without holding shard.mu.
 	freq atomic.Uint32
+
+	// The fields below are protected by shard.mu.
+	// getBlock must not access them, since it holds only the index stripe mutex.
+
+	// sizeBytes is the size of b in bytes.
+	sizeBytes int
 
 	// inMain is set to true when the entry is in shard.main. Otherwise it is in shard.small.
 	inMain bool
@@ -174,8 +179,8 @@ func newCache(getMaxSizeBytes func() int, shardsCount int) *Cache {
 		return getMaxSizeBytes() / shardsCount
 	}
 	c := &Cache{
-		shards:     make([]shard, shardsCount),
-		shardsMask: uint64(shardsCount - 1),
+		shards: make([]shard, shardsCount),
+		mask:   uint64(shardsCount - 1),
 	}
 	for i := range c.shards {
 		c.shards[i].init(getMaxShardBytes)
@@ -195,16 +200,18 @@ func (c *Cache) MustStop() {
 // It returns nil if the block is missing in c.
 func (c *Cache) GetBlock(k Key) Block {
 	h := k.hashUint64()
-	return c.shards[h&c.shardsMask].getBlock(k, h)
+	return c.shards[h&c.mask].getBlock(k, h)
 }
 
 // TryPutBlock puts the given block b under the given key k into c.
 //
 // It returns true if b has been added to c or if c already contains a block for k.
-// It returns false if b is bigger than the cache shard size or if c contains another key with the same hash.
+// It returns false:
+//   - if b is bigger than the cache shard size or,
+//   - if c contains another key with the same hash.
 func (c *Cache) TryPutBlock(k Key, b Block) bool {
 	h := k.hashUint64()
-	return c.shards[h&c.shardsMask].tryPutBlock(k, h, b)
+	return c.shards[h&c.mask].tryPutBlock(k, h, b)
 }
 
 // RemoveBlocksForPart removes all the blocks for the given part from the cache.
@@ -317,9 +324,6 @@ func (s *shard) getBlock(k Key, h uint64) Block {
 		return nil
 	}
 
-	// Do not write to the entry when freq already reached the limit,
-	// in order to avoid cache line bouncing between CPU cores for frequently accessed entries.
-	// Concurrent hits may push freq a bit over maxFreq. This is harmless, since the eviction caps it.
 	if e.freq.Load() < maxFreq {
 		e.freq.Add(1)
 	}

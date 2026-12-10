@@ -18,6 +18,7 @@ type testPart struct {
 	_ int
 }
 
+// TestCacheGetPut verifies basic get and put, a repeated put for the same key, the stats and rejection of too big blocks.
 func TestCacheGetPut(t *testing.T) {
 	const maxSizeBytes = 1024
 	c := NewCache(func() int { return maxSizeBytes })
@@ -66,6 +67,7 @@ func TestCacheGetPut(t *testing.T) {
 	}
 }
 
+// TestCacheMaxSize verifies the cache size never exceeds the limit while many blocks are put into it.
 func TestCacheMaxSize(t *testing.T) {
 	const maxSizeBytes = 1000
 	c := NewCache(func() int { return maxSizeBytes })
@@ -87,6 +89,7 @@ func TestCacheMaxSize(t *testing.T) {
 	checkCacheConsistency(t, c)
 }
 
+// TestCacheScanResistance verifies a long scan of blocks, which are read once or twice, doesn't evict frequently accessed blocks.
 func TestCacheScanResistance(t *testing.T) {
 	f := func(scanReads int) {
 		t.Helper()
@@ -132,6 +135,7 @@ func TestCacheScanResistance(t *testing.T) {
 	f(2)
 }
 
+// TestCacheGhost verifies a block evicted from small queue goes straight to main queue when it is put again soon.
 func TestCacheGhost(t *testing.T) {
 	const maxSizeBytes = 100
 	c := newCache(func() int { return maxSizeBytes }, 1)
@@ -162,6 +166,7 @@ func TestCacheGhost(t *testing.T) {
 	checkCacheConsistency(t, c)
 }
 
+// TestCacheRemoveBlocksForPart verifies removing blocks of a part from both queues, and that the cache works after all the parts are removed.
 func TestCacheRemoveBlocksForPart(t *testing.T) {
 	const maxSizeBytes = 10000
 	c := newCache(func() int { return maxSizeBytes }, 1)
@@ -173,8 +178,11 @@ func TestCacheRemoveBlocksForPart(t *testing.T) {
 		p := parts[i%len(parts)]
 		k := Key{Part: p, Offset: uint64(i)}
 		c.TryPutBlock(k, &testBlock{sizeBytes: 1})
+		// Access every second block minHitsForMain times, so it moves to main queue on eviction from small queue.
 		if i%2 == 0 {
-			c.GetBlock(k)
+			for range minHitsForMain {
+				c.GetBlock(k)
+			}
 		}
 	}
 	// Move some blocks to main queue.
@@ -182,6 +190,20 @@ func TestCacheRemoveBlocksForPart(t *testing.T) {
 		c.TryPutBlock(Key{Part: parts[0], Offset: uint64(3000 + i)}, &testBlock{sizeBytes: 1})
 	}
 	checkCacheConsistency(t, c)
+
+	// Make sure the test removes blocks from main queue, so it doesn't pass just because the blocks have been evicted.
+	if s.main.size == 0 {
+		t.Fatalf("main queue must contain blocks before removing the part")
+	}
+	part1Blocks := 0
+	for i := 1; i < 3000; i += len(parts) {
+		if getEntry(c, Key{Part: parts[1], Offset: uint64(i)}) != nil {
+			part1Blocks++
+		}
+	}
+	if part1Blocks == 0 {
+		t.Fatalf("the cache must contain blocks for the part before removing it")
+	}
 
 	c.RemoveBlocksForPart(parts[1])
 	for i := 1; i < 3000; i += len(parts) {
@@ -217,6 +239,7 @@ func TestCacheRemoveBlocksForPart(t *testing.T) {
 	checkCacheConsistency(t, c)
 }
 
+// TestCacheRemoveBlocksForPartNotFull verifies removed entries don't pile up in the queues when the cache isn't full, so nothing is evicted.
 func TestCacheRemoveBlocksForPartNotFull(t *testing.T) {
 	c := newCache(func() int { return 1 << 30 }, 1)
 	defer c.MustStop()
@@ -236,6 +259,7 @@ func TestCacheRemoveBlocksForPartNotFull(t *testing.T) {
 	checkCacheConsistency(t, c)
 }
 
+// TestCacheConcurrent verifies concurrent gets, puts and part removals return correct blocks and keep the cache consistent.
 func TestCacheConcurrent(t *testing.T) {
 	const maxSizeBytes = 5000
 	c := NewCache(func() int { return maxSizeBytes })
@@ -275,7 +299,7 @@ func TestCacheConcurrent(t *testing.T) {
 
 func getEntry(c *Cache, k Key) *entry {
 	h := k.hashUint64()
-	st := c.shards[h&c.shardsMask].getStripe(h)
+	st := c.shards[h&c.mask].getStripe(h)
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	return st.m[h]
