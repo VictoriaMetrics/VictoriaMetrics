@@ -75,8 +75,8 @@ const QueryEditor: FC<QueryEditorProps> = ({
 
   const statItems = [
     {
-      show: stats?.executionTimeMsec,
-      text: `${stats?.executionTimeMsec}ms`,
+      show: typeof stats?.executionTimeMsec === "number",
+      text: `${stats?.executionTimeMsec || "<1"}ms`,
       icon: <ClockIcon />,
       tooltip: "Time spent by the server to execute the query"
     },
