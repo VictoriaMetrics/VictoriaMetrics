@@ -894,5 +894,13 @@ func TestResetKeepsMissesMonotonicInWholeMode(t *testing.T) {
 		if after.Misses != before.Misses {
 			t.Fatalf("misses changed after reset; got %d; want %d", after.Misses, before.Misses)
 		}
+
+		// misses must keep growing after the reset
+		c.Get(nil, []byte("m4"))
+		var final fastcache.Stats
+		c.UpdateStats(&final)
+		if final.Misses != before.Misses+1 {
+			t.Fatalf("unexpected misses after reset; got %d; want %d", final.Misses, before.Misses+1)
+		}
 	})
 }

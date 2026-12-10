@@ -451,11 +451,9 @@ func (c *Cache) Reset() {
 	prev := c.prev.Load()
 	curr := c.curr.Load()
 	if c.mode.Load() == modeWhole {
-		// prev isn't used in modeWhole, and UpdateStats() exports curr misses on top of the history.
-		// Preserve them in the history, since curr is emptied below. This keeps the exported misses counter monotonic.
-		var csCurr fastcache.Stats
-		curr.UpdateStats(&csCurr)
-		atomic.AddUint64(&c.csHistory.Misses, csCurr.Misses)
+		// prev isn't used in modeWhole, and UpdateStats() exports csCurr.Misses on top of the history.
+		// So fold only curr misses, since curr is emptied below. This keeps the exported misses monotonic.
+		c.updateCacheStatsHistoryBeforeRotationLocked(curr, nil)
 	} else {
 		c.updateCacheStatsHistoryBeforeRotationLocked(prev, curr)
 		c.updateCacheStatsHistoryBeforeRotationLocked(curr, nil)
