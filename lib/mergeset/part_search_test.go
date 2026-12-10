@@ -218,11 +218,9 @@ func TestGetInmemoryBlockWithZeroSizeBlock(t *testing.T) {
 		t.Fatalf("the first block must have zero itemsBlockSize; got %d", ps.bhs[0].itemsBlockSize)
 	}
 
-	// iterate 4 times in order to place block into the cache
-	for i := range 4 {
-		if _, err := ps.getInmemoryBlock(&ps.bhs[1]); err != nil {
-			t.Fatalf("cannot load non-empty block at iteration %d: %s", i, err)
-		}
+	// Put the non-empty block into the cache.
+	if _, err := ps.getInmemoryBlock(&ps.bhs[1]); err != nil {
+		t.Fatalf("cannot load non-empty block: %s", err)
 	}
 	assertBlockAt := func(bhIdx int, wantFirstItemValue string) {
 		block, err := ps.getInmemoryBlock(&ps.bhs[bhIdx])
