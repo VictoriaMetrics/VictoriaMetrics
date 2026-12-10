@@ -400,7 +400,7 @@ services:
     restart: always
   vmanomaly:
     container_name: vmanomaly
-    image: victoriametrics/vmanomaly:v1.33.2
+    image: victoriametrics/vmanomaly:v1.34.0
     depends_on:
       - "victoriametrics"
     ports:
