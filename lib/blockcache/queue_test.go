@@ -1,4 +1,4 @@
-package s3fifoblockcache
+package blockcache
 
 import (
 	"testing"

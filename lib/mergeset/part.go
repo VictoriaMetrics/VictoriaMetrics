@@ -5,16 +5,16 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/blockcache"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/filestream"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/s3fifoblockcache"
 )
 
-var idxbCache = s3fifoblockcache.NewCache(getMaxIndexBlocksCacheSize)
-var ibCache = s3fifoblockcache.NewCache(getMaxInmemoryBlocksCacheSize)
-var ibSparseCache = s3fifoblockcache.NewCache(getMaxInmemoryBlocksSparseCacheSize)
+var idxbCache = blockcache.NewCache(getMaxIndexBlocksCacheSize)
+var ibCache = blockcache.NewCache(getMaxInmemoryBlocksCacheSize)
+var ibSparseCache = blockcache.NewCache(getMaxInmemoryBlocksSparseCacheSize)
 
 // SetIndexBlocksCacheSize overrides the default size of indexdb/indexBlocks cache
 func SetIndexBlocksCacheSize(size int) {

@@ -7,10 +7,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/blockcache"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/s3fifoblockcache"
 )
 
 // partSearch represents blocks stream for the given search args
@@ -175,7 +175,7 @@ func (ps *partSearch) nextBHS() bool {
 
 		// Found the index block which may contain the required data
 		// for the ps.BlockRef.bh.TSID and the given timestamp range.
-		indexBlockKey := s3fifoblockcache.Key{
+		indexBlockKey := blockcache.Key{
 			Part:   ps.p,
 			Offset: mr.IndexBlockOffset,
 		}

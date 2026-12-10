@@ -1,10 +1,8 @@
-// Package s3fifoblockcache implements a block cache with S3-FIFO eviction policy.
+// Package blockcache implements a block cache with S3-FIFO eviction policy.
 //
 // See https://s3fifo.com/
 // See https://dl.acm.org/doi/10.1145/3600006.3613147
-//
-// The cache has the same API as lib/blockcache, so it can be used as a drop-in replacement.
-package s3fifoblockcache
+package blockcache
 
 import (
 	"flag"
@@ -18,7 +16,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
 )
 
-// The flag is kept for backwards compatibility after switching from lib/blockcache,
+// The flag is kept for backwards compatibility after switching to S3-FIFO eviction policy,
 // since S3-FIFO prevents one-time accessed blocks from evicting frequently accessed blocks without counting cache misses.
 var _ = flag.Int("blockcache.missesBeforeCaching", 2, "Deprecated: this flag does nothing")
 

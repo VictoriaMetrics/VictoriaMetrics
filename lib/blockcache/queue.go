@@ -1,4 +1,4 @@
-package s3fifoblockcache
+package blockcache
 
 // minQueueCap is the minimum capacity for non-empty queues.
 //
