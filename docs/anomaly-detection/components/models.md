@@ -593,7 +593,7 @@ For a multivariate model, **one shared model instance** is fitted and used acros
 
 For example, if you have some **multivariate** model to use 3 [MetricQL queries](https://docs.victoriametrics.com/victoriametrics/metricsql/), each returning 5 time series, there will be one shared model created in total. Once fit, this model will expect **exactly 15 time series with exact same labelsets as an input**. This model will produce **one shared [output](#vmanomaly-output)**.
 
-> {{< available_from "v1.30.2" anomaly >}} Multivariate Temporal Envelope and Isolation Forest accept matching input channels in any order. The channel set must still match the fitted model exactly: missing, extra, and duplicate channels are rejected, while a matching set is restored to learned fit order before inference or online updates.
+> {{< available_from "v1.30.2" anomaly >}} Multivariate Temporal Envelope accepts matching input channels in any order. The channel set must still match the fitted model exactly: missing, extra, and duplicate channels are rejected, while a matching set is restored to learned fit order before inference or online updates.
 
 > {{< available_from "v1.16.0" anomaly >}} N models — one for each N unique combinations of label values specified in the `groupby` [common argument](#group-by) — can be trained. This allows for context separation (e.g., one model per host, region, or other relevant grouping label), leading to improved accuracy and faster training. See an example [here](#group-by).
 
@@ -601,7 +601,7 @@ If during an inference, you got a **different amount of series** or some series 
 
 **Implications:** Multivariate models are a go-to default, when your queries returns **fixed** amount of **individual** time series (say, some aggregations), to be used for adding cross-series (and cross-query) context, useful for catching [collective anomalies](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-2/#collective-anomalies) or [novelties](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-2/#novelties) (expanded to multi-input scenario). For example, you may set it up for anomaly detection of CPU usage in different modes (`idle`, `user`, `system`, etc.) and use its cross-dependencies to detect **unseen (in fit data)** behavior.
 
-**Recommended:** [Temporal Envelope](#temporal-envelope). Existing [Isolation Forest](#isolation-forest-multivariate) configurations can migrate to its multivariate form.
+**Recommended:** [Temporal Envelope](#temporal-envelope). Its multivariate form replaces the [removed](#removed-models) Isolation Forest.
 
 ![Multivariate model lifecycle](model-lifecycle-multivariate.svg)
 
@@ -705,13 +705,13 @@ Built-in models support 2 groups of arguments:
 - [Temporal Envelope](#temporal-envelope) - the preferred **online model for complex operational data** with trends, changepoints, multiple calendar patterns, holidays, capable of [forecasting](https://docs.victoriametrics.com/anomaly-detection/faq/#forecasting). Its multivariate form also learns cross-series relationships.
 - [Online Z-score](#online-z-score) - useful for initial testing and for simpler data ([de-trended](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-1/#trend) data without strict [seasonality](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-1/#seasonality) and with anomalies of similar magnitude as your "normal" data)
 - [MAD](#online-mad) - similarly to [Z-score](#online-z-score), is effective for **identifying outliers in relatively consistent data**. Useful for detecting sudden, stark deviations from the median, being less prone to outlier's magnitude than z-score.
+- [Seasonal Trend Decomposition](#seasonal-trend-decomposition) - an online, causal decomposition into trend and one or more [seasonal](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-1/#seasonality) components, best for **data with stable seasonal profiles and a slowly changing [trend](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-1/#trend)**, without calendar or holiday features.
 - [Rolling Quantile](#rolling-quantile) - best for **data with evolving patterns**, as it adapts to changes over a rolling window.
 - [Online Seasonal Quantile](#online-seasonal-quantile) - best used on **[de-trended](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-1/#trend) data with strong (possibly multiple) [seasonalities](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-1/#seasonality)**. Can act as a (slightly less powerful) [online](#online-models) replacement to [`ProphetModel`](#prophet).
-- [Seasonal Trend Decomposition](#seasonal-trend-decomposition) - similarly to Holt-Winters, is best for **data with pronounced [seasonal](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-1/#seasonality) and [trend](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-1/#trend) components**
 - [Prophet](#prophet) - an offline model retained for existing deployments. Migrate forecasting and seasonal anomaly-detection configurations to [Temporal Envelope](#temporal-envelope), unless Prophet-specific decomposition output must be preserved.
-- [Isolation forest (Multivariate)](#isolation-forest-multivariate) - an offline model retained for existing univariate and multivariate deployments. Migrate to the corresponding [Temporal Envelope](#temporal-envelope) form for online adaptation and temporal or cross-series context.
-- [Holt-Winters](#holt-winters) - an offline model retained for existing trend and single-seasonality configurations. Migrate these configurations to [Temporal Envelope](#temporal-envelope).
 - [Custom model](#custom-model-guide) - benefit from your own models and expertise to better support your **unique use case**.
+
+Holt-Winters and Isolation Forest were removed in v1.34.0. See [removed models](#removed-models) for replacements.
 
 
 ### Peer Outlier
@@ -966,7 +966,7 @@ Use it for:
 - deployments, traffic migrations, and capacity changes that create persistent shifts, including short-horizon forecasts through `forecast_at`.
 - aligned related metrics where each channel keeps its own temporal pattern while their joint behavior contributes to one anomaly score.
 
-For simple profiles without strong trend or seasonality, prefer [Online MAD](#online-mad) or [Online Z-score](#online-z-score). Existing [Prophet](#prophet) and [Isolation Forest](#isolation-forest-multivariate) configurations can be migrated to the corresponding univariate or multivariate Temporal Envelope form.
+For simple profiles without strong trend or seasonality, prefer [Online MAD](#online-mad) or [Online Z-score](#online-z-score). Existing [Prophet](#prophet) configurations can be migrated to Temporal Envelope, and configurations of the [removed](#removed-models) Holt-Winters and Isolation Forest models to the corresponding univariate or multivariate Temporal Envelope form.
 
 <div class="model-details">
 
@@ -1082,6 +1082,10 @@ models:
 
 V2 learns and forecasts seasonal patterns in civil time, using the query timezone, including daylight-saving transitions. It retains the public Temporal Envelope configuration and query-policy interface. Check `GET /api/v1/model/schema?model_class=temporal_envelope` in the [interactive API reference](https://docs.victoriametrics.com/anomaly-detection/components/server/#interactive-api-reference) for supported settings, and tune the selected implementation rather than transferring parameters on the assumption of identical behavior.
 
+{{% available_from "v1.34.0" anomaly %}} Univariate v2 learns weak but regular daily and weekly profiles instead of flattening them as noise. Its seasonal estimates pool many past cycles: more while the profile is stable, fewer while it drifts, so a single unusual day does not echo into the following days. When the profile itself changes, for example when peaks move or a daily pattern disappears, the model usually confirms the change within two to three days and relearns from the new data only. After a confirmed level change, the expected range keeps its learned width at the new level. State saved by earlier versions continues without a refit, and its seasonal memory builds up as new cycles arrive.
+
+{{% available_from "v1.34.0" anomaly %}} In multivariate v2, a confirmed level change that persists restarts the channel's level state, as in univariate v2. Earlier versions could swing between the old and new levels about a week after such a change and flag the stable new level until the next refit. Short excursions are unaffected, and saved models continue without a refit.
+
 > [!WARNING]
 > Switching between v1 and v2 requires a fresh fit. Their learned state is not interchangeable. Snapshots are compressed losslessly in v1.32.0, while older raw snapshots remain readable. Rolling back to v1.31.1 or earlier requires resetting persisted state, refitting models, and removing every `model_version: v2` setting. See [state compatibility](https://docs.victoriametrics.com/anomaly-detection/migration/#compatibility-matrix).
 
@@ -1147,6 +1151,83 @@ models:
 
 Resulting metrics of the model are described [here](#vmanomaly-output).
 
+
+### [Seasonal Trend Decomposition](https://en.wikipedia.org/wiki/Seasonal_adjustment)
+
+> `StdModel` **is** {{< available_from "v1.28.0" anomaly >}} a [univariate](#univariate-models), [online](#online-models) model. It **was** {{< deprecated_from "v1.28.0" anomaly >}} a [univariate](#univariate-models), [rolling](#rolling-models), [offline](#offline-models) model.
+
+{{% available_from "v1.34.0" anomaly %}} STD is based on the [OnlineSTL](https://arxiv.org/abs/2107.09110) filter cascade. It decomposes each series into trend, seasonal and residual components, and it is causal: the prediction and bounds for each point are computed before the model learns from that point. Its state is bounded by the configured periods, not by the length of the fit window.
+
+- `period` takes one period or a list of periods, in data points. The smallest period drives the trend and the base seasonal profile; each larger period adds a seasonal layer learned from what remains, and contributes only as much as the data supports. Periods do not need to be multiples of each other.
+- Seasonal phases follow the wall clock of the query timezone, so daylight-saving switches do not trigger relearning.
+- A short-spike guard keeps up to three consecutive extreme observations out of the learned state. They are still scored.
+- STD has no calendar, holiday or explicit changepoint features. For those, use [Temporal Envelope](#temporal-envelope).
+
+> [!TIP]
+> Use daily and weekly periods together wherever weekly seasonality matters, for example `period: [288, 2016]` at a 5-minute query step, and a single daily period otherwise. A lone weekly period makes the trend filter span a week and needs two weeks of data to initialize, so level shifts take about a week to absorb and produce more false positives on data with level shifts.
+
+> [!WARNING]
+> Saved STD state from v1.33.x and earlier needs a fresh fit on v1.34.0, and v1.34.0 STD state cannot be used by earlier versions. Legacy `args` (statsmodels decomposition options) are ignored. See [state compatibility](https://docs.victoriametrics.com/anomaly-detection/migration/#compatibility-matrix).
+
+<div class="model-details">
+
+<div class="collapse-group mb-3">
+
+{{% collapse name="Model-specific arguments" %}}
+
+- `class` (string) - model class name `"model.std.StdModel"` (or `std` with class alias support{{% available_from "v1.13.0" anomaly %}})
+- `period` (integer or list of integers, required) - samples per seasonal cycle, or a list of cycles, e.g. `288` (daily at 5m) or `[288, 2016]` (daily and weekly at 5m). {{% available_from "v1.34.0" anomaly %}} List values are accepted in any order and must be distinct; every period except the smallest must be at least `7`. `period: 288` and `period: [288]` are the same configuration. The model needs two cycles of the smallest period to initialize.
+- `seasonal_smoothing` (float, optional) {{% available_from "v1.34.0" anomaly %}} - how fast the seasonal profile adapts, as the per-cycle update weight in `(0, 1]`. Higher values follow profile changes faster, but also absorb more of an ongoing incident. Defaults to `0.05`.
+- `z_threshold` (float, optional) - [standard score](https://en.wikipedia.org/wiki/Standard_score) of the residual used for the anomaly bounds. Defaults to `2.5`.
+- `min_n_samples_seen` (integer, optional) - observations required before anomaly scores are enabled. Defaults to `16`.
+
+{{% /collapse %}}
+
+</div>
+
+<div class="collapse-group mb-3">
+
+{{% collapse name="Configuration example" %}}
+
+
+```yaml
+# Other components (reader, writer, schedulers, etc.) are omitted.
+models:
+  your_desired_alias_for_a_model:
+    class: "std"  # or 'model.std.StdModel' starting from v1.13.0
+    period: [288, 2016]  # daily and weekly seasonality at a 5-minute query step
+    # seasonal_smoothing: 0.05
+    # z_threshold: 2.5
+    # Common arguments for built-in model, if not set, default to
+    # See https://docs.victoriametrics.com/anomaly-detection/components/models/#common-args
+    #
+    # provide_series: ['anomaly_score', 'yhat', 'yhat_lower', 'yhat_upper', 'trend', 'seasonal', 'resid']
+    # schedulers: [
+    #   all scheduler aliases defined in `scheduler` section,
+    # ]
+    # queries: [
+    #   all query aliases defined in `reader.queries` section,
+    # ]
+    # Configure detection_direction and minimum-deviation policies under reader.queries.<alias> (query-level from v1.30.2).
+    # scale: [1.0, 1.0]  # if needed, prediction intervals' width can be increased (>1) or narrowed (<1)
+    # clip_predictions: False  # if data_range for respective `queries` is set in reader, `yhat.*` columns will be clipped
+    # anomaly_score_outside_data_range: 1.01  # auto anomaly score (1.01) if `y` (real value) is outside of data_range, if set
+```
+
+{{% /collapse %}}
+
+</div>
+
+</div>
+
+Resulting metrics of the model are described [here](#vmanomaly-output).
+
+**Additional output metrics produced by Seasonal Trend Decomposition model**
+- `resid` - The residual component of the data series.
+- `trend` - The trend component of the data series.
+- `seasonal` - The seasonal component of the data series, summed over all periods.
+
+`yhat` is `trend + seasonal`, predicted before the model learns from the point.
 
 ### Online Seasonal Quantile
 
@@ -1499,221 +1580,6 @@ Depending on chosen `seasonality` parameter FB Prophet can return additional met
 
 Resulting metrics of the model are described [here](#vmanomaly-output)
 
-### [Isolation forest](https://en.wikipedia.org/wiki/Isolation_forest) (Multivariate)
-
-> [!WARNING]
-> {{< deprecated_from "v1.33.0" anomaly >}} This model is scheduled for removal in v1.34.0. Existing configurations, including AutoTuned targets, still run with a warning. Migrate to the corresponding [Temporal Envelope](#temporal-envelope) model. For Isolation Forest, this applies to both `isolation_forest_univariate` and `isolation_forest_multivariate`.
-
-> `IsolationForestModel` is a [univariate](#univariate-models), [offline](#offline-models) model.
-
-> `IsolationForestMultivariateModel` is a [multivariate](#multivariate-models), [offline](#offline-models) model.
-
-Detects anomalies using binary trees. The algorithm has a linear time complexity and a low memory requirement, which works well with high-volume data. It can be used on both univariate and multivariate data, but it is more effective in multivariate case.
-
-**Important**: Be aware of [the curse of dimensionality](https://en.wikipedia.org/wiki/Curse_of_dimensionality). Don't use single multivariate model if you expect your queries to return many time series of less datapoints that the number of metrics. In such case it is hard for a model to learn meaningful dependencies from too sparse data hypercube.
-
-Here we use Isolation Forest implementation from `scikit-learn` [library](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest). All parameters from this library can be passed to the model.
-
-<div class="model-details">
-
-<div class="collapse-group mb-3">
-
-{{% collapse name="Model-specific arguments" %}}
-
-- `class` (string) - model class name `"model.isolation_forest.IsolationForestMultivariateModel"` (or `isolation_forest_multivariate` with class alias support {{% available_from "v1.13.0" anomaly %}})
-
-- `contamination` (float or string, optional) - The amount of contamination of the data set, i.e. the proportion of outliers in the data set. Used when fitting to define the threshold on the scores of the samples. Default value - "auto". Should be either `"auto"` or be in the range (0.0, 0.5]. {{% available_from "v1.29.5" anomaly %}} Numeric strings, such as `"0.01"`, are accepted, while invalid non-finite values, such as `nan`, `inf`, and `-inf`, are rejected during config validation.
-
-- `seasonal_features` (list of string) - List of seasonality to encode through [cyclical encoding](https://towardsdatascience.com/cyclical-features-encoding-its-about-time-ce23581845ca), i.e. `dow` (day of week). **Introduced in [1.12.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1120)**.
-  - Empty by default for backward compatibility.
-  - Example: `seasonal_features: ['dow', 'hod']`.
-  - Supported seasonalities:
-    - "minute" - minute of hour (0-59)
-    - "hod" - hour of day (0-23)
-    - "dow" - day of week (1-7)
-    - "month" - month of year (1-12)
-
-- `args` (dict, optional) - Inner model args (key-value pairs). See accepted params in [model documentation](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest). Defaults to empty (not provided). Example:  {"random_state": 42, "n_estimators": 100}
-
-{{% /collapse %}}
-
-</div>
-
-<div class="collapse-group mb-3">
-
-{{% collapse name="Configuration example" %}}
-
-
-```yaml
-models:
-  your_desired_alias_for_a_model:
-    # To use univariate model, substitute class argument with "model.isolation_forest.IsolationForestModel".
-    class: "isolation_forest_multivariate" # or 'model.isolation_forest.IsolationForestMultivariateModel' until v1.13.0
-    contamination: "0.01"
-    provide_series: ['anomaly_score']
-    seasonal_features: ['dow', 'hod']
-    args:
-      n_estimators: 100
-      # i.e. to assure reproducibility of produced results each time model is fit on the same input
-      random_state: 42
-    # Common arguments for built-in model, if not set, default to
-    # See https://docs.victoriametrics.com/anomaly-detection/components/models/#common-args
-    #
-    # provide_series: ['anomaly_score', 'yhat', 'yhat_lower', 'yhat_upper']
-    # schedulers: [
-    #   all scheduler aliases defined in `scheduler` section,
-    # ]
-    # queries: [
-    #   all query aliases defined in `reader.queries` section,
-    # ]
-    # anomaly_score_outside_data_range: 1.01  # auto anomaly score (1.01) if `y` (real value) is outside of data_range, if set
-```
-
-{{% /collapse %}}
-
-</div>
-
-</div>
-
-Resulting metrics of the model are described [here](#vmanomaly-output).
-
-### [Holt-Winters](https://en.wikipedia.org/wiki/Exponential_smoothing)
-
-> [!WARNING]
-> {{< deprecated_from "v1.33.0" anomaly >}} `holtwinters` is scheduled for removal in v1.34.0. Existing configurations, including AutoTuned targets, still run with a warning. Migrate to [Temporal Envelope](#temporal-envelope).
-
-> `HoltWinters` is a [univariate](#univariate-models), [offline](#offline-models) model.
-
-Here we use Holt-Winters Exponential Smoothing implementation from `statsmodels` [library](https://www.statsmodels.org/dev/generated/statsmodels.tsa.holtwinters.ExponentialSmoothing). All parameters from this library can be passed to the model.
-
-<div class="model-details">
-
-<div class="collapse-group mb-3">
-
-{{% collapse name="Model-specific arguments" %}}
-
-- `class` (string) - model class name `"model.holtwinters.HoltWinters"` (or `holtwinters` with class alias support{{% available_from "v1.13.0" anomaly %}})
-
-- `frequency` (string, optional {{% available_from "v1.33.1" anomaly %}}) - Set to the reader sampling period when specifying it explicitly. Model needs to know expected data-points frequency (e.g. '10m'). If omitted, frequency is guessed during fitting as **the median of intervals between fitting data timestamps**. During inference, if incoming data doesn't have the same frequency, then it will be interpolated.  E.g. data comes at 15 seconds resolution, and our resample_freq is '1m'. Then fitting data will be downsampled to '1m' and internal model is trained at '1m' intervals. So, during inference, prediction data would be produced at '1m' intervals, but interpolated to "15s" to match with expected output, as output data must have the same timestamps. As accepted by pandas.Timedelta (e.g. '5m').
-
-- `seasonality` (string, optional) - As accepted by pandas.Timedelta.
-
-- If `seasonal_periods` is not specified, it is calculated as `seasonality` / `frequency`
-Used to compute "seasonal_periods" param for the model (e.g. '1D' or '1W').
-
-- `z_threshold` (float, optional) - [standard score](https://en.wikipedia.org/wiki/Standard_score) for calculating boundaries to define anomaly score. Defaults to 2.5.
-
-
-*Default model parameters*:
-
-- If [parameter](https://www.statsmodels.org/dev/generated/statsmodels.tsa.holtwinters.ExponentialSmoothing#statsmodels.tsa.holtwinters.ExponentialSmoothing-parameters) `seasonal` is not specified, default value will be `add`.
-
-- If [parameter](https://www.statsmodels.org/dev/generated/statsmodels.tsa.holtwinters.ExponentialSmoothing#statsmodels.tsa.holtwinters.ExponentialSmoothing-parameters) `initialization_method` is not specified, default value will be `estimated`.
-
-- `args` (dict, optional) - Inner model args (key-value pairs). See accepted params in [model documentation](https://www.statsmodels.org/dev/generated/statsmodels.tsa.holtwinters.ExponentialSmoothing#statsmodels.tsa.holtwinters.ExponentialSmoothing-parameters). Defaults to empty (not provided). Example:  {"seasonal": "add", "initialization_method": "estimated"}
-
-{{% /collapse %}}
-
-</div>
-
-<div class="collapse-group mb-3">
-
-{{% collapse name="Configuration example" %}}
-
-```yaml
-models:
-  your_desired_alias_for_a_model:
-    class: "holtwinters"  # or 'model.holtwinters.HoltWinters' until v1.13.0
-    seasonality: '1d'
-    frequency: '1h'
-    # Inner model args (key-value pairs) accepted by statsmodels.tsa.holtwinters.ExponentialSmoothing
-    args:
-      seasonal: 'add'
-      initialization_method: 'estimated'
-    # Common arguments for built-in model, if not set, default to
-    # See https://docs.victoriametrics.com/anomaly-detection/components/models/#common-args
-    #
-    # provide_series: ['anomaly_score', 'yhat', 'yhat_lower', 'yhat_upper']
-    # schedulers: [
-    #   all scheduler aliases defined in `scheduler` section,
-    # ]
-    # queries: [
-    #   all query aliases defined in `reader.queries` section,
-    # ]
-    # Configure detection_direction and minimum-deviation policies under reader.queries.<alias> (query-level from v1.30.2).
-    # scale: [1.0, 1.0]  # if needed, prediction intervals' width can be increased (>1) or narrowed (<1)
-    # clip_predictions: False  # if data_range for respective `queries` is set in reader, `yhat.*` columns will be clipped
-    # anomaly_score_outside_data_range: 1.01  # auto anomaly score (1.01) if `y` (real value) is outside of data_range, if set
-```
-
-{{% /collapse %}}
-
-</div>
-
-</div>
-
-Resulting metrics of the model are described [here](#vmanomaly-output).
-
-### [Seasonal Trend Decomposition](https://en.wikipedia.org/wiki/Seasonal_adjustment)
-
-> `StdModel` **is** {{< available_from "v1.28.0" anomaly >}} a [univariate](#univariate-models), [online](#online-models) model. It **was** {{< deprecated_from "v1.28.0" anomaly >}} a [univariate](#univariate-models), [rolling](#rolling-models), [offline](#offline-models) model.
-
-Here we use Seasonal Decompose implementation from `statsmodels` [library](https://www.statsmodels.org/dev/generated/statsmodels.tsa.seasonal.seasonal_decompose). Parameters from this library can be passed to the model. Some parameters are specifically predefined in `vmanomaly` and can't be changed by user (`model`='additive', `two_sided`=False).
-
-<div class="model-details">
-
-<div class="collapse-group mb-3">
-
-{{% collapse name="Model-specific arguments" %}}
-
-- `class` (string) - model class name `"model.std.StdModel"` (or `std` with class alias support{{% available_from "v1.13.0" anomaly %}})
-- `period` (integer) -  Number of datapoints in one season.
-- `z_threshold` (float, optional) - [standard score](https://en.wikipedia.org/wiki/Standard_score) for calculating boundaries to define anomaly score. Defaults to `2.5`.
-
-{{% /collapse %}}
-
-</div>
-
-<div class="collapse-group mb-3">
-
-{{% collapse name="Configuration example" %}}
-
-
-```yaml
-models:
-  your_desired_alias_for_a_model:
-    class: "std"  # or 'model.std.StdModel' starting from v1.13.0
-    period: 2
-    # Common arguments for built-in model, if not set, default to
-    # See https://docs.victoriametrics.com/anomaly-detection/components/models/#common-args
-    #
-    # provide_series: ['anomaly_score', 'yhat', 'yhat_lower', 'yhat_upper']
-    # schedulers: [
-    #   all scheduler aliases defined in `scheduler` section,
-    # ]
-    # queries: [
-    #   all query aliases defined in `reader.queries` section,
-    # ]
-    # Configure detection_direction and minimum-deviation policies under reader.queries.<alias> (query-level from v1.30.2).
-    # scale: [1.0, 1.0]  # if needed, prediction intervals' width can be increased (>1) or narrowed (<1)
-    # clip_predictions: False  # if data_range for respective `queries` is set in reader, `yhat.*` columns will be clipped
-    # anomaly_score_outside_data_range: 1.01  # auto anomaly score (1.01) if `y` (real value) is outside of data_range, if set
-```
-
-{{% /collapse %}}
-
-</div>
-
-</div>
-
-Resulting metrics of the model are described [here](#vmanomaly-output).
-
-**Additional output metrics produced by Seasonal Trend Decomposition model**
-- `resid` - The residual component of the data series.
-- `trend` - The trend component of the data series.
-- `seasonal` - The seasonal component of the data series.
-
-
 ## vmanomaly output
 
 `vmanomaly` generates model-dependent output series. Their metric names can be configured in the writer section.
@@ -1935,7 +1801,7 @@ See the [component configuration reference](https://docs.victoriametrics.com/ano
 Pull the `vmanomaly` image:
 
 ```sh
-docker pull victoriametrics/vmanomaly:v1.33.2
+docker pull victoriametrics/vmanomaly:v1.34.0
 ```
 
 Mount the module at `/vmanomaly/src/model/custom.py`, which matches the configured import path `model.custom.CustomModel`. Validate the complete configuration with `--dryRun` before starting the long-running service.
@@ -1944,7 +1810,7 @@ Mount the module at `/vmanomaly/src/model/custom.py`, which matches the configur
 docker run --rm \
   -v "$PWD/custom_model.py:/vmanomaly/src/model/custom.py:ro" \
   -v "$PWD/config.yaml:/config.yaml:ro" \
-  victoriametrics/vmanomaly:v1.33.2 \
+  victoriametrics/vmanomaly:v1.34.0 \
   /config.yaml \
   -eula \
   --dryRun
@@ -1966,13 +1832,192 @@ The writer emits one `custom_anomaly_score` series for each input series. It ret
 
 </div>
 
+## Removed models
+
+Removed models are no longer part of vmanomaly: unlike [deprecated](#deprecations) models, which keep running, configs that use them are rejected.
+
+{{% available_from "v1.34.0" anomaly %}} Holt-Winters and Isolation Forest, [deprecated](#deprecations) in [v1.33.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1330), were removed in [v1.34.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1340). A config that still uses one of them, by alias, class path or as an [AutoTuned](#autotuned) `tuned_class_name`, is rejected with migration guidance: the service does not start, and a [hot reload](https://docs.victoriametrics.com/anomaly-detection/components/#hot-reload) keeps the running config. Before upgrading, run the new image with [`--dryRun`](https://docs.victoriametrics.com/anomaly-detection/migration/#dry-run) against your config to find them.
+
+<span id="arima"></span>
+
+| Removed model | Removed in | Replacement |
+| --- | --- | --- |
+| `holtwinters` | [v1.34.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1340) | [Temporal Envelope](#temporal-envelope) (`temporal_envelope`), with `seasonalities` matching your data |
+| `isolation_forest_univariate` | [v1.34.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1340) | [Online MAD](#online-mad) (`mad_online`), or a seasonal model such as [Temporal Envelope](#temporal-envelope) for seasonal data |
+| `isolation_forest_multivariate` | [v1.34.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1340) | Multivariate [Temporal Envelope](#temporal-envelope) (`temporal_envelope_multivariate`) |
+| `arima` (`model.arima.ArimaModel`) | [v1.12.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1120) | [Temporal Envelope](#temporal-envelope) (`temporal_envelope`) |
+
+The former class paths of the v1.34.0 removals, `model.holtwinters.HoltWinters`, `model.isolation_forest.IsolationForestModel` and `model.isolation_forest.IsolationForestMultivariateModel`, are rejected the same way.
+
+> [!TIP]
+> Retune the replacement on representative data; parameters do not carry over. See [Choose a model for your metrics](https://docs.victoriametrics.com/anomaly-detection/guides/model-selection/).
+
+With [`settings.restore_state`](https://docs.victoriametrics.com/anomaly-detection/components/settings/#state-restoration), saved state of removed models is discarded on the first start of v1.34.0, while unchanged, state-compatible models restore without refitting. `--dryRun` and the `/api/v1/compatibility` endpoint list the models whose state will be discarded. Removed models listed in [`server.ui_allowed_models`](https://docs.victoriametrics.com/anomaly-detection/components/server/#parameters) are skipped with a warning; if the list contains only removed models, the UI offers no models until you add a supported one. Shared UI links and `server.ui_default_state` that select a removed model still open, but detection stays unavailable until you choose another model.
+
+To keep using Holt-Winters or Isolation Forest until you migrate, stay on [v1.33.2](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1332) or earlier. Their v1.33.2 reference is kept below.
+
+### [Isolation forest](https://en.wikipedia.org/wiki/Isolation_forest) (Multivariate)
+
+> [!WARNING]
+> {{< deprecated_from "v1.33.0" anomaly >}} Removed in [v1.34.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1340): configs that use `isolation_forest_univariate` or `isolation_forest_multivariate` are rejected. This reference applies to v1.33.2 and earlier. See the [replacements](#removed-models).
+
+> `IsolationForestModel` is a [univariate](#univariate-models), [offline](#offline-models) model.
+
+> `IsolationForestMultivariateModel` is a [multivariate](#multivariate-models), [offline](#offline-models) model.
+
+Detects anomalies using binary trees. The algorithm has a linear time complexity and a low memory requirement, which works well with high-volume data. It can be used on both univariate and multivariate data, but it is more effective in multivariate case.
+
+**Important**: Be aware of [the curse of dimensionality](https://en.wikipedia.org/wiki/Curse_of_dimensionality). Don't use a single multivariate model if you expect your queries to return many time series with fewer data points than the number of metrics. In such case it is hard for a model to learn meaningful dependencies from too sparse data hypercube.
+
+Here we use Isolation Forest implementation from `scikit-learn` [library](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest). All parameters from this library can be passed to the model.
+
+<div class="model-details">
+
+<div class="collapse-group mb-3">
+
+{{% collapse name="Model-specific arguments" %}}
+
+- `class` (string) - model class name `"model.isolation_forest.IsolationForestMultivariateModel"` (or `isolation_forest_multivariate` with class alias support {{% available_from "v1.13.0" anomaly %}})
+
+- `contamination` (float or string, optional) - The amount of contamination of the data set, i.e. the proportion of outliers in the data set. Used when fitting to define the threshold on the scores of the samples. Default value - "auto". Should be either `"auto"` or be in the range (0.0, 0.5]. {{% available_from "v1.29.5" anomaly %}} Numeric strings, such as `"0.01"`, are accepted, while invalid non-finite values, such as `nan`, `inf`, and `-inf`, are rejected during config validation.
+
+- `seasonal_features` (list of string) - List of seasonality to encode through [cyclical encoding](https://towardsdatascience.com/cyclical-features-encoding-its-about-time-ce23581845ca), i.e. `dow` (day of week). **Introduced in [1.12.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1120)**.
+  - Empty by default for backward compatibility.
+  - Example: `seasonal_features: ['dow', 'hod']`.
+  - Supported seasonalities:
+    - "minute" - minute of hour (0-59)
+    - "hod" - hour of day (0-23)
+    - "dow" - day of week (1-7)
+    - "month" - month of year (1-12)
+
+- `args` (dict, optional) - Inner model args (key-value pairs). See accepted params in [model documentation](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest). Defaults to empty (not provided). Example:  {"random_state": 42, "n_estimators": 100}
+
+{{% /collapse %}}
+
+</div>
+
+<div class="collapse-group mb-3">
+
+{{% collapse name="Configuration example" %}}
+
+
+```yaml
+models:
+  your_desired_alias_for_a_model:
+    # To use univariate model, substitute class argument with "model.isolation_forest.IsolationForestModel".
+    class: "isolation_forest_multivariate" # or 'model.isolation_forest.IsolationForestMultivariateModel' until v1.13.0
+    contamination: "0.01"
+    provide_series: ['anomaly_score']
+    seasonal_features: ['dow', 'hod']
+    args:
+      n_estimators: 100
+      # i.e. to assure reproducibility of produced results each time model is fit on the same input
+      random_state: 42
+    # Common arguments for built-in model, if not set, default to
+    # See https://docs.victoriametrics.com/anomaly-detection/components/models/#common-args
+    #
+    # provide_series: ['anomaly_score', 'yhat', 'yhat_lower', 'yhat_upper']
+    # schedulers: [
+    #   all scheduler aliases defined in `scheduler` section,
+    # ]
+    # queries: [
+    #   all query aliases defined in `reader.queries` section,
+    # ]
+    # anomaly_score_outside_data_range: 1.01  # auto anomaly score (1.01) if `y` (real value) is outside of data_range, if set
+```
+
+{{% /collapse %}}
+
+</div>
+
+</div>
+
+Resulting metrics of the model are described [here](#vmanomaly-output).
+
+### [Holt-Winters](https://en.wikipedia.org/wiki/Exponential_smoothing)
+
+> [!WARNING]
+> {{< deprecated_from "v1.33.0" anomaly >}} Removed in [v1.34.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1340): configs that use `holtwinters` are rejected. This reference applies to v1.33.2 and earlier. See the [replacements](#removed-models).
+
+> `HoltWinters` is a [univariate](#univariate-models), [offline](#offline-models) model.
+
+Here we use Holt-Winters Exponential Smoothing implementation from `statsmodels` [library](https://www.statsmodels.org/dev/generated/statsmodels.tsa.holtwinters.ExponentialSmoothing). All parameters from this library can be passed to the model.
+
+<div class="model-details">
+
+<div class="collapse-group mb-3">
+
+{{% collapse name="Model-specific arguments" %}}
+
+- `class` (string) - model class name `"model.holtwinters.HoltWinters"` (or `holtwinters` with class alias support{{% available_from "v1.13.0" anomaly %}})
+
+- `frequency` (string, optional {{% available_from "v1.33.1" anomaly %}}) - Set to the reader sampling period when specifying it explicitly. Model needs to know expected data-points frequency (e.g. '10m'). If omitted, frequency is guessed during fitting as **the median of intervals between fitting data timestamps**. During inference, if incoming data doesn't have the same frequency, then it will be interpolated.  E.g. data comes at 15 seconds resolution, and our resample_freq is '1m'. Then fitting data will be downsampled to '1m' and internal model is trained at '1m' intervals. So, during inference, prediction data would be produced at '1m' intervals, but interpolated to "15s" to match with expected output, as output data must have the same timestamps. As accepted by pandas.Timedelta (e.g. '5m').
+
+- `seasonality` (string, optional) - As accepted by pandas.Timedelta.
+
+- If `seasonal_periods` is not specified, it is calculated as `seasonality` / `frequency`
+Used to compute "seasonal_periods" param for the model (e.g. '1D' or '1W').
+
+- `z_threshold` (float, optional) - [standard score](https://en.wikipedia.org/wiki/Standard_score) for calculating boundaries to define anomaly score. Defaults to 2.5.
+
+
+*Default model parameters*:
+
+- If [parameter](https://www.statsmodels.org/dev/generated/statsmodels.tsa.holtwinters.ExponentialSmoothing#statsmodels.tsa.holtwinters.ExponentialSmoothing-parameters) `seasonal` is not specified, default value will be `add`.
+
+- If [parameter](https://www.statsmodels.org/dev/generated/statsmodels.tsa.holtwinters.ExponentialSmoothing#statsmodels.tsa.holtwinters.ExponentialSmoothing-parameters) `initialization_method` is not specified, default value will be `estimated`.
+
+- `args` (dict, optional) - Inner model args (key-value pairs). See accepted params in [model documentation](https://www.statsmodels.org/dev/generated/statsmodels.tsa.holtwinters.ExponentialSmoothing#statsmodels.tsa.holtwinters.ExponentialSmoothing-parameters). Defaults to empty (not provided). Example:  {"seasonal": "add", "initialization_method": "estimated"}
+
+{{% /collapse %}}
+
+</div>
+
+<div class="collapse-group mb-3">
+
+{{% collapse name="Configuration example" %}}
+
+```yaml
+models:
+  your_desired_alias_for_a_model:
+    class: "holtwinters"  # or 'model.holtwinters.HoltWinters' until v1.13.0
+    seasonality: '1d'
+    frequency: '1h'
+    # Inner model args (key-value pairs) accepted by statsmodels.tsa.holtwinters.ExponentialSmoothing
+    args:
+      seasonal: 'add'
+      initialization_method: 'estimated'
+    # Common arguments for built-in model, if not set, default to
+    # See https://docs.victoriametrics.com/anomaly-detection/components/models/#common-args
+    #
+    # provide_series: ['anomaly_score', 'yhat', 'yhat_lower', 'yhat_upper']
+    # schedulers: [
+    #   all scheduler aliases defined in `scheduler` section,
+    # ]
+    # queries: [
+    #   all query aliases defined in `reader.queries` section,
+    # ]
+    # Configure detection_direction and minimum-deviation policies under reader.queries.<alias> (query-level from v1.30.2).
+    # scale: [1.0, 1.0]  # if needed, prediction intervals' width can be increased (>1) or narrowed (<1)
+    # clip_predictions: False  # if data_range for respective `queries` is set in reader, `yhat.*` columns will be clipped
+    # anomaly_score_outside_data_range: 1.01  # auto anomaly score (1.01) if `y` (real value) is outside of data_range, if set
+```
+
+{{% /collapse %}}
+
+</div>
+
+</div>
+
+Resulting metrics of the model are described [here](#vmanomaly-output).
+
 ## Deprecations
 
 <div class="collapse-group mb-3">
 
 {{% collapse name="Deprecated model types and models" %}}
 
-Here is a list of all deprecated model types and specific models with respective version info and suggestions for migration.
+Here is a list of all deprecated model types and specific models with respective version info and suggestions for migration. Deprecated models keep working: their configs still run, usually redirected to a replacement with a warning. Models that no longer run are listed in [removed models](#removed-models).
 
 ### Deprecated types
 
@@ -2019,7 +2064,7 @@ Produced model instances are **stored in-memory** between consecutive re-fit cal
 #### [Z-score](https://en.wikipedia.org/wiki/Standard_score)
 
 > [!WARNING]
-> `ZScoreModel` is a [univariate](#univariate-models), [offline](#offline-models) model. {{< deprecated_from "v1.28.4" anomaly >}} Was removed in favor of its online version to improve data efficiency and reduce user confusion. **Configs that used this model (where model's class is `zscore` or `model.zscore.ZscoreModel`) will continue to work, with a warning raised while actually changed to the online version under the hood. Suggestion is to replace it with `zscore_online` or `model.online.OnlineZscoreModel` class explicitly to get [online model benefits](https://docs.victoriametrics.com/anomaly-detection/faq/#online-models) for data querying by reducing `fit_every` frequency**.
+> `ZScoreModel` is a [univariate](#univariate-models), [offline](#offline-models) model. {{< deprecated_from "v1.28.4" anomaly >}} Replaced by its online version to improve data efficiency and reduce user confusion; the `zscore` alias still works. **Configs that used this model (where model's class is `zscore` or `model.zscore.ZscoreModel`) will continue to work, with a warning raised while actually changed to the online version under the hood. Suggestion is to replace it with `zscore_online` or `model.online.OnlineZscoreModel` class explicitly to get [online model benefits](https://docs.victoriametrics.com/anomaly-detection/faq/#online-models) for data querying by reducing `fit_every` frequency**.
 
 Model is useful for initial testing and for simpler data ([de-trended](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-1/#trend) data without strict [seasonality](https://victoriametrics.com/blog/victoriametrics-anomaly-detection-handbook-chapter-1/#seasonality) and with anomalies of similar magnitude as your "normal" data).
 
@@ -2064,7 +2109,7 @@ Resulting metrics of the model are described [here](#vmanomaly-output).
 #### [MAD (Median Absolute Deviation)](https://en.wikipedia.org/wiki/Median_absolute_deviation)
 
 > [!WARNING]
-> `MADModel` is a [univariate](#univariate-models), [offline](#offline-models) model. {{< deprecated_from "v1.28.4" anomaly >}} Was removed in favor of its online version to improve data efficiency and reduce user confusion. **Configs that used this model (where model's class is `mad` or `model.mad.MADModel`) will continue to work, with a warning raised while actually changed to the online version under the hood. Suggestion is to replace it with `mad_online` or `model.online.OnlineMADModel` class explicitly to get [online model benefits](https://docs.victoriametrics.com/anomaly-detection/faq/#online-models) for data querying by reducing `fit_every` frequency**.
+> `MADModel` is a [univariate](#univariate-models), [offline](#offline-models) model. {{< deprecated_from "v1.28.4" anomaly >}} Replaced by its online version to improve data efficiency and reduce user confusion; the `mad` alias still works. **Configs that used this model (where model's class is `mad` or `model.mad.MADModel`) will continue to work, with a warning raised while actually changed to the online version under the hood. Suggestion is to replace it with `mad_online` or `model.online.OnlineMADModel` class explicitly to get [online model benefits](https://docs.victoriametrics.com/anomaly-detection/faq/#online-models) for data querying by reducing `fit_every` frequency**.
 
 The MAD model is a robust method for anomaly detection that is *less sensitive* to outliers in data compared to standard deviation-based models. It considers a point as an anomaly if the absolute deviation from the median is significantly large.
 
