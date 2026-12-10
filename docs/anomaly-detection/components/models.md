@@ -1164,7 +1164,7 @@ Resulting metrics of the model are described [here](#vmanomaly-output).
 - STD has no calendar, holiday or explicit changepoint features. For those, use [Temporal Envelope](#temporal-envelope).
 
 > [!TIP]
-> Use `period: [daily, weekly]` (for example `[288, 2016]` at a 5-minute step) wherever weekly seasonality matters, and a single daily period otherwise. A lone weekly period makes the trend filter span a week and needs two weeks of data to initialize, so level shifts take about a week to absorb and produce more false positives on data with level shifts.
+> Use daily and weekly periods together wherever weekly seasonality matters, for example `period: [288, 2016]` at a 5-minute query step, and a single daily period otherwise. A lone weekly period makes the trend filter span a week and needs two weeks of data to initialize, so level shifts take about a week to absorb and produce more false positives on data with level shifts.
 
 > [!WARNING]
 > Saved STD state from v1.33.x and earlier needs a fresh fit on v1.34.0, and v1.34.0 STD state cannot be used by earlier versions. Legacy `args` (statsmodels decomposition options) are ignored. See [state compatibility](https://docs.victoriametrics.com/anomaly-detection/migration/#compatibility-matrix).
@@ -1191,6 +1191,7 @@ Resulting metrics of the model are described [here](#vmanomaly-output).
 
 
 ```yaml
+# Other components (reader, writer, schedulers, etc.) are omitted.
 models:
   your_desired_alias_for_a_model:
     class: "std"  # or 'model.std.StdModel' starting from v1.13.0
@@ -1866,7 +1867,7 @@ To keep using Holt-Winters or Isolation Forest until you migrate, stay on [v1.33
 
 Detects anomalies using binary trees. The algorithm has a linear time complexity and a low memory requirement, which works well with high-volume data. It can be used on both univariate and multivariate data, but it is more effective in multivariate case.
 
-**Important**: Be aware of [the curse of dimensionality](https://en.wikipedia.org/wiki/Curse_of_dimensionality). Don't use single multivariate model if you expect your queries to return many time series of less datapoints that the number of metrics. In such case it is hard for a model to learn meaningful dependencies from too sparse data hypercube.
+**Important**: Be aware of [the curse of dimensionality](https://en.wikipedia.org/wiki/Curse_of_dimensionality). Don't use a single multivariate model if you expect your queries to return many time series with fewer data points than the number of metrics. In such case it is hard for a model to learn meaningful dependencies from too sparse data hypercube.
 
 Here we use Isolation Forest implementation from `scikit-learn` [library](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.IsolationForest). All parameters from this library can be passed to the model.
 

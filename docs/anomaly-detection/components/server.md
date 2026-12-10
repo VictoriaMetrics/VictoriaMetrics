@@ -20,7 +20,7 @@ Server component of VictoriaMetrics Anomaly Detection (`vmanomaly`) is responsib
 
 ### Parameters
 
-`addr`, `port`, `path_prefix`, `uvicorn_config`, `ui_default_state`, `ui_allowed_models`, `max_concurrent_tasks`, `max_task_results_bytes` and the TLS parameters below can be set in the `server` section of the vmanomaly configuration file. Below is the description of each parameter:
+`addr`, `port`, `path_prefix`, `uvicorn_config`, `ui_default_state`, `ui_allowed_models`, `max_concurrent_tasks`, `max_task_results_bytes`, `use_reader_connection_settings` and the TLS parameters below can be set in the `server` section of the vmanomaly configuration file. Below is the description of each parameter:
 
 - `addr`: IP address of the query server to listen on. Default is `0.0.0.0`.
 - `port`: Port of the query server to listen on. Default is `8490`.
