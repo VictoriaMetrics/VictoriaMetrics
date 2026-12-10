@@ -272,7 +272,6 @@ func (s *shard) init(getMaxSizeBytes func() int) {
 		s.stripes[i].m = make(map[uint64]*entry)
 	}
 	s.parts = make(map[any]*entry)
-	s.ghost.init()
 }
 
 func (s *shard) reset() {
@@ -288,7 +287,7 @@ func (s *shard) reset() {
 	s.small = entryQueue{}
 	s.smallSizeBytes = 0
 	s.main = entryQueue{}
-	s.ghost.init()
+	s.ghost = ghostQueue{}
 	s.parts = make(map[any]*entry)
 	s.entriesCount = 0
 	s.sizeBytes.Store(0)
@@ -475,7 +474,7 @@ func (s *shard) evictSmall() bool {
 // Entries with hits are moved to the end of s.main with decremented freq. It returns false if s.main is empty.
 func (s *shard) evictMain() bool {
 	// Limit the number of re-insertions, since concurrent getBlock calls may increase freq while the loop runs.
-	maxReinserts := (maxFreq + 1) * s.main.n
+	maxReinserts := (maxFreq + 1) * s.main.size
 	for {
 		e := s.main.pop()
 		if e == nil {

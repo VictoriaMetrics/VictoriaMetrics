@@ -36,11 +36,11 @@ func TestEntryQueue(t *testing.T) {
 			}
 			next++
 		}
-		if q.n != 0 {
-			t.Fatalf("unexpected queue length; got %d; want 0", q.n)
+		if q.size != 0 {
+			t.Fatalf("unexpected queue length; got %d; want 0", q.size)
 		}
-		if len(q.a) > minQueueCap {
-			t.Fatalf("the queue must shrink after popping all the items; got capacity %d", len(q.a))
+		if len(q.items) > minQueueCap {
+			t.Fatalf("the queue must shrink after popping all the items; got capacity %d", len(q.items))
 		}
 	}
 
@@ -59,8 +59,8 @@ func TestEntryQueueCompact(t *testing.T) {
 	for range 100 {
 		q.push(q.pop())
 	}
-	for i := range q.n {
-		e := q.a[(q.head+i)&(len(q.a)-1)]
+	for i := range q.size {
+		e := q.items[(q.head+i)&q.mask]
 		if e.sizeBytes%4 != 0 {
 			e.removed = true
 			q.removedCount++
@@ -71,8 +71,8 @@ func TestEntryQueueCompact(t *testing.T) {
 	if q.removedCount != 0 {
 		t.Fatalf("unexpected removedCount after compaction; got %d; want 0", q.removedCount)
 	}
-	if q.n != 250 {
-		t.Fatalf("unexpected queue length after compaction; got %d; want 250", q.n)
+	if q.size != 250 {
+		t.Fatalf("unexpected queue length after compaction; got %d; want 250", q.size)
 	}
 	prev := -1
 	for range 250 {
@@ -90,13 +90,12 @@ func TestEntryQueueCompact(t *testing.T) {
 
 func TestGhostQueue(t *testing.T) {
 	var g ghostQueue
-	g.init()
 
 	for h := range uint64(100) {
 		g.add(h, 10)
 	}
-	if g.n != 10 {
-		t.Fatalf("unexpected ghost length; got %d; want 10", g.n)
+	if g.size != 10 {
+		t.Fatalf("unexpected ghost length; got %d; want 10", g.size)
 	}
 	if len(g.seqs) != 10 {
 		t.Fatalf("unexpected ghost seqs length; got %d; want 10", len(g.seqs))
@@ -126,10 +125,10 @@ func TestGhostQueue(t *testing.T) {
 		g.add(h, 10000)
 	}
 	g.add(1, 1)
-	if g.n != 1 || len(g.seqs) != 1 {
-		t.Fatalf("unexpected ghost length; got n=%d, seqs=%d; want 1", g.n, len(g.seqs))
+	if g.size != 1 || len(g.seqs) != 1 {
+		t.Fatalf("unexpected ghost length; got size=%d, seqs=%d; want 1", g.size, len(g.seqs))
 	}
-	if len(g.a) > 2*minQueueCap {
-		t.Fatalf("the ghost must shrink; got capacity %d", len(g.a))
+	if len(g.items) > 2*minQueueCap {
+		t.Fatalf("the ghost must shrink; got capacity %d", len(g.items))
 	}
 }

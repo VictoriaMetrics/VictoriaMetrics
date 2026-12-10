@@ -229,8 +229,8 @@ func TestCacheRemoveBlocksForPartNotFull(t *testing.T) {
 			c.TryPutBlock(Key{Part: p, Offset: uint64(j)}, &testBlock{sizeBytes: 1})
 		}
 		c.RemoveBlocksForPart(p)
-		if s.small.n > 2*100 {
-			t.Fatalf("too many entries in small queue after %d iterations: %d", i, s.small.n)
+		if s.small.size > 2*100 {
+			t.Fatalf("too many entries in small queue after %d iterations: %d", i, s.small.size)
 		}
 	}
 	checkCacheConsistency(t, c)
@@ -320,8 +320,8 @@ func checkShardConsistency(t *testing.T, s *shard) {
 	queued := 0
 	checkQueue := func(q *entryQueue, inMain bool) {
 		removedCount := 0
-		for i := range q.n {
-			e := q.a[(q.head+i)&(len(q.a)-1)]
+		for i := range q.size {
+			e := q.items[(q.head+i)&q.mask]
 			if e.removed {
 				removedCount++
 				continue
