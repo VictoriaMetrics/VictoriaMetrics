@@ -29,6 +29,7 @@ where you can chat with VictoriaMetrics users to get additional references, revi
 - [DreamHost](#dreamhost)
 - [DSV](#dsv)
 - [Fly.io](#flyio)
+- [GameServerKings](#gameserverkings)
 - [German Research Center for Artificial Intelligence](#german-research-center-for-artificial-intelligence)
 - [Grammarly](#grammarly)
 - [Groove X](#groove-x)
@@ -351,6 +352,20 @@ See [detailed case study](https://victoriametrics.com/case-studies/dsv/).
 > Vicky grew into a more ambitious offering, and added its own Prometheus scraper; we adopted it and scaled it as far as we reasonably could in a single-node configuration. Scaling requirements ultimately pushed us into a clustered deployment; we run an HA cluster (fronted by haproxy). Current Vicky has a really straightforward multi-tenant API — it’s easy to namespace metrics for customers — and it chugs along for us without too much minding.
 
 See [the full post](https://fly.io/blog/measuring-fly/).
+
+## GameServerKings
+
+[GameServerKings](https://www.gameserverkings.com/) is a game server and dedicated server hosting company.
+
+We use VictoriaMetrics to store metrics from our worldwide DDoS mitigation fleet, collected every second for tens of thousands of IPs. We moved from Prometheus because it couldn't keep up with that volume.
+
+Numbers:
+
+- VictoriaMetrics cluster on Kubernetes, on our own bare metal: 4 vmstorage, 3 vminsert and 3 vmselect nodes
+- Active time series: ~15.4 million
+- Ingestion rate: ~570K samples/s
+- Retention: 21 days
+- Disk usage: ~1.42 TB for ~1.33 trillion samples (~1.1 bytes per sample)
 
 ## German Research Center for Artificial Intelligence
 
