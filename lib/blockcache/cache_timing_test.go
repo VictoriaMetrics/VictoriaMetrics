@@ -94,5 +94,5 @@ func BenchmarkCacheGetPut(b *testing.B) {
 	f(50)
 	f(90)
 	f(110)
-	f(200)
+	f(150)
 }
