@@ -252,7 +252,7 @@ func main() {
 		MaxQueueDuration:              *vmselectMaxQueueDuration,
 		MaxQueueDurationFlagName:      "search.maxQueueDuration",
 	}
-	vmselectSrv, err := vmselectapi.NewServer(*vmselectAddr, vmStorage, limits, *vmselectDisableRPCCompression)
+	vmselectSrv, err := vmselectapi.NewServer(*vmselectAddr, vmStorage, limits, *vmselectDisableRPCCompression, nil)
 	if err != nil {
 		logger.Fatalf("cannot create a server with -vmselectAddr=%s: %s", *vmselectAddr, err)
 	}

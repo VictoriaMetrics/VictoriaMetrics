@@ -1508,7 +1508,7 @@ func startServer(t *testing.T, api API) *Server {
 		MaxQueueDurationFlagName:      "unused",
 	}
 	disableRPCCompression := true
-	s, err := NewServer("localhost:0", api, limits, disableRPCCompression)
+	s, err := NewServer("localhost:0", api, limits, disableRPCCompression, nil)
 	if err != nil {
 		t.Fatalf("cannot create a server: %s", err)
 	}
