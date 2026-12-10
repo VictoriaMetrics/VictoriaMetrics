@@ -2,7 +2,13 @@ package s3fifoblockcache
 
 import (
 	"fmt"
+	"sync/atomic"
 	"testing"
+)
+
+var (
+	benchSeed atomic.Uint64
+	benchSink atomic.Uint64
 )
 
 func BenchmarkKeyHashUint64(b *testing.B) {
