@@ -932,7 +932,7 @@ func LabelNames(ctx context.Context, qt *querytracer.Tracer, denyPartialResponse
 	if err != nil {
 		return nil, false, err
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	snr := startStorageNodesRequest(qt, sns, denyPartialResponse, func(qt *querytracer.Tracer, _ uint, sn *storageNode) any {
 		return execSearchQuery(qt, sq, func(qt *querytracer.Tracer, requestData []byte, _ storage.TenantToken) any {
 			sn.labelNamesRequests.Inc()
@@ -1056,7 +1056,7 @@ func LabelValues(ctx context.Context, qt *querytracer.Tracer, denyPartialRespons
 		labelValues []string
 		err         error
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	snr := startStorageNodesRequest(qt, sns, denyPartialResponse, func(qt *querytracer.Tracer, _ uint, sn *storageNode) any {
 		return execSearchQuery(qt, sq, func(qt *querytracer.Tracer, requestData []byte, _ storage.TenantToken) any {
 			sn.labelValuesRequests.Inc()
@@ -1310,7 +1310,7 @@ func TSDBStatus(ctx context.Context, qt *querytracer.Tracer, denyPartialResponse
 	if err != nil {
 		return nil, false, err
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	snr := startStorageNodesRequest(qt, sns, denyPartialResponse, func(qt *querytracer.Tracer, _ uint, sn *storageNode) any {
 		return execSearchQuery(qt, sq, func(qt *querytracer.Tracer, requestData []byte, _ storage.TenantToken) any {
 			sn.tsdbStatusRequests.Inc()
@@ -1718,7 +1718,7 @@ func ExportBlocks(ctx context.Context, qt *querytracer.Tracer, sq *storage.Searc
 		MinTimestamp: sq.MinTimestamp,
 		MaxTimestamp: sq.MaxTimestamp,
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	blocksRead := newPerNodeCounter(sns)
 	samples := newPerNodeCounter(sns)
 	processBlock := func(mb *storage.MetricBlock, workerID uint) error {
@@ -1767,7 +1767,7 @@ func SearchMetricNames(ctx context.Context, qt *querytracer.Tracer, denyPartialR
 	if err != nil {
 		return nil, false, err
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	snr := startStorageNodesRequest(qt, sns, denyPartialResponse, func(qt *querytracer.Tracer, _ uint, sn *storageNode) any {
 		return execSearchQuery(qt, sq, func(qt *querytracer.Tracer, requestData []byte, t storage.TenantToken) any {
 			sn.searchMetricNamesRequests.Inc()
@@ -1871,7 +1871,10 @@ func ProcessSearchQuery(ctx context.Context, qt *querytracer.Tracer, denyPartial
 		MinTimestamp: sq.MinTimestamp,
 		MaxTimestamp: sq.MaxTimestamp,
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
+	if len(sns) == 0 {
+		return &Results{tr: tr}, false, nil
+	}
 	tbfw := newTmpBlocksFileWrapper(sns)
 	blocksRead := newPerNodeCounter(sns)
 	samples := newPerNodeCounter(sns)
@@ -1930,7 +1933,7 @@ func ProcessSearchQuery(ctx context.Context, qt *querytracer.Tracer, denyPartial
 // Returns workers count and processBlocks function
 func PrepareProcessRawBlocks(ctx context.Context, qt *querytracer.Tracer, denyPartialResponse bool, sq *storage.SearchQuery,
 ) (int, func(processBlock func(mb []byte, workerID uint) error) (bool, error)) {
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	return len(sns), func(processBlock func(mb []byte, workerID uint) error) (bool, error) {
 		return processBlocksInternal(ctx, qt, sns, denyPartialResponse, sq, processBlock)
 	}
@@ -2294,6 +2297,9 @@ func initStorageNodeGroups(addrs []string) map[string]*storageNodesGroup {
 type storageNode struct {
 	// The group this storageNode belongs to.
 	group *storageNodesGroup
+
+	// Optional -storageNode.labelFilter for the given storageNode.
+	labelFilter storageNodeLabelFilter
 
 	// Connection pool for the given storageNode.
 	connPool *netutil.ConnPool
@@ -3267,6 +3273,9 @@ func readUint64(bc *handshake.BufferedConn) (uint64, error) {
 type storageNodesBucket struct {
 	ms  *metrics.Set
 	sns []*storageNode
+
+	// hasLabelFilters is set if some sns item has -storageNode.labelFilter.
+	hasLabelFilters bool
 }
 
 var storageNodes atomic.Pointer[storageNodesBucket]
@@ -3286,9 +3295,12 @@ func getStorageNodes() []*storageNode {
 
 // Init initializes storage nodes' connections to the given addrs.
 //
+// labelFilters must be empty or contain an optional -storageNode.labelFilter per each addr.
+//
 // MustStop must be called when the initialized connections are no longer needed.
-func Init(addrs []string) {
-	snb := initStorageNodes(addrs)
+func Init(addrs, labelFilters []string) {
+	snlfs := mustParseStorageNodeLabelFilters(addrs, labelFilters)
+	snb := initStorageNodes(addrs, snlfs)
 	setStorageNodesBucket(snb)
 }
 
@@ -3298,7 +3310,10 @@ func MustStop() {
 	mustStopStorageNodes(snb)
 }
 
-func initStorageNodes(addrs []string) *storageNodesBucket {
+// initStorageNodes initializes storage nodes for the given addrs.
+//
+// snlfs contains optional -storageNode.labelFilter values keyed by addrs items.
+func initStorageNodes(addrs []string, snlfs map[string]storageNodeLabelFilter) *storageNodesBucket {
 	if len(addrs) == 0 {
 		logger.Panicf("BUG: addrs must be non-empty")
 	}
@@ -3311,20 +3326,29 @@ func initStorageNodes(addrs []string) *storageNodesBucket {
 	// initialize connections to storage nodes in parallel in order speed up the initialization
 	// for big number of storage nodes.
 	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/4364
+	hasLabelFilters := false
 	for i, addr := range addrs {
+		labelFilter := snlfs[normalizeStorageNodeAddr(addr)]
+		if labelFilter != nil {
+			hasLabelFilters = true
+		}
+
 		var groupName string
 		groupName, addr = netutil.ParseGroupAddr(addr)
 		group := groupsMap[groupName]
 
 		wg.Go(func() {
-			sns[i] = newStorageNode(ms, group, addr)
+			sn := newStorageNode(ms, group, addr)
+			sn.labelFilter = labelFilter
+			sns[i] = sn
 		})
 	}
 	wg.Wait()
 	metrics.RegisterSet(ms)
 	return &storageNodesBucket{
-		sns: sns,
-		ms:  ms,
+		sns:             sns,
+		ms:              ms,
+		hasLabelFilters: hasLabelFilters,
 	}
 }
 
