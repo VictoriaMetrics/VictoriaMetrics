@@ -296,6 +296,9 @@ func adjustBinaryOpTags(be *metricsql.BinaryOpExpr, left, right []*timeseries) (
 	var rvsLeft, rvsRight []*timeseries
 	mLeft, mRight := createTimeseriesMapByTagSet(be, left, right)
 	joinOp := strings.ToLower(be.JoinModifier.Op)
+	if err := checkGroupJoinMemoryUsage(be, joinOp, mLeft, mRight); err != nil {
+		return nil, nil, nil, err
+	}
 	groupOp := strings.ToLower(be.GroupModifier.Op)
 	if len(groupOp) == 0 {
 		groupOp = "ignoring"
@@ -406,16 +409,78 @@ func ensureSingleTimeseries(side string, be *metricsql.BinaryOpExpr, tss []*time
 	return nil
 }
 
-func groupJoin(singleTimeseriesSide string, be *metricsql.BinaryOpExpr, rvsLeft, rvsRight, tssLeft, tssRight []*timeseries) ([]*timeseries, []*timeseries, error) {
-	joinTags := be.JoinModifier.Args
-	var skipTags []string
+func checkGroupJoinMemoryUsage(be *metricsql.BinaryOpExpr, joinOp string, mLeft, mRight map[string][]*timeseries) error {
+	if joinOp != "group_left" && joinOp != "group_right" {
+		return nil
+	}
+	joinTags, joinPrefix, skipTags := getGroupJoinTags(be)
+	var seriesCount, pointsCount int64
+	var mn storage.MetricName
+	bb := bbPool.Get()
+	defer bbPool.Put(bb)
+	keys := make(map[string]struct{})
+	for k, tssLeft := range mLeft {
+		tssMany, tssOne := tssLeft, mRight[k]
+		if joinOp == "group_right" {
+			tssMany, tssOne = tssOne, tssMany
+		}
+		if len(tssMany) == 0 || len(tssOne) <= 1 {
+			continue
+		}
+		clear(keys)
+		for _, ts := range tssOne {
+			mn.Reset()
+			mn.SetTags(joinTags, joinPrefix, skipTags, &ts.MetricName)
+			bb.B = marshalMetricNameSorted(bb.B[:0], &mn)
+			keys[string(bb.B)] = struct{}{}
+		}
+		n := mulNoOverflow(int64(len(tssMany)), int64(len(keys)))
+		seriesCount = sumNoOverflow(seriesCount, n)
+		pointsCount = sumNoOverflow(pointsCount, mulNoOverflow(n, int64(len(tssMany[0].Values))))
+	}
+	if seriesCount == 0 {
+		return nil
+	}
+	memorySize := sumNoOverflow(mulNoOverflow(seriesCount, 1000), mulNoOverflow(pointsCount, 8))
+	if maxMemory := int64(maxMemoryPerQuery.N); maxMemory > 0 && memorySize > maxMemory {
+		return fmt.Errorf("not enough memory for processing `%s %s %s`, which generates %d time series with %d data points in total "+
+			"according to -search.maxMemoryPerQuery=%d; requested memory: %d bytes; "+
+			"possible solutions are: making the labels in `on()` or `ignoring()` unique on the %s side; increasing `step` query arg; "+
+			"increasing -search.maxMemoryPerQuery",
+			be.Op, be.GroupModifier.AppendString(nil), be.JoinModifier.AppendString(nil), seriesCount, pointsCount,
+			maxMemory, memorySize, groupJoinOneSide(joinOp))
+	}
+	if maxMemory := getRollupMemoryLimiter().MaxSize; uint64(memorySize) > maxMemory {
+		return fmt.Errorf("not enough memory for processing `%s %s %s`, which generates %d time series with %d data points in total; "+
+			"total available memory for concurrent requests: %d bytes; requested memory: %d bytes; "+
+			"possible solutions are: making the labels in `on()` or `ignoring()` unique on the %s side; increasing `step` query arg; "+
+			"switching to node with more RAM; increasing -memory.allowedPercent",
+			be.Op, be.GroupModifier.AppendString(nil), be.JoinModifier.AppendString(nil), seriesCount, pointsCount,
+			maxMemory, memorySize, groupJoinOneSide(joinOp))
+	}
+	return nil
+}
+
+func groupJoinOneSide(joinOp string) string {
+	if joinOp == "group_right" {
+		return "left"
+	}
+	return "right"
+}
+
+func getGroupJoinTags(be *metricsql.BinaryOpExpr) (joinTags []string, joinPrefix string, skipTags []string) {
+	joinTags = be.JoinModifier.Args
 	if strings.EqualFold(be.GroupModifier.Op, "on") {
 		skipTags = be.GroupModifier.Args
 	}
-	joinPrefix := ""
 	if be.JoinModifierPrefix != nil {
 		joinPrefix = be.JoinModifierPrefix.S
 	}
+	return joinTags, joinPrefix, skipTags
+}
+
+func groupJoin(singleTimeseriesSide string, be *metricsql.BinaryOpExpr, rvsLeft, rvsRight, tssLeft, tssRight []*timeseries) ([]*timeseries, []*timeseries, error) {
+	joinTags, joinPrefix, skipTags := getGroupJoinTags(be)
 	type tsPair struct {
 		left  *timeseries
 		right *timeseries
@@ -437,17 +502,24 @@ func groupJoin(singleTimeseriesSide string, be *metricsql.BinaryOpExpr, rvsLeft,
 			delete(m, k)
 		}
 		bb := bbPool.Get()
+		var tsCopy *timeseries
 		for _, tsRight := range tssRight {
-			var tsCopy timeseries
-			tsCopy.CopyFromShallowTimestamps(tsLeft)
+			if tsCopy == nil {
+				tsCopy = &timeseries{}
+			}
+			tsCopy.MetricName.CopyFrom(&tsLeft.MetricName)
 			tsCopy.MetricName.SetTags(joinTags, joinPrefix, skipTags, &tsRight.MetricName)
 			bb.B = marshalMetricNameSorted(bb.B[:0], &tsCopy.MetricName)
 			pair, ok := m[string(bb.B)]
 			if !ok {
+				tsCopy.Values = append(tsCopy.Values[:0], tsLeft.Values...)
+				tsCopy.Timestamps = tsLeft.Timestamps
+				tsCopy.denyReuse = true
 				m[string(bb.B)] = &tsPair{
-					left:  &tsCopy,
+					left:  tsCopy,
 					right: tsRight,
 				}
+				tsCopy = nil
 				continue
 			}
 			// Try merging pair.right with tsRight if they don't overlap.
