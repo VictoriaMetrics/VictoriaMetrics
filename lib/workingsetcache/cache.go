@@ -450,8 +450,14 @@ func (c *Cache) Reset() {
 	// load caches first to properly release memory
 	prev := c.prev.Load()
 	curr := c.curr.Load()
-	c.updateCacheStatsHistoryBeforeRotationLocked(prev, curr)
-	c.updateCacheStatsHistoryBeforeRotationLocked(curr, nil)
+	if c.mode.Load() == modeWhole {
+		// prev isn't used in modeWhole, and UpdateStats() exports csCurr.Misses on top of the history.
+		// So fold only curr misses, since curr is emptied below. This keeps the exported misses monotonic.
+		c.updateCacheStatsHistoryBeforeRotationLocked(curr, nil)
+	} else {
+		c.updateCacheStatsHistoryBeforeRotationLocked(prev, curr)
+		c.updateCacheStatsHistoryBeforeRotationLocked(curr, nil)
+	}
 
 	// Reset the mode to `split` in order to properly reset background workers.
 	mode := c.mode.Load()

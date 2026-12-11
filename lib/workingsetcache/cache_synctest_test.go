@@ -866,3 +866,41 @@ func removeAll(t *testing.T) {
 		_ = os.RemoveAll(t.Name())
 	}
 }
+
+func TestResetKeepsMissesMonotonicInWholeMode(t *testing.T) {
+	defer removeAll(t)
+	synctest.Test(t, func(t *testing.T) {
+		c := Load(t.Name(), 1024)
+		c.Set([]byte("k1"), []byte("v1"))
+		c.MustSave(t.Name())
+		c.Stop()
+		c = Load(t.Name(), 1024)
+		defer c.Stop()
+		assertMode(t, c, modeWhole)
+
+		for _, k := range []string{"m1", "m2", "m3"} {
+			c.Get(nil, []byte(k))
+		}
+		var before fastcache.Stats
+		c.UpdateStats(&before)
+		if before.Misses != 3 {
+			t.Fatalf("unexpected misses before reset; got %d; want 3", before.Misses)
+		}
+
+		c.Reset()
+
+		var after fastcache.Stats
+		c.UpdateStats(&after)
+		if after.Misses != before.Misses {
+			t.Fatalf("misses changed after reset; got %d; want %d", after.Misses, before.Misses)
+		}
+
+		// misses must keep growing after the reset
+		c.Get(nil, []byte("m4"))
+		var final fastcache.Stats
+		c.UpdateStats(&final)
+		if final.Misses != before.Misses+1 {
+			t.Fatalf("unexpected misses after reset; got %d; want %d", final.Misses, before.Misses+1)
+		}
+	})
+}
