@@ -205,8 +205,9 @@ func (c *Cache) GetBlock(k Key) Block {
 //
 // It returns true if b has been added to c or if c already contains a block for k.
 // It returns false:
-//   - if b is bigger than the cache shard size or,
-//   - if c contains another key with the same hash.
+//   - if b is bigger than the cache shard size,
+//   - if c contains another key with the same hash,
+//   - if another put or part removal holds the shard lock.
 func (c *Cache) TryPutBlock(k Key, b Block) bool {
 	h := k.hashUint64()
 	return c.shards[h&c.mask].tryPutBlock(k, h, b)
