@@ -8,6 +8,7 @@ import { useSearchParams } from "react-router-dom";
 import dayjs from "dayjs";
 import { DATE_FORMAT } from "../../../constants/date";
 import usePrevious from "../../../hooks/usePrevious";
+import { useTimeState } from "../../../state/time/TimeStateContext";
 
 export const useFetchQuery = (): {
   fetchUrl?: string[],
@@ -27,6 +28,7 @@ export const useFetchQuery = (): {
   const prevTotal = useRef<{ data: TSDBStatus }>();
 
   const { tenantId, serverUrl } = useAppState();
+  const { timezone } = useTimeState();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<ErrorTypes | string>();
   const [tsdbStatus, setTSDBStatus] = useState<TSDBStatus>(appConfigurator.defaultTSDBStatus);
@@ -142,8 +144,8 @@ export const useFetchQuery = (): {
   };
 
   useEffect(() => {
-    fetchCardinalityInfo({ topN, match, date, focusLabel });
-  }, [serverUrl, match, focusLabel, topN, date]);
+    fetchCardinalityInfo({ topN, match, date, timezone, focusLabel });
+  }, [serverUrl, match, focusLabel, topN, date, timezone]);
 
   useEffect(() => {
     fetchMetricNamesStats();
