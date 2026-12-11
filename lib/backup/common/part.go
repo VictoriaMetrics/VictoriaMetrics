@@ -60,7 +60,7 @@ func (p *Part) key() string {
 
 var uniqueKeyID atomic.Uint64
 
-// IsMutable returns true if p belongs to a file which may be rewritten in place without changing size.
+// IsMutable returns true if p belongs to a file which may be rewritten in place.
 func (p *Part) IsMutable() bool {
 	name := path.Base(p.Path)
 	return name == "parts.json" || name == "appliedRetention.txt"
