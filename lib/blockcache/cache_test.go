@@ -21,7 +21,7 @@ type testPart struct {
 // TestCacheGetPut verifies basic get and put, a repeated put for the same key, the stats and rejection of too big blocks.
 func TestCacheGetPut(t *testing.T) {
 	const maxSizeBytes = 1024
-	c := NewCache(func() int { return maxSizeBytes })
+	c := newCache(func() int { return maxSizeBytes }, 1)
 	defer c.MustStop()
 
 	p := &testPart{}
@@ -70,7 +70,7 @@ func TestCacheGetPut(t *testing.T) {
 // TestCacheMaxSize verifies the cache size never exceeds the limit while many blocks are put into it.
 func TestCacheMaxSize(t *testing.T) {
 	const maxSizeBytes = 1000
-	c := NewCache(func() int { return maxSizeBytes })
+	c := newCache(func() int { return maxSizeBytes }, 1)
 	defer c.MustStop()
 
 	p := &testPart{}
