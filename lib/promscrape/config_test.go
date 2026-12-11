@@ -1817,3 +1817,35 @@ scrape_configs:
     replacement: 5m
 `, time.Minute)
 }
+
+func TestNonPositiveScrapeDurationLabels(t *testing.T) {
+	f := func(labelName, replacement string) {
+		t.Helper()
+
+		data := `
+global:
+  scrape_interval: 1m
+  scrape_timeout: 10s
+scrape_configs:
+- job_name: example
+  static_configs:
+  - targets: [localhost:8428]
+  relabel_configs:
+  - target_label: ` + labelName + `
+    replacement: ` + replacement + `
+`
+		sws, err := getStaticScrapeWork([]byte(data), "scrape.yml")
+		if err != nil {
+			t.Fatalf("cannot get static scrape work: %s", err)
+		}
+		if len(sws) != 0 {
+			t.Fatalf("unexpected number of scrape targets for %s=%s; got %d (ScrapeInterval=%s, ScrapeTimeout=%s); want 0",
+				labelName, replacement, len(sws), sws[0].ScrapeInterval, sws[0].ScrapeTimeout)
+		}
+	}
+
+	f("__scrape_interval__", "0s")
+	f("__scrape_interval__", "-1m")
+	f("__scrape_timeout__", "0s")
+	f("__scrape_timeout__", "-1m")
+}
