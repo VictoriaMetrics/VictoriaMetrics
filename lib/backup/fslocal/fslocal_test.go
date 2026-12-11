@@ -1,8 +1,8 @@
 package fslocal
 
 import (
+	"bytes"
 	"crypto/md5"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -55,15 +55,15 @@ func TestFSListPartsMD5(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListParts error: %s", err)
 	}
-	md5s := make(map[string]string)
+	md5s := make(map[string][]byte)
 	for _, p := range parts {
 		md5s[p.Path] = p.MD5
 	}
 	sum := md5.Sum(partsJSON)
-	if got, want := md5s["data/small/2026_01/parts.json"], hex.EncodeToString(sum[:]); got != want {
-		t.Fatalf("unexpected md5 for parts.json; got %q; want %q", got, want)
+	if got, want := md5s["data/small/2026_01/parts.json"], sum[:]; !bytes.Equal(got, want) {
+		t.Fatalf("unexpected md5 for parts.json; got %x; want %x", got, want)
 	}
-	if got := md5s["data/small/2026_01/values.bin"]; got != "" {
-		t.Fatalf("unexpected md5 for values.bin; got %q; want empty", got)
+	if got := md5s["data/small/2026_01/values.bin"]; len(got) != 0 {
+		t.Fatalf("unexpected md5 for values.bin; got %x; want empty", got)
 	}
 }

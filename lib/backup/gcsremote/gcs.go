@@ -3,7 +3,6 @@ package gcsremote
 import (
 	"context"
 	"crypto/md5"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -142,7 +141,7 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 		}
 		p.ActualSize = uint64(attr.Size)
 		if len(attr.MD5) == md5.Size {
-			p.MD5 = hex.EncodeToString(attr.MD5)
+			p.MD5 = attr.MD5
 		}
 		parts = append(parts, p)
 	}

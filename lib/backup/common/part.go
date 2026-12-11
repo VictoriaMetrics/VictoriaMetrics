@@ -39,19 +39,19 @@ type Part struct {
 	ActualSize uint64
 
 	// MD5 is the md5 sum of the part contents. Empty if unknown. It is used only for mutable files, see key().
-	MD5 string
+	MD5 []byte
 }
 
 // key returns a string, which uniquely identifies p.
 func (p *Part) key() string {
 	if p.IsMutable() {
-		if p.MD5 == "" {
+		if len(p.MD5) == 0 {
 			// Mutable files may change without changing size, so they are copied on every run if their md5 is unknown.
 			// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5005
 			id := uniqueKeyID.Add(1)
 			return fmt.Sprintf("unique-%016X", id)
 		}
-		return fmt.Sprintf("%s%016X%016X%016X%s", p.Path, p.Offset, p.Size, p.ActualSize, p.MD5)
+		return fmt.Sprintf("%s%016X%016X%016X%x", p.Path, p.Offset, p.Size, p.ActualSize, p.MD5)
 	}
 	// Do not use p.MD5: part files never change, and MD5 is often missing (large or local parts), which would force re-copying.
 	// Do not use p.FileSize in the key, since it cannot be properly initialized when resuming the restore for partially restored file

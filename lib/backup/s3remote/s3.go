@@ -306,17 +306,17 @@ func (fs *FS) String() string {
 	return fmt.Sprintf("S3{bucket: %q, dir: %q}", fs.Bucket, fs.Dir)
 }
 
-// etagToMD5 returns the md5 sum from etag, or an empty string if etag isn't an md5 sum.
-func (fs *FS) etagToMD5(etag *string) string {
+// etagToMD5 returns the md5 sum from etag, or nil if etag isn't an md5 sum.
+func (fs *FS) etagToMD5(etag *string) []byte {
 	if etag == nil || len(fs.SSEKMSKeyId) > 0 {
 		// ETags of SSE-KMS objects aren't md5 sums. See https://docs.aws.amazon.com/AmazonS3/latest/API/API_Object.html
-		return ""
+		return nil
 	}
 	sum, err := hex.DecodeString(strings.Trim(*etag, `"`))
 	if err != nil || len(sum) != md5.Size {
-		return ""
+		return nil
 	}
-	return hex.EncodeToString(sum)
+	return sum
 }
 
 // ListParts returns all the parts for fs.

@@ -78,8 +78,8 @@ func TestIsMutable(t *testing.T) {
 func TestPartsDifferenceMD5(t *testing.T) {
 	f := func(path, md5A, md5B string, expectDifferent bool) {
 		t.Helper()
-		a := []Part{{Path: path, Size: 10, ActualSize: 10, MD5: md5A}}
-		b := []Part{{Path: path, Size: 10, ActualSize: 10, MD5: md5B}}
+		a := []Part{{Path: path, Size: 10, ActualSize: 10, MD5: []byte(md5A)}}
+		b := []Part{{Path: path, Size: 10, ActualSize: 10, MD5: []byte(md5B)}}
 		if d := PartsDifference(a, b); (len(d) > 0) != expectDifferent {
 			t.Fatalf("unexpected PartsDifference for %q with md5 %q and %q; got %d parts; want different: %v", path, md5A, md5B, len(d), expectDifferent)
 		}
