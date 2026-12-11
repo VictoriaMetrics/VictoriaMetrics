@@ -1,7 +1,6 @@
 package notifier
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"net/url"
@@ -66,6 +65,13 @@ var (
 	oauth2Scopes = flagutil.NewArrayString("notifier.oauth2.scopes", "Optional OAuth2 scopes to use for -notifier.url. Scopes must be delimited by ';'. "+
 		"If multiple args are set, then they are applied independently for the corresponding -notifier.url")
 	sendTimeout = flagutil.NewArrayDuration("notifier.sendTimeout", 10*time.Second, "Timeout when sending alerts to the corresponding -notifier.url")
+
+	maxQueueSize = flag.Int("notifier.maxQueueSize", 10000, "The maximum number of alerts to keep in the in-memory queue per each notifier. "+
+		"Alerts are sent to notifiers asynchronously, so slow notifiers do not delay rules evaluation. "+
+		"The oldest alerts are dropped when the queue is full. See vmalert_alerts_dropped_total metric. Must be greater than 0")
+	maxBatchSize = flag.Int("notifier.maxBatchSize", 256, "The maximum number of queued alerts to merge into a single request to a notifier. "+
+		"Alerts produced by a single rule evaluation are always sent in a single request, even if their number exceeds this limit. "+
+		"Increase it if notifiers can't keep up with the alerts rate and vmalert_alerts_dropped_total grows. Must be greater than 0")
 )
 
 // AlertURLGeneratorFn returns a URL to the passed alert object.
@@ -131,6 +137,24 @@ func Reload() error {
 	return cw.reload(*configPath)
 }
 
+// Stop stops all the active notifiers and sends their queued alerts.
+//
+// It must be called after all the rule groups are stopped, since alerts passed to Send after Stop are dropped.
+func Stop() {
+	if cw != nil {
+		cw.mustStop()
+		return
+	}
+	if getActiveNotifiers == nil {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, nt := range getActiveNotifiers() {
+		wg.Go(nt.Close)
+	}
+	wg.Wait()
+}
+
 // Init works in two mods:
 //   - configuration via flags (for backward compatibility). Is always static
 //     and don't support live reloads.
@@ -161,6 +185,12 @@ func Init(extLabels map[string]string, extURL string) error {
 	}
 	if *configPath != "" && len(*addrs) > 0 {
 		return fmt.Errorf("only one of -notifier.config or -notifier.url flags must be specified")
+	}
+	if *maxQueueSize <= 0 {
+		return fmt.Errorf("-notifier.maxQueueSize must be greater than 0; got %d; use -notifier.blackhole to disable sending notifications", *maxQueueSize)
+	}
+	if *maxBatchSize <= 0 {
+		return fmt.Errorf("-notifier.maxBatchSize must be greater than 0; got %d", *maxBatchSize)
 	}
 
 	if len(*addrs) > 0 {
@@ -285,8 +315,8 @@ func GetTargets() map[TargetType][]Target {
 	return targets
 }
 
-// Send sends alerts to all active notifiers
-func Send(ctx context.Context, alerts []Alert, notifierHeaders map[string]string) chan error {
+// Send sends alerts to all active notifiers.
+func Send(alerts []Alert, notifierHeaders map[string]string) {
 	alertsToSend := make([]Alert, 0, len(alerts))
 	lblss := make([][]prompb.Label, 0, len(alerts))
 	// apply global relabel config first without modifying original alerts in alerts
@@ -303,18 +333,7 @@ func Send(ctx context.Context, alerts []Alert, notifierHeaders map[string]string
 		lblss = append(lblss, lbls)
 	}
 
-	wg := sync.WaitGroup{}
-	activeNotifiers := getActiveNotifiers()
-	errCh := make(chan error, len(activeNotifiers))
-	defer close(errCh)
-	for i := range activeNotifiers {
-		nt := activeNotifiers[i]
-		wg.Go(func() {
-			if err := nt.Send(ctx, alertsToSend, lblss, notifierHeaders); err != nil {
-				errCh <- fmt.Errorf("failed to send alerts to addr %q: %w", nt.Addr(), err)
-			}
-		})
+	for _, nt := range getActiveNotifiers() {
+		nt.Send(alertsToSend, lblss, notifierHeaders)
 	}
-	wg.Wait()
-	return errCh
 }

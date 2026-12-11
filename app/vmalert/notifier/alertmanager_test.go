@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +16,202 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/promrelabel"
 )
+
+func TestAlertManager_SendAsync(t *testing.T) {
+	var mu sync.Mutex
+	var received [][]string
+	var headers []string
+	unblockCh := make(chan struct{})
+	reqCh := make(chan struct{}, 100)
+	mux := http.NewServeMux()
+	mux.HandleFunc(alertManagerPath, func(w http.ResponseWriter, r *http.Request) {
+		<-unblockCh
+		var a []struct {
+			Labels map[string]string `json:"labels"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&a); err != nil {
+			t.Errorf("cannot unmarshal alerts: %s", err)
+		}
+		var names []string
+		for _, al := range a {
+			names = append(names, al.Labels["alertname"])
+		}
+		mu.Lock()
+		received = append(received, names)
+		headers = append(headers, r.Header.Get("X-Tenant"))
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		reqCh <- struct{}{}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	oldMaxQueueSize := *maxQueueSize
+	*maxQueueSize = 4
+	defer func() { *maxQueueSize = oldMaxQueueSize }()
+
+	am, err := NewAlertManager(srv.URL+alertManagerPath, func(_ Alert) string { return "" }, promauth.HTTPClientConfig{}, nil, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	defer am.Close()
+	// release the blocked handler on every path before am.Close and srv.Close,
+	// otherwise they wait for the blocked request forever if the test fails.
+	unblock := sync.OnceFunc(func() { close(unblockCh) })
+	defer unblock()
+	am.mu.Lock()
+	am.maxBatchSize = 3
+	am.mu.Unlock()
+
+	send := func(hdrs map[string]string, names ...string) {
+		t.Helper()
+		var alerts []Alert
+		var lbls [][]prompb.Label
+		for _, n := range names {
+			alerts = append(alerts, Alert{Labels: map[string]string{"alertname": n}})
+			lbls = append(lbls, []prompb.Label{{Name: "alertname", Value: n}})
+		}
+		start := time.Now()
+		am.Send(alerts, lbls, hdrs)
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("Send must not block on slow notifier; took %s", d)
+		}
+	}
+
+	// the first item is picked by the worker and blocks in the handler
+	send(nil, "a0")
+	if !waitFor(func() bool {
+		am.mu.Lock()
+		defer am.mu.Unlock()
+		return am.queuedAlerts == 0
+	}, 5*time.Second) {
+		t.Fatalf("timeout waiting for the worker to pick up the first item")
+	}
+
+	// these items are queued while the notifier is blocked
+	send(nil, "a1")
+	send(nil, "a2", "a3")
+	send(map[string]string{"X-Tenant": "foo"}, "a4")
+	// queue overflow: the oldest item "a1" must be dropped
+	send(map[string]string{"X-Tenant": "foo"}, "a5")
+	if n := am.metrics.alertsDropped.Get(); n != 1 {
+		t.Fatalf("expected 1 dropped alert; got %d", n)
+	}
+
+	unblock()
+	for range 3 {
+		select {
+		case <-reqCh:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timeout waiting for alerts delivery")
+		}
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	expReceived := [][]string{{"a0"}, {"a2", "a3"}, {"a4", "a5"}}
+	if !reflect.DeepEqual(received, expReceived) {
+		t.Fatalf("unexpected received alerts; got %v; want %v", received, expReceived)
+	}
+	expHeaders := []string{"", "", "foo"}
+	if !reflect.DeepEqual(headers, expHeaders) {
+		t.Fatalf("unexpected received headers; got %v; want %v", headers, expHeaders)
+	}
+}
+
+func TestAlertManager_CloseFlush(t *testing.T) {
+	// enqueue alerts without waking up the worker,
+	// so they are still in the queue when Close is called
+	enqueue := func(am *AlertManager, names ...string) {
+		t.Helper()
+		am.mu.Lock()
+		defer am.mu.Unlock()
+		for _, n := range names {
+			am.queue = append(am.queue, queueItem{
+				alerts:      []Alert{{Labels: map[string]string{"alertname": n}}},
+				alertLabels: [][]prompb.Label{{{Name: "alertname", Value: n}}},
+			})
+			am.queuedAlerts++
+		}
+	}
+
+	t.Run("queued alerts are sent on Close", func(t *testing.T) {
+		var mu sync.Mutex
+		var received []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var a []struct {
+				Labels map[string]string `json:"labels"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&a); err != nil {
+				t.Errorf("cannot unmarshal alerts: %s", err)
+			}
+			mu.Lock()
+			for _, al := range a {
+				received = append(received, al.Labels["alertname"])
+			}
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+
+		am, err := NewAlertManager(srv.URL, func(_ Alert) string { return "" }, promauth.HTTPClientConfig{}, nil, 0)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		enqueue(am, "a1", "a2")
+		am.Close()
+
+		mu.Lock()
+		defer mu.Unlock()
+		if exp := []string{"a1", "a2"}; !reflect.DeepEqual(received, exp) {
+			t.Fatalf("unexpected received alerts; got %v; want %v", received, exp)
+		}
+		if n := am.metrics.alertsDropped.Get(); n != 0 {
+			t.Fatalf("expected 0 dropped alerts; got %d", n)
+		}
+	})
+
+	t.Run("queued alerts are dropped on flush timeout", func(t *testing.T) {
+		blockCh := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			select {
+			case <-blockCh:
+			case <-r.Context().Done():
+			}
+		}))
+		defer srv.Close()
+		defer close(blockCh)
+
+		am, err := NewAlertManager(srv.URL, func(_ Alert) string { return "" }, promauth.HTTPClientConfig{}, nil, 100*time.Millisecond)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		enqueue(am, "a1", "a2")
+		start := time.Now()
+		am.Close()
+		if d := time.Since(start); d > 5*time.Second {
+			t.Fatalf("Close must be limited by the notifier timeout; took %s", d)
+		}
+		if n := am.metrics.alertsDropped.Get(); n != 2 {
+			t.Fatalf("expected 2 dropped alerts; got %d", n)
+		}
+	})
+}
+
+func TestAlertManager_SendAfterClose(t *testing.T) {
+	am, err := NewAlertManager("http://localhost", nil, promauth.HTTPClientConfig{}, nil, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	am.Close()
+	// double close must be safe
+	am.Close()
+	// Send after Close must not panic or block, and the alerts must be accounted as dropped
+	am.Send([]Alert{{}}, [][]prompb.Label{{}}, nil)
+	if n := am.metrics.alertsDropped.Get(); n != 1 {
+		t.Fatalf("expected 1 dropped alert; got %d", n)
+	}
+}
 
 func TestAlertManager_Addr(t *testing.T) {
 	const addr = "http://localhost"
@@ -177,15 +375,15 @@ func TestAlertManager_Send(t *testing.T) {
 		t.Fatalf("unexpected error: %s", err)
 	}
 
-	if err := am.Send(context.Background(), []Alert{{Labels: map[string]string{"a": "b"}}}, [][]prompb.Label{{{Name: "a", Value: "b"}}}, nil); err == nil {
+	if err := am.deliverBatch(context.Background(), []Alert{{Labels: map[string]string{"a": "b"}}}, [][]prompb.Label{{{Name: "a", Value: "b"}}}, nil); err == nil {
 		t.Fatalf("expected connection error got nil")
 	}
 
-	if err := am.Send(context.Background(), []Alert{{Labels: map[string]string{"a": "b"}}}, [][]prompb.Label{{{Name: "a", Value: "b"}}}, nil); err == nil {
+	if err := am.deliverBatch(context.Background(), []Alert{{Labels: map[string]string{"a": "b"}}}, [][]prompb.Label{{{Name: "a", Value: "b"}}}, nil); err == nil {
 		t.Fatalf("expected wrong http code error got nil")
 	}
 
-	if err := am.Send(context.Background(), []Alert{{
+	if err := am.deliverBatch(context.Background(), []Alert{{
 		GroupID:     0,
 		Name:        "alert0",
 		Start:       time.Now().UTC(),
@@ -196,7 +394,7 @@ func TestAlertManager_Send(t *testing.T) {
 		t.Fatalf("unexpected error %s", err)
 	}
 
-	if err := am.Send(context.Background(), []Alert{
+	if err := am.deliverBatch(context.Background(), []Alert{
 		// drop tenant0 alert message during relabeling
 		{
 			Name:   "alert1",
@@ -210,7 +408,7 @@ func TestAlertManager_Send(t *testing.T) {
 		t.Fatalf("unexpected error %s", err)
 	}
 
-	if err := am.Send(context.Background(), []Alert{
+	if err := am.deliverBatch(context.Background(), []Alert{
 		{
 			Name:   "alert1",
 			Labels: map[string]string{"rule": "test"},
@@ -280,11 +478,11 @@ func TestAlertManager_Send(t *testing.T) {
 		},
 	}
 	headersToSend := map[string]string{headerKey: "bar"}
-	if err := am1.Send(t.Context(), alertsToSend, alertsLabels, headersToSend); err != nil {
+	if err := am1.deliverBatch(t.Context(), alertsToSend, alertsLabels, headersToSend); err != nil {
 		t.Fatalf("unexpected Send error %s", err)
 	}
 	assertCalls(t, 5)
-	if err := am2.Send(t.Context(), alertsToSend, alertsLabels, headersToSend); err != nil {
+	if err := am2.deliverBatch(t.Context(), alertsToSend, alertsLabels, headersToSend); err != nil {
 		t.Fatalf("unexpected Send error %s", err)
 	}
 	assertCalls(t, 6)
