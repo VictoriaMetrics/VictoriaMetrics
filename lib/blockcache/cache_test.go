@@ -326,12 +326,15 @@ func checkShardConsistency(t *testing.T, s *shard) {
 		st.mu.Lock()
 		for h, e := range st.m {
 			if e.h != h {
+				st.mu.Unlock()
 				t.Fatalf("entry hash mismatch; got %d; want %d", e.h, h)
 			}
 			if s.getStripe(h) != st {
+				st.mu.Unlock()
 				t.Fatalf("entry is in the wrong index stripe")
 			}
 			if e.removed {
+				st.mu.Unlock()
 				t.Fatalf("removed entry is in the index")
 			}
 			indexed[e] = true
