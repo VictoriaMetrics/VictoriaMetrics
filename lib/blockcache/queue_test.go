@@ -74,17 +74,15 @@ func TestEntryQueueCompact(t *testing.T) {
 	if q.size != 250 {
 		t.Fatalf("unexpected queue length after compaction; got %d; want 250", q.size)
 	}
-	prev := -1
-	for range 250 {
+	// The order must be preserved: 100, 104, ..., 996, 0, 4, ..., 96.
+	for i := range 250 {
 		e := q.pop()
-		if e.removed || e.sizeBytes%4 != 0 {
-			t.Fatalf("unexpected entry after compaction: %d", e.sizeBytes)
+		if e.removed {
+			t.Fatalf("unexpected removed entry after compaction: %d", e.sizeBytes)
 		}
-		// The order must be preserved, except of the wrap at 100.
-		if e.sizeBytes < prev && e.sizeBytes != 0 {
-			t.Fatalf("unexpected order after compaction; got %d after %d", e.sizeBytes, prev)
+		if want := (100 + 4*i) % 1000; e.sizeBytes != want {
+			t.Fatalf("unexpected entry #%d after compaction; got %d; want %d", i, e.sizeBytes, want)
 		}
-		prev = e.sizeBytes
 	}
 }
 

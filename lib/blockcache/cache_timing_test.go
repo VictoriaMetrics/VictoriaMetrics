@@ -38,6 +38,7 @@ func BenchmarkCacheGet(b *testing.B) {
 	}
 	b.ReportAllocs()
 	b.SetBytes(int64(len(blocks)))
+	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		var k Key
 		for pb.Next() {
@@ -70,6 +71,7 @@ func BenchmarkCacheGetPut(b *testing.B) {
 			}
 			b.ReportAllocs()
 			b.SetBytes(blocksCount)
+			b.ResetTimer()
 			b.RunParallel(func(pb *testing.PB) {
 				var k Key
 				// Use distinct seeds per goroutine, so goroutines do not hit the blocks just added by each other.
