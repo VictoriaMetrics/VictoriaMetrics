@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/VictoriaMetrics/metrics"
@@ -935,6 +936,8 @@ func getScrapeWorkConfig(sc *ScrapeConfig, baseDir string, globalCfg *GlobalConf
 		// Limit the `scrape_timeout` with `scrape_interval` like Prometheus does.
 		// This guarantees that the scraper can miss only a single scrape if the target sometimes responds slowly.
 		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/1281#issuecomment-840538907
+		logger.Warnf("scrape_timeout = %s exceeds scrape_interval = %s in the configuration for job %q. Limiting scrape_timeout from %s to %s. Check the job and global scrape settings",
+			scrapeTimeout, scrapeInterval, jobName, scrapeTimeout, scrapeInterval)
 		scrapeTimeout = scrapeInterval
 	}
 	mss := maxScrapeSize.N
@@ -1070,6 +1073,8 @@ type scrapeWorkConfig struct {
 	scrapeOffset         time.Duration
 	seriesLimit          int
 	noStaleMarkers       bool
+
+	targetScrapeTimeoutLimitWarned atomic.Bool
 }
 
 func appendScrapeWorkForTargetLabels(dst []*ScrapeWork, swc *scrapeWorkConfig, targetLabels []*promutil.Labels, discoveryType string) []*ScrapeWork {
@@ -1228,6 +1233,8 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 	defer promutil.PutLabels(labels)
 
 	mergeLabels(labels, swc, target, extraLabels, metaLabels)
+	discoveredInterval := labels.Get("__scrape_interval__")
+	discoveredTimeout := labels.Get("__scrape_timeout__")
 	var originalLabels *compressedLabels
 	if !*dropOriginalLabels {
 		originalLabels = newCompressedLabels(labels)
@@ -1278,18 +1285,20 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 
 	// Read __scrape_interval__ and __scrape_timeout__ from labels.
 	scrapeInterval := swc.scrapeInterval
-	if s := labels.Get("__scrape_interval__"); len(s) > 0 {
-		d, err := timeutil.ParseDuration(s)
+	finalScrapeInterval := labels.Get("__scrape_interval__")
+	if finalScrapeInterval != "" {
+		d, err := timeutil.ParseDuration(finalScrapeInterval)
 		if err != nil {
-			return nil, fmt.Errorf("cannot parse __scrape_interval__=%q: %w", s, err)
+			return nil, fmt.Errorf("cannot parse __scrape_interval__=%q: %w", finalScrapeInterval, err)
 		}
 		scrapeInterval = d
 	}
 	scrapeTimeout := swc.scrapeTimeout
-	if s := labels.Get("__scrape_timeout__"); len(s) > 0 {
-		d, err := timeutil.ParseDuration(s)
+	finalScrapeTimeout := labels.Get("__scrape_timeout__")
+	if finalScrapeTimeout != "" {
+		d, err := timeutil.ParseDuration(finalScrapeTimeout)
 		if err != nil {
-			return nil, fmt.Errorf("cannot parse __scrape_timeout__=%q: %w", s, err)
+			return nil, fmt.Errorf("cannot parse __scrape_timeout__=%q: %w", finalScrapeTimeout, err)
 		}
 		scrapeTimeout = d
 	}
@@ -1346,6 +1355,28 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 	}
 	// Read __unix_socket__ option from __unix_socket__ label.
 	unixSocket := labels.Get("__unix_socket__")
+
+	if scrapeInterval > 0 && scrapeTimeout > scrapeInterval {
+		if swc.targetScrapeTimeoutLimitWarned.CompareAndSwap(false, true) {
+			source := func(configured, discovered, final string) string {
+				switch {
+				case final != discovered:
+					return "modified by target relabeling"
+				case discovered == configured:
+					return "inherited from job config"
+				case metaLabels == nil:
+					return "modified by static_configs"
+				default:
+					return "modified by service discovery"
+				}
+			}
+			logger.Warnf("target %q in job %q: __scrape_interval__=%s (%s), __scrape_timeout__=%s (%s); timeout exceeds interval, limiting scrape_timeout from %s to %s. "+
+				"This warning is logged only once per job; other targets in this job may also be affected. Check the job's scrape configuration, discovery labels, and target relabeling rules",
+				address, swc.jobName, scrapeInterval, source(swc.scrapeIntervalString, discoveredInterval, finalScrapeInterval),
+				scrapeTimeout, source(swc.scrapeTimeoutString, discoveredTimeout, finalScrapeTimeout), scrapeTimeout, scrapeInterval)
+		}
+		scrapeTimeout = scrapeInterval
+	}
 
 	// Remove labels with "__" prefix according to https://www.robustperception.io/life-of-a-label/
 	labels.RemoveLabelsWithDoubleUnderscorePrefix()

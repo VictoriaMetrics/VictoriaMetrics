@@ -1,6 +1,7 @@
 package mergeset
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +13,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
@@ -136,148 +136,6 @@ type Table struct {
 	flushPendingItemsWG syncwg.WaitGroup
 }
 
-type rawItemsShards struct {
-	flushDeadlineMs atomic.Int64
-
-	shardIdx atomic.Uint32
-
-	// shards reduce lock contention when adding rows on multi-CPU systems.
-	shards []rawItemsShard
-
-	ibsToFlushLock sync.Mutex
-	ibsToFlush     []*inmemoryBlock
-}
-
-// The number of shards for rawItems per table.
-//
-// Higher number of shards reduces CPU contention and increases the max bandwidth on multi-core systems.
-var rawItemsShardsPerTable = func() int {
-	cpus := cgroup.AvailableCPUs()
-	multiplier := min(cpus, 16)
-	return cpus * multiplier
-}()
-
-var maxBlocksPerShard = 256
-
-func (riss *rawItemsShards) init() {
-	riss.shards = make([]rawItemsShard, rawItemsShardsPerTable)
-}
-
-func (riss *rawItemsShards) addItems(tb *Table, items [][]byte) {
-	shards := riss.shards
-	shardsLen := uint32(len(shards))
-	for len(items) > 0 {
-		n := riss.shardIdx.Add(1)
-		idx := n % shardsLen
-		tailItems, ibsToFlush := shards[idx].addItems(items)
-		riss.addIbsToFlush(tb, ibsToFlush)
-		items = tailItems
-	}
-}
-
-func (riss *rawItemsShards) addIbsToFlush(tb *Table, ibsToFlush []*inmemoryBlock) {
-	if len(ibsToFlush) == 0 {
-		return
-	}
-
-	var ibsToMerge []*inmemoryBlock
-
-	riss.ibsToFlushLock.Lock()
-	if len(riss.ibsToFlush) == 0 {
-		riss.updateFlushDeadline()
-	}
-	riss.ibsToFlush = append(riss.ibsToFlush, ibsToFlush...)
-	if len(riss.ibsToFlush) >= maxBlocksPerShard*cgroup.AvailableCPUs() {
-		ibsToMerge = riss.ibsToFlush
-		riss.ibsToFlush = nil
-	}
-	riss.ibsToFlushLock.Unlock()
-
-	tb.flushBlocksToInmemoryParts(ibsToMerge, false)
-}
-
-func (riss *rawItemsShards) Len() int {
-	n := 0
-	for i := range riss.shards {
-		n += riss.shards[i].Len()
-	}
-	return n
-}
-
-func (riss *rawItemsShards) updateFlushDeadline() {
-	riss.flushDeadlineMs.Store(time.Now().Add(pendingItemsFlushInterval).UnixMilli())
-}
-
-type rawItemsShardNopad struct {
-	flushDeadlineMs atomic.Int64
-
-	mu  sync.Mutex
-	ibs []*inmemoryBlock
-}
-
-type rawItemsShard struct {
-	rawItemsShardNopad
-
-	// The padding prevents false sharing
-	_ [atomicutil.CacheLineSize - unsafe.Sizeof(rawItemsShardNopad{})%atomicutil.CacheLineSize]byte
-}
-
-func (ris *rawItemsShard) Len() int {
-	ris.mu.Lock()
-	n := 0
-	for _, ib := range ris.ibs {
-		n += len(ib.items)
-	}
-	ris.mu.Unlock()
-	return n
-}
-
-func (ris *rawItemsShard) addItems(items [][]byte) ([][]byte, []*inmemoryBlock) {
-	var ibsToFlush []*inmemoryBlock
-	var tailItems [][]byte
-
-	ris.mu.Lock()
-	ibs := ris.ibs
-	if len(ibs) == 0 {
-		ibs = append(ibs, &inmemoryBlock{})
-		ris.updateFlushDeadline()
-		ris.ibs = ibs
-	}
-	ib := ibs[len(ibs)-1]
-	for i, item := range items {
-		if ib.Add(item) {
-			continue
-		}
-		if len(ibs) >= maxBlocksPerShard {
-			ibsToFlush = append(ibsToFlush, ibs...)
-			ibs = make([]*inmemoryBlock, 0, maxBlocksPerShard)
-			tailItems = items[i:]
-			break
-		}
-		ib = &inmemoryBlock{}
-		if ib.Add(item) {
-			ibs = append(ibs, ib)
-			continue
-		}
-
-		// Skip too long item
-		itemPrefix := item
-		if len(itemPrefix) > 128 {
-			itemPrefix = itemPrefix[:128]
-		}
-		tooLongItemsTotal.Add(1)
-		tooLongItemLogger.Errorf("skipping adding too long item to indexdb: len(item)=%d; it shouldn't exceed %d bytes; item prefix=%q", len(item), maxInmemoryBlockSize, itemPrefix)
-	}
-	ris.ibs = ibs
-	ris.mu.Unlock()
-
-	return tailItems, ibsToFlush
-}
-
-func (ris *rawItemsShard) updateFlushDeadline() {
-	ris.flushDeadlineMs.Store(time.Now().Add(pendingItemsFlushInterval).UnixMilli())
-}
-
 var tooLongItemLogger = logger.WithThrottler("tooLongItem", 5*time.Second)
 
 var tooLongItemsTotal atomicutil.Uint64
@@ -380,7 +238,7 @@ func MustOpenTable(path string, flushInterval time.Duration, flushCallback func(
 		stopCh:                make(chan struct{}),
 	}
 	tb.mergeIdx.Store(uint64(time.Now().UnixNano()))
-	tb.rawItems.init()
+	tb.rawItems.Init(tb.flushBlocksToInmemoryParts)
 	tb.startBackgroundWorkers()
 
 	return tb
@@ -665,7 +523,7 @@ func (tb *Table) UpdateMetrics(m *TableMetrics) {
 // The function ignores items with length exceeding maxInmemoryBlockSize.
 // It logs the ignored items, so users could notice and fix the issue.
 func (tb *Table) AddItems(items [][]byte) {
-	tb.rawItems.addItems(tb, items)
+	tb.rawItems.AddItems(items)
 	tb.itemsAdded.Add(uint64(len(items)))
 	n := 0
 	for _, item := range items {
@@ -778,7 +636,7 @@ func (tb *Table) inmemoryPartsFlusher() {
 
 func (tb *Table) flushPendingItems(isFinal bool) {
 	tb.flushPendingItemsWG.Add(1)
-	tb.rawItems.flush(tb, isFinal)
+	tb.rawItems.Flush(isFinal)
 	tb.flushPendingItemsWG.Done()
 }
 
@@ -803,45 +661,6 @@ func (tb *Table) flushInmemoryPartsToFiles(isFinal bool) {
 	if err := tb.mergeInmemoryPartsToFiles(pws); err != nil {
 		logger.Panicf("FATAL: cannot merge in-memory parts to files: %s", err)
 	}
-}
-
-func (riss *rawItemsShards) flush(tb *Table, isFinal bool) {
-	var dst []*inmemoryBlock
-
-	currentTimeMs := time.Now().UnixMilli()
-	flushDeadlineMs := riss.flushDeadlineMs.Load()
-	if isFinal || currentTimeMs >= flushDeadlineMs {
-		riss.ibsToFlushLock.Lock()
-		dst = riss.ibsToFlush
-		riss.ibsToFlush = nil
-		riss.ibsToFlushLock.Unlock()
-	}
-
-	for i := range riss.shards {
-		dst = riss.shards[i].appendBlocksToFlush(dst, currentTimeMs, isFinal)
-	}
-
-	tb.flushBlocksToInmemoryParts(dst, isFinal)
-}
-
-func (ris *rawItemsShard) appendBlocksToFlush(dst []*inmemoryBlock, currentTimeMs int64, isFinal bool) []*inmemoryBlock {
-	flushDeadlineMs := ris.flushDeadlineMs.Load()
-	if !isFinal && currentTimeMs < flushDeadlineMs {
-		// Fast path - nothing to flush
-		return dst
-	}
-
-	// Slow path - move ris.ibs to dst
-	ris.mu.Lock()
-	ibs := ris.ibs
-	dst = append(dst, ibs...)
-	for i := range ibs {
-		ibs[i] = nil
-	}
-	ris.ibs = ibs[:0]
-	ris.mu.Unlock()
-
-	return dst
 }
 
 func (tb *Table) flushBlocksToInmemoryParts(ibs []*inmemoryBlock, isFinal bool) {
@@ -1406,16 +1225,14 @@ func (tb *Table) swapSrcWithDstParts(pws []*partWrapper, pwNew *partWrapper, dst
 		}
 	}()
 
-	// Update inmemoryPartsLimitCh accordingly to the number of the remaining in-memory parts.
-	for range removedInmemoryParts {
+	// Release the slots of the merged parts except one, which is kept for the new in-memory part.
+	inmemoryPartsToRelease := removedInmemoryParts
+	if dstPartType == partInmemory {
+		inmemoryPartsToRelease--
+	}
+	for range inmemoryPartsToRelease {
 		select {
 		case <-tb.inmemoryPartsLimitCh:
-		case <-tb.stopCh:
-		}
-	}
-	if dstPartType == partInmemory {
-		select {
-		case tb.inmemoryPartsLimitCh <- struct{}{}:
 		case <-tb.stopCh:
 		}
 	}
@@ -1544,20 +1361,23 @@ func mustOpenParts(path string) []*partWrapper {
 	return pws
 }
 
-// MustCreateSnapshotAt creates tb snapshot in the given dstDir.
+// MustCreateSnapshotAt creates a table snapshot in the given dstDir.
 //
-// Snapshot is created using linux hard links, so it is usually created very quickly.
-//
-// The method panics in case of any error. The input it accepts is provided by
-// the storage (not by a user) and the error indicates either a bug in storage
-// or a problem with the underlying file system (such as insufficient
-// permissions).
+// Deprecated: use CreateSnapshotAt instead.
 func (tb *Table) MustCreateSnapshotAt(dstDir string) {
-	var err error
-	srcDir := tb.path
-	srcDir, err = filepath.Abs(srcDir)
+	if err := tb.CreateSnapshotAt(context.Background(), dstDir); err != nil {
+		logger.Panicf("BUG: cannot create snapshot: %s", err)
+	}
+}
+
+// CreateSnapshotAt creates a table snapshot in dstDir.
+//
+// Snapshot is created using hard links, so it is usually created very quickly.
+// Cancellation returns the context error. Unrecoverable filesystem errors cause a panic.
+func (tb *Table) CreateSnapshotAt(ctx context.Context, dstDir string) error {
+	srcDir, err := filepath.Abs(tb.path)
 	if err != nil {
-		logger.Panicf("FATAL: cannot obtain absolute dir for %q: %s", srcDir, err)
+		logger.Panicf("FATAL: cannot obtain absolute dir for %q: %s", tb.path, err)
 	}
 	dstDir, err = filepath.Abs(dstDir)
 	if err != nil {
@@ -1585,12 +1405,19 @@ func (tb *Table) MustCreateSnapshotAt(dstDir string) {
 			// Skip in-memory parts
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		srcPartPath := pw.p.path
 		dstPartPath := filepath.Join(dstDir, filepath.Base(srcPartPath))
 		fs.MustHardLinkFiles(srcPartPath, dstPartPath)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fs.MustSyncPathAndParentDir(dstDir)
+	return nil
 }
 
 func mustWritePartNames(pws []*partWrapper, dstDir string) {

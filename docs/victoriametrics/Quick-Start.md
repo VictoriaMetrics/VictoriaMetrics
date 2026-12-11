@@ -15,6 +15,11 @@ aliases:
 - /quick-start/index.html
 - /quick-start/
 ---
+
+This page helps you get started with VictoriaMetrics to collect and query time series data.
+If you are new to VictoriaMetrics, we recommend reading the [Key Concepts](https://docs.victoriametrics.com/victoriametrics/keyconcepts/) section first. If you're new to Observability, we recommend going through the interactive course [Observability 101: Metrics
+](https://labs.iximiuz.com/courses/observability-101) at [Iximiuz Labs](https://docs.victoriametrics.com/playgrounds/#iximiuz-labs-playgrounds).
+
 There are two ways to get started with VictoriaMetrics:
 
 * [Try it locally](https://docs.victoriametrics.com/victoriametrics/quick-start/#try-it-locally) - if you just want to see how VictoriaMetrics works,
@@ -54,8 +59,8 @@ and unpack it. It contains a single `victoria-metrics-prod` binary.
 For example, on Linux with `amd64` architecture:
 
 ```sh
-wget https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.157.0/victoria-metrics-linux-amd64-v1.157.0.tar.gz
-tar xzf victoria-metrics-linux-amd64-v1.157.0.tar.gz
+wget https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.158.0/victoria-metrics-linux-amd64-v1.158.0.tar.gz
+tar xzf victoria-metrics-linux-amd64-v1.158.0.tar.gz
 ```
 
 The binary is self-contained and requires no installation - it is ready to run as is.
@@ -231,9 +236,9 @@ Download the newest available [VictoriaMetrics release](https://docs.victoriamet
 from [DockerHub](https://hub.docker.com/r/victoriametrics/victoria-metrics) or [Quay](https://quay.io/repository/victoriametrics/victoria-metrics?tab=tags):
 
 ```sh
-docker pull victoriametrics/victoria-metrics:v1.157.0
+docker pull victoriametrics/victoria-metrics:v1.158.0
 docker run -it --rm -v `pwd`/victoria-metrics-data:/victoria-metrics-data -p 8428:8428 \
- victoriametrics/victoria-metrics:v1.157.0 --selfScrapeInterval=5s -storageDataPath=victoria-metrics-data
+ victoriametrics/victoria-metrics:v1.158.0 --selfScrapeInterval=5s -storageDataPath=victoria-metrics-data
 ```
 
 _For Enterprise images, see [this link](https://docs.victoriametrics.com/victoriametrics/enterprise/#docker-images)._

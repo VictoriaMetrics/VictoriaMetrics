@@ -2275,18 +2275,19 @@ func transformLabelGraphiteGroup(tfa *transformFuncArg) ([]*timeseries, error) {
 		}
 		groupIDs[i] = groupID
 	}
+	var groupNameBuf []byte
 	for _, ts := range tss {
 		groups := bytes.Split(ts.MetricName.MetricGroup, dotSeparator)
-		groupName := ts.MetricName.MetricGroup[:0]
+		groupNameBuf = groupNameBuf[:0]
 		for j, groupID := range groupIDs {
 			if groupID >= 0 && groupID < len(groups) {
-				groupName = append(groupName, groups[groupID]...)
+				groupNameBuf = append(groupNameBuf, groups[groupID]...)
 			}
 			if j < len(groupIDs)-1 {
-				groupName = append(groupName, '.')
+				groupNameBuf = append(groupNameBuf, '.')
 			}
 		}
-		ts.MetricName.MetricGroup = groupName
+		ts.MetricName.MetricGroup = append(ts.MetricName.MetricGroup[:0], groupNameBuf...)
 	}
 	return tss, nil
 }
@@ -2900,6 +2901,9 @@ func getDstValue(mn *storage.MetricName, dstLabel string) *[]byte {
 	mn.Tags = tags
 	tag := &tags[len(tags)-1]
 	tag.Key = append(tag.Key[:0], dstLabel...)
+	// The tag may be re-used from the previously removed tag,
+	// so reset its value in order to prevent from leaking it to the caller.
+	tag.Value = tag.Value[:0]
 	return &tag.Value
 }
 
