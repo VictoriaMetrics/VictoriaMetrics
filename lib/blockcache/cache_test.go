@@ -278,7 +278,7 @@ func TestCacheConcurrent(t *testing.T) {
 				k := Key{Part: p, Offset: uint64(i % 1000)}
 				if b := c.GetBlock(k); b != nil {
 					if b.SizeBytes() != 1+int(k.Offset%5) {
-panic(fmt.Errorf("BUG: unexpected block size for offset %d: %d", k.Offset, b.SizeBytes()))
+						panic(fmt.Errorf("BUG: unexpected block size for offset %d: %d", k.Offset, b.SizeBytes()))
 					}
 					continue
 				}
