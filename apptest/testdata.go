@@ -160,7 +160,7 @@ func AssertLabels(tc *TestCase, app PrometheusQuerier, metricNameRE, tenantID st
 }
 
 // AssertLabelValues retrieves values for the label whose name is labelName for
-// the series whose name mathes metricNameRE, compares the result with the
+// the series whose name matches metricNameRE, compares the result with the
 // expected one.
 func AssertLabelValues(tc *TestCase, app PrometheusQuerier, metricNameRE, labelName, tenantID string, start, end int64, want []string) {
 	tc.T().Helper()
@@ -384,7 +384,7 @@ func AssertGraphiteMetricsExpand(tc *TestCase, app PrometheusQuerier, query, ten
 
 }
 
-// AssertGraphiteRender retieves metric raw data by sending a request to
+// AssertGraphiteRender retrieves metric raw data by sending a request to
 // /graphite/render and compares the result with the expected one.
 func AssertGraphiteRender(tc *TestCase, app PrometheusQuerier, target, tenantID string, from, until, step int64, want []GraphiteRenderedTarget) {
 	tc.T().Helper()

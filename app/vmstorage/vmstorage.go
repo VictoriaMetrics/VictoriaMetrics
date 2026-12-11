@@ -76,7 +76,7 @@ func calculateMaxUniqueTimeseries(maxConcurrentRequests, remainingMemory int) in
 	return mts
 }
 
-// VMStorage impelements vmselectapi.API and vminsertapi.API.
+// VMStorage implements vmselectapi.API and vminsertapi.API.
 type VMStorage struct {
 	s                             *storage.Storage
 	maxUniqueTimeseries           int
