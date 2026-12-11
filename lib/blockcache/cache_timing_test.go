@@ -74,7 +74,8 @@ func BenchmarkCacheGetPut(b *testing.B) {
 			b.ResetTimer()
 			b.RunParallel(func(pb *testing.PB) {
 				var k Key
-				// Use distinct seeds per goroutine, so goroutines do not hit the blocks just added by each other.
+// Use distinct seeds per goroutine, so goroutines do not replay the same access sequence in lockstep
+// and a put made by one goroutine is not served to the identical next access of every other goroutine.
 				x := benchSeed.Add(1)
 				for pb.Next() {
 					for range blocksCount {
