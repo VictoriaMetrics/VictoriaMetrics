@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -209,6 +211,43 @@ func TestClusterMultilevelPartialResponse(t *testing.T) {
 		IsPartial: true,
 		Data:      make([]map[string]string, 0),
 	})
+}
+
+func TestClusterMultilevelQueueTimeout(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	vmstorage := tc.MustStartVmstorage("vmstorage", []string{
+		"-storageDataPath=" + tc.Dir() + "/vmstorage",
+	})
+	healthy := tc.MustStartVmselect("regional-healthy", []string{
+		"-storageNode=" + vmstorage.VmselectAddr(),
+	})
+	// Use zero slots so requests always time out in the queue without a concurrent load generator.
+	saturated := tc.MustStartVmselect("regional-saturated", []string{
+		"-storageNode=" + vmstorage.VmselectAddr(),
+		"-clusternative.maxConcurrentRequests=0",
+		"-clusternative.maxQueueDuration=1ms",
+	})
+	global := tc.MustStartVmselect("global", []string{
+		"-storageNode=" + healthy.ClusternativeListenAddr() + "," + saturated.ClusternativeListenAddr(),
+	})
+
+	queryURL := "http://" + global.HTTPAddr() + "/select/0/prometheus/api/v1/query?query=up"
+	body, status := tc.Client().Get(t, queryURL, nil)
+	if status != http.StatusOK {
+		t.Fatalf("unexpected status code: got %d, want %d; response: %s", status, http.StatusOK, body)
+	}
+	response := apptest.NewPrometheusAPIV1QueryResponse(t, body)
+	if response.Status != "success" || !response.IsPartial {
+		t.Fatalf("expected a successful partial response; got %s", body)
+	}
+
+	body, status = tc.Client().Get(t, queryURL+"&deny_partial_response=1", nil)
+	if status != http.StatusServiceUnavailable || !strings.Contains(body, "vmselectClusterNative:") ||
+		!strings.Contains(body, "-clusternative.maxConcurrentRequests=0") {
+		t.Fatalf("expected status %d and a cluster-native queue timeout; got %d: %s", http.StatusServiceUnavailable, status, body)
+	}
 }
 
 // noopTCPServerAddr start local tcp server,
