@@ -150,7 +150,27 @@ func (cp *ConnPool) Get(ctx context.Context) (*handshake.BufferedConn, error) {
 }
 
 // Dial returns a newly established connection.
+//
+// If the remote addr is unavailable, i.e. the pool is empty and the last dial
+// attempt failed, then Dial returns the recorded error immediately instead of
+// waiting for a free slot in cp.concurrentDialsCh and re-dialing. This prevents
+// retries on a fresh connection from queueing behind the dial slots while the
+// remote addr is down. The recorded error is cleared by checkAvailability once
+// the remote addr becomes available again.
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12132
 func (cp *ConnPool) Dial(ctx context.Context) (*handshake.BufferedConn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	cp.mu.Lock()
+	if len(cp.conns) == 0 && cp.lastDialError != nil {
+		err := cp.lastDialError
+		cp.mu.Unlock()
+		return nil, err
+	}
+	cp.mu.Unlock()
+
 	select {
 	case cp.concurrentDialsCh <- struct{}{}:
 		if err := ctx.Err(); err != nil {
