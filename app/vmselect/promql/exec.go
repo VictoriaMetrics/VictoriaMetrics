@@ -35,13 +35,13 @@ var (
 
 // Exec executes q for the given ec.
 func Exec(qt *querytracer.Tracer, ec *EvalConfig, q string, isFirstPointOnly bool) ([]netstorage.Result, error) {
-	if querystats.Enabled() {
-		startTime := time.Now()
-		defer func() {
+	startTime := time.Now()
+	defer func() {
+		ec.QueryStats.addExecutionTimeMsec(startTime)
+		if querystats.Enabled() {
 			querystats.RegisterQuery(q, ec.End-ec.Start, startTime, ec.QueryStats.memoryUsage())
-			ec.QueryStats.addExecutionTimeMsec(startTime)
-		}()
-	}
+		}
+	}()
 
 	ec.validate()
 
