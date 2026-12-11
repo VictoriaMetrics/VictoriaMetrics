@@ -2,6 +2,7 @@ package common
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -36,24 +37,34 @@ type Part struct {
 	// The part is considered broken if it isn't equal to Size.
 	// Such a part must be removed from remote storage.
 	ActualSize uint64
+
+	// MD5 is the md5 sum of the part contents. Empty if unknown. It is used only for mutable files, see key().
+	MD5 []byte
 }
 
 // key returns a string, which uniquely identifies p.
 func (p *Part) key() string {
-	if strings.HasSuffix(p.Path, "/parts.json") ||
-		strings.HasSuffix(p.Path, "/appliedRetention.txt") {
-		// parts.json and appliedRetention.txt files contents changes over time,
-		// so it must have an unique key in order to always copy it during
-		// backup, restore and server-side copy.
-		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5005
-		id := uniqueKeyID.Add(1)
-		return fmt.Sprintf("unique-%016X", id)
+	if p.IsMutable() {
+		if len(p.MD5) == 0 {
+			// Mutable files may change without changing size, so they are copied on every run if their md5 is unknown.
+			// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5005
+			id := uniqueKeyID.Add(1)
+			return fmt.Sprintf("unique-%016X", id)
+		}
+		return fmt.Sprintf("%s%016X%016X%016X%x", p.Path, p.Offset, p.Size, p.ActualSize, p.MD5)
 	}
+	// Do not use p.MD5: part files never change, and MD5 is often missing (large or local parts), which would force re-copying.
 	// Do not use p.FileSize in the key, since it cannot be properly initialized when resuming the restore for partially restored file
 	return fmt.Sprintf("%s%016X%016X%016X", p.Path, p.Offset, p.Size, p.ActualSize)
 }
 
 var uniqueKeyID atomic.Uint64
+
+// IsMutable returns true if p belongs to a file which may be rewritten in place.
+func (p *Part) IsMutable() bool {
+	name := path.Base(p.Path)
+	return name == "parts.json" || name == "appliedRetention.txt"
+}
 
 // String returns human-readable representation of the part.
 func (p *Part) String() string {

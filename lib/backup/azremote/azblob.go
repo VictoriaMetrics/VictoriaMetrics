@@ -2,6 +2,7 @@ package azremote
 
 import (
 	"context"
+	"crypto/md5"
 	"errors"
 	"fmt"
 	"io"
@@ -226,6 +227,11 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 			}
 
 			p.ActualSize = uint64(*v.Properties.ContentLength)
+			// ContentMD5 is only set for single-block uploads (i.e. <1MB), which is the case for parts.json files
+			// More details: https://github.com/VictoriaMetrics/VictoriaMetrics/pull/11982/changes#r4797776789
+			if len(v.Properties.ContentMD5) == md5.Size {
+				p.MD5 = v.Properties.ContentMD5
+			}
 			parts = append(parts, p)
 		}
 
