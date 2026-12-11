@@ -510,8 +510,9 @@ func (s *shard) unindex(e *entry) {
 	st := s.getStripe(e.h)
 	st.mu.Lock()
 	delete(st.m, e.h)
-	// Release the block memory, since e may stay in a queue until it is dropped from there.
+	// Release the block and the part, since e may stay in a queue until it is dropped from there.
 	e.b = nil
+	e.k = Key{}
 	st.mu.Unlock()
 
 	s.entriesCount--
