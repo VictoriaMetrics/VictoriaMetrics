@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/blockcache"
 )
 
 func TestPartSearch(t *testing.T) {
@@ -221,6 +223,13 @@ func TestGetInmemoryBlockWithZeroSizeBlock(t *testing.T) {
 	// Put the non-empty block into the cache.
 	if _, err := ps.getInmemoryBlock(&ps.bhs[1]); err != nil {
 		t.Fatalf("cannot load non-empty block: %s", err)
+	}
+	ibKey := blockcache.Key{
+		Part:   p,
+		Offset: ps.bhs[1].itemsBlockOffset,
+	}
+	if ibCache.GetBlock(ibKey) == nil {
+		t.Fatalf("the non-empty block must be in the cache")
 	}
 	assertBlockAt := func(bhIdx int, wantFirstItemValue string) {
 		block, err := ps.getInmemoryBlock(&ps.bhs[bhIdx])
