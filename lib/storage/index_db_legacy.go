@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"path"
 	"path/filepath"
 	"strconv"
 	"sync/atomic"
@@ -10,6 +11,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 )
 
 // legacyIndexDB is a wrapper around indexDB that provides reference counting
@@ -37,15 +39,37 @@ func (db *legacyIndexDB) decRef() {
 	}
 
 	tbPath := db.idb.tb.Path()
+	objFS := db.idb.s.objFS
+	offloaded := db.idb.offloaded
 	db.idb.MustClose()
 
 	if !db.mustDrop.Load() {
 		return
 	}
 
+	if offloaded {
+		logger.Infof("dropping indexDB %q from object storage", tbPath)
+		mustDropRemoteLegacyIndexDB(objFS, tbPath)
+		logger.Infof("indexDB %q has been dropped from object storage", tbPath)
+		return
+	}
+
 	logger.Infof("dropping indexDB %q", tbPath)
 	fs.MustRemoveDir(tbPath)
 	logger.Infof("indexDB %q has been dropped", tbPath)
+}
+
+// mustDropRemoteLegacyIndexDB removes the legacy indexDB at remotePath from objFS.
+func mustDropRemoteLegacyIndexDB(objFS objectstorage.FS, remotePath string) {
+	// Remove parts.json at first, so the indexDB isn't opened from object storage
+	// if the process is stopped in the middle of the removal.
+	partsFileRemote := path.Join(remotePath, partsFilename)
+	if err := objFS.DeleteFiles([]string{partsFileRemote}); err != nil {
+		logger.Panicf("FATAL: cannot remove %q: %s", objFS.GetPath(partsFileRemote), err)
+	}
+	if err := objFS.DeletePrefix(remotePath); err != nil {
+		logger.Panicf("FATAL: cannot remove indexDB from %q: %s", objFS.GetPath(remotePath), err)
+	}
 }
 
 func (db *legacyIndexDB) scheduleToDrop() {
@@ -69,7 +93,7 @@ func (db *legacyIndexDB) UpdateMetrics(m *IndexDBMetrics) {
 //
 // The last segment of the path should contain unique hex value which
 // will be then used as indexDB.generation
-func mustOpenLegacyIndexDB(path string, s *Storage) *legacyIndexDB {
+func mustOpenLegacyIndexDB(path string, s *Storage, offloaded bool) *legacyIndexDB {
 	name := filepath.Base(path)
 	id, err := strconv.ParseUint(name, 16, 64)
 	if err != nil {
@@ -83,10 +107,47 @@ func mustOpenLegacyIndexDB(path string, s *Storage) *legacyIndexDB {
 		// (timezone shifts) while -futureRetention is not supported by them.
 		MaxTimestamp: time.Now().Add(2 * 24 * time.Hour).UnixMilli(),
 	}
-	idb := mustOpenIndexDB(id, tr, name, path, s, &s.isReadOnly, true)
+	var idb *indexDB
+	if offloaded {
+		idbPathRemote := mustGetRelPath(s.path, path)
+		idb = mustOpenRemoteIndexDB(id, tr, name, idbPathRemote, s)
+	} else {
+		idb = mustOpenIndexDB(id, tr, name, path, s, &s.isReadOnly, true)
+	}
 	legacyIDB := &legacyIndexDB{idb: idb}
 	legacyIDB.incRef()
 	return legacyIDB
+}
+
+// offload uploads db to object storage and returns db opened from object storage.
+func (db *legacyIndexDB) offload(stopCh <-chan struct{}) (*legacyIndexDB, error) {
+	if db.idb.offloaded {
+		logger.Panicf("BUG: legacy indexDB %q is already offloaded", db.idb.name)
+	}
+	start := time.Now()
+
+	s := db.idb.s
+	objFS := s.objFS
+	idbPath := db.idb.tb.Path()
+	partPaths := db.idb.tb.PrepareForOffload()
+
+	idbPathRemote := mustGetRelPath(s.path, idbPath)
+	partsFile := filepath.Join(idbPath, partsFilename)
+	partsFileRemote := path.Join(idbPathRemote, partsFilename)
+
+	// parts.json marks the offloaded indexDB as complete, so it must be uploaded last.
+	if err := uploadParts(stopCh, objFS, idbPathRemote, partPaths); err != nil {
+		return nil, err
+	}
+	if err := uploadFile(objFS, partsFile, partsFileRemote); err != nil {
+		return nil, err
+	}
+
+	dbRemote := mustOpenLegacyIndexDB(idbPath, s, true)
+
+	took := time.Since(start)
+	logger.Infof("legacy indexDB %q was offloaded to object storage in %.3f seconds", db.idb.name, took.Seconds())
+	return dbRemote, nil
 }
 
 func (db *indexDB) legacyContainsTimeRange(tr TimeRange) bool {

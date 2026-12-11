@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/syncwg"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
 )
@@ -92,6 +94,8 @@ type partition struct {
 	// The parent storage.
 	// TODO(@rtm0): Do not depend on Storage, pass only what is required.
 	s *Storage
+
+	offloaded bool
 
 	// Name is the name of the partition in the form YYYY_MM.
 	name string
@@ -210,7 +214,7 @@ func mustCreatePartition(timestamp int64, smallPartitionsPath, bigPartitionsPath
 	// there will be panic.
 	mustWritePartNames(nil, nil, smallPartsPath)
 
-	pt := newPartition(name, smallPartsPath, bigPartsPath, indexDBPartsPath, tr, s)
+	pt := newPartition(name, smallPartsPath, bigPartsPath, indexDBPartsPath, tr, s, false)
 
 	fs.MustSyncPathAndParentDir(smallPartsPath)
 	fs.MustSyncPathAndParentDir(bigPartsPath)
@@ -234,16 +238,101 @@ func (pt *partition) startBackgroundWorkers() {
 	pt.startStalePartsRemover()
 }
 
+// stopBackgroundWorkers stops background workers of pt and waits until they are finished.
+//
+// Running merges are interrupted. It is safe to call the function multiple times.
+func (pt *partition) stopBackgroundWorkers() {
+	// The pt.partsLock is acquired in order to guarantee that pt.wg.Add() isn't called
+	// after pt.stopCh is closed and pt.wg.Wait() is called below.
+	pt.partsLock.Lock()
+	// Close the channel once.
+	select {
+	case <-pt.stopCh:
+	default:
+		close(pt.stopCh)
+	}
+	pt.partsLock.Unlock()
+	// Wait for background workers to stop.
+	pt.wg.Wait()
+}
+
 // Drop drops all the data on the storage for the given pt.
 //
 // The pt must be detached from table before calling pt.Drop.
 func (pt *partition) Drop() {
-	logger.Infof("dropping partition %q at smallPartsPath=%q, bigPartsPath=%q, indexDBPartsPath=%q", pt.name, pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath)
+	offloadDisabled := pt.s.objFS == nil
+	if offloadDisabled {
+		logger.Infof("dropping partition %q at smallPartsPath=%q, bigPartsPath=%q, indexDBPartsPath=%q", pt.name, pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath)
+		mustDropLocalPartition(pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath)
+		logger.Infof("partition %q has been dropped", pt.name)
+		return
+	}
 
-	fs.MustRemoveDir(pt.smallPartsPath)
-	fs.MustRemoveDir(pt.bigPartsPath)
-	fs.MustRemoveDir(pt.indexDBPartsPath)
-	logger.Infof("partition %q has been dropped", pt.name)
+	if pt.offloaded {
+		logger.Infof("dropping partition %q from object storage", pt.name)
+		// The offloaded partition has no local files.
+		mustDropRemotePartition(pt.s, pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath)
+		logger.Infof("partition %q has been dropped from object storage", pt.name)
+	} else {
+		logger.Infof("removing local data of partition %q at smallPartsPath=%q, bigPartsPath=%q, indexDBPartsPath=%q", pt.name, pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath)
+		mustDropLocalPartition(pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath)
+		logger.Infof("local data of partition %q has been dropped", pt.name)
+	}
+}
+
+func mustDropLocalPartition(smallPartsPath, bigPartsPath, indexDBPartsPath string) {
+	fs.MustRemoveDir(smallPartsPath)
+	fs.MustRemoveDir(bigPartsPath)
+	fs.MustRemoveDir(indexDBPartsPath)
+}
+
+// mustDropLocalCopyOfOffloadedPartition removes the local copy of the partition, which is already offloaded to object storage.
+func mustDropLocalCopyOfOffloadedPartition(s *Storage, smallPartsPath, bigPartsPath, indexDBPartsPath string) {
+	partsFile := filepath.Join(smallPartsPath, partsFilename)
+	if fs.IsPathExist(partsFile) {
+		// The local copy may contain data missing in object storage, so let the user decide which copy to keep.
+		name := filepath.Base(smallPartsPath)
+		smallPathRemote := mustGetRelPath(s.path, smallPartsPath)
+		partsFileRemote := path.Join(smallPathRemote, partsFilename)
+		logger.Panicf("FATAL: partition %q exists both locally and in object storage; this may happen if the partition was written while -offload.destination was unset "+
+			"or if the process was stopped right after the offload; remove %q, %q and %q in order to use the offloaded data or remove %q in order to use the local data",
+			name, smallPartsPath, bigPartsPath, indexDBPartsPath, s.objFS.GetPath(partsFileRemote))
+	}
+	// The local copy is removed starting from smallPartsPath, so the missing parts.json means the removal was interrupted.
+	mustDropLocalPartition(smallPartsPath, bigPartsPath, indexDBPartsPath)
+}
+
+func mustDropRemotePartition(s *Storage, smallPartsPath, bigPartsPath, indexDBPartsPath string) {
+	objFS := s.objFS
+	name := filepath.Base(smallPartsPath)
+	smallPathRemote := mustGetRelPath(s.path, smallPartsPath)
+	partsFileRemote := path.Join(smallPathRemote, partsFilename)
+	bigPathRemote := mustGetRelPath(s.path, bigPartsPath)
+	indexDBPathRemote := mustGetRelPath(s.path, indexDBPartsPath)
+
+	// Remove parts.json at first, so the partition isn't opened from object storage
+	// if the process is stopped in the middle of the removal.
+	if err := objFS.DeleteFiles([]string{partsFileRemote}); err != nil {
+		logger.Panicf("FATAL: cannot remove %q: %s", objFS.GetPath(partsFileRemote), err)
+	}
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if err := objFS.DeletePrefix(smallPathRemote); err != nil {
+			logger.Panicf("FATAL: cannot remove small parts of the partition %q from %q: %s", name, objFS.GetPath(smallPathRemote), err)
+		}
+	})
+	wg.Go(func() {
+		if err := objFS.DeletePrefix(bigPathRemote); err != nil {
+			logger.Panicf("FATAL: cannot remove big parts of the partition %q from %q: %s", name, objFS.GetPath(bigPathRemote), err)
+		}
+	})
+	wg.Go(func() {
+		if err := objFS.DeletePrefix(indexDBPathRemote); err != nil {
+			logger.Panicf("FATAL: cannot remove indexdb of the partition %q from %q: %s", name, objFS.GetPath(indexDBPathRemote), err)
+		}
+	})
+	wg.Wait()
 }
 
 // mustOpenPartition opens the existing partition from the given paths.
@@ -282,7 +371,7 @@ func mustOpenPartition(smallPartsPath, bigPartsPath, indexDBPartsPath string, s 
 		mustWritePartNames(smallParts, bigParts, smallPartsPath)
 	}
 
-	pt := newPartition(name, smallPartsPath, bigPartsPath, indexDBPartsPath, tr, s)
+	pt := newPartition(name, smallPartsPath, bigPartsPath, indexDBPartsPath, tr, s, false)
 	pt.smallParts = smallParts
 	pt.bigParts = bigParts
 
@@ -294,9 +383,47 @@ func mustOpenPartition(smallPartsPath, bigPartsPath, indexDBPartsPath string, s 
 	return pt
 }
 
-func newPartition(name, smallPartsPath, bigPartsPath, indexDBPartsPath string, tr TimeRange, s *Storage) *partition {
+// mustOpenRemotePartition opens the offloaded partition from object storage.
+func mustOpenRemotePartition(smallPartsPath, bigPartsPath, indexDBPartsPath string, s *Storage) *partition {
+	name := filepath.Base(smallPartsPath)
+	var tr TimeRange
+	if err := tr.fromPartitionName(name); err != nil {
+		logger.Panicf("FATAL: cannot obtain partition time range from smallPartsPath %q: %s", smallPartsPath, err)
+	}
+	if !strings.HasSuffix(bigPartsPath, name) {
+		logger.Panicf("FATAL: partition name in bigPartsPath %q doesn't match smallPartsPath %q; want %q", bigPartsPath, smallPartsPath, name)
+	}
+	if !strings.HasSuffix(indexDBPartsPath, name) {
+		logger.Panicf("FATAL: partition name in indexDBPartsPath %q doesn't match smallPartsPath %q; want %q", indexDBPartsPath, smallPartsPath, name)
+	}
+
+	objFS := s.objFS
+	smallPathRemote := mustGetRelPath(s.path, smallPartsPath)
+	bigPathRemote := mustGetRelPath(s.path, bigPartsPath)
+	partsFileRemote := path.Join(smallPathRemote, partsFilename)
+
+	partNamesSmall, partNamesBig, err := readRemotePartNames(objFS, partsFileRemote)
+	if err != nil {
+		logger.Panicf("FATAL: cannot read part names of the offloaded partition %q: %s", name, err)
+	}
+	smallParts := mustOpenRemoteParts(objFS, partsFileRemote, smallPathRemote, partNamesSmall)
+	bigParts := mustOpenRemoteParts(objFS, partsFileRemote, bigPathRemote, partNamesBig)
+
+	pt := newPartition(name, smallPartsPath, bigPartsPath, indexDBPartsPath, tr, s, true)
+	pt.smallParts = smallParts
+	pt.bigParts = bigParts
+	return pt
+}
+
+func newPartition(name, smallPartsPath, bigPartsPath, indexDBPartsPath string, tr TimeRange, s *Storage, offloaded bool) *partition {
 	id := uint64(tr.MinTimestamp)
-	idb := mustOpenIndexDB(id, tr, name, indexDBPartsPath, s, &s.isReadOnly, false)
+	var idb *indexDB
+	if offloaded {
+		idbPathRemote := mustGetRelPath(s.path, indexDBPartsPath)
+		idb = mustOpenRemoteIndexDB(id, tr, name, idbPathRemote, s)
+	} else {
+		idb = mustOpenIndexDB(id, tr, name, indexDBPartsPath, s, &s.isReadOnly, false)
+	}
 
 	p := &partition{
 		name:             name,
@@ -310,6 +437,7 @@ func newPartition(name, smallPartsPath, bigPartsPath, indexDBPartsPath string, t
 	}
 	p.mergeIdx.Store(uint64(time.Now().UnixNano()))
 	p.rawRows.init()
+	p.offloaded = offloaded
 
 	return p
 }
@@ -327,19 +455,23 @@ type partitionMetrics struct {
 	InmemorySizeBytes  uint64
 	SmallSizeBytes     uint64
 	BigSizeBytes       uint64
+	OffloadedSizeBytes uint64
 	MetaindexSizeBytes uint64
 
-	InmemoryRowsCount uint64
-	SmallRowsCount    uint64
-	BigRowsCount      uint64
+	InmemoryRowsCount  uint64
+	SmallRowsCount     uint64
+	BigRowsCount       uint64
+	OffloadedRowsCount uint64
 
-	InmemoryBlocksCount uint64
-	SmallBlocksCount    uint64
-	BigBlocksCount      uint64
+	InmemoryBlocksCount  uint64
+	SmallBlocksCount     uint64
+	BigBlocksCount       uint64
+	OffloadedBlocksCount uint64
 
-	InmemoryPartsCount uint64
-	SmallPartsCount    uint64
-	BigPartsCount      uint64
+	InmemoryPartsCount  uint64
+	SmallPartsCount     uint64
+	BigPartsCount       uint64
+	OffloadedPartsCount uint64
 
 	ActiveInmemoryMerges uint64
 	ActiveSmallMerges    uint64
@@ -369,7 +501,7 @@ type partitionMetrics struct {
 
 // TotalRowsCount returns total number of rows in tm.
 func (pm *partitionMetrics) TotalRowsCount() uint64 {
-	return pm.PendingRows + pm.InmemoryRowsCount + pm.SmallRowsCount + pm.BigRowsCount
+	return pm.PendingRows + pm.InmemoryRowsCount + pm.SmallRowsCount + pm.BigRowsCount + pm.OffloadedRowsCount
 }
 
 // UpdateMetrics updates m with metrics from pt.
@@ -378,48 +510,62 @@ func (pt *partition) UpdateMetrics(m *partitionMetrics) {
 
 	pt.partsLock.Lock()
 
-	isDedupScheduled := pt.isDedupScheduled.Load()
-	if isDedupScheduled {
-		m.ScheduledDownsamplingPartitions++
-	}
+	if pt.offloaded {
+		// All the parts of the offloaded partition are stored in object storage.
+		for _, pws := range [][]*partWrapper{pt.smallParts, pt.bigParts} {
+			for _, pw := range pws {
+				p := pw.p
+				m.OffloadedRowsCount += p.ph.RowsCount
+				m.OffloadedBlocksCount += p.ph.BlocksCount
+				m.OffloadedSizeBytes += p.size
+				m.MetaindexSizeBytes += p.metaindexSizeBytes
+			}
+		}
+		m.OffloadedPartsCount += uint64(len(pt.smallParts) + len(pt.bigParts))
+	} else {
+		isDedupScheduled := pt.isDedupScheduled.Load()
+		if isDedupScheduled {
+			m.ScheduledDownsamplingPartitions++
+		}
 
-	for _, pw := range pt.inmemoryParts {
-		p := pw.p
-		m.InmemoryRowsCount += p.ph.RowsCount
-		m.InmemoryBlocksCount += p.ph.BlocksCount
-		m.InmemorySizeBytes += p.size
-		m.MetaindexSizeBytes += p.metaindexSizeBytes
-		m.InmemoryPartsRefCount += uint64(pw.refCount.Load())
-		if isDedupScheduled {
-			m.ScheduledDownsamplingPartitionsSize += p.size
+		for _, pw := range pt.inmemoryParts {
+			p := pw.p
+			m.InmemoryRowsCount += p.ph.RowsCount
+			m.InmemoryBlocksCount += p.ph.BlocksCount
+			m.InmemorySizeBytes += p.size
+			m.MetaindexSizeBytes += p.metaindexSizeBytes
+			m.InmemoryPartsRefCount += uint64(pw.refCount.Load())
+			if isDedupScheduled {
+				m.ScheduledDownsamplingPartitionsSize += p.size
+			}
 		}
-	}
-	for _, pw := range pt.smallParts {
-		p := pw.p
-		m.SmallRowsCount += p.ph.RowsCount
-		m.SmallBlocksCount += p.ph.BlocksCount
-		m.SmallSizeBytes += p.size
-		m.MetaindexSizeBytes += p.metaindexSizeBytes
-		m.SmallPartsRefCount += uint64(pw.refCount.Load())
-		if isDedupScheduled {
-			m.ScheduledDownsamplingPartitionsSize += p.size
+		for _, pw := range pt.smallParts {
+			p := pw.p
+			m.SmallRowsCount += p.ph.RowsCount
+			m.SmallBlocksCount += p.ph.BlocksCount
+			m.SmallSizeBytes += p.size
+			m.MetaindexSizeBytes += p.metaindexSizeBytes
+			m.SmallPartsRefCount += uint64(pw.refCount.Load())
+			if isDedupScheduled {
+				m.ScheduledDownsamplingPartitionsSize += p.size
+			}
 		}
-	}
-	for _, pw := range pt.bigParts {
-		p := pw.p
-		m.BigRowsCount += p.ph.RowsCount
-		m.BigBlocksCount += p.ph.BlocksCount
-		m.BigSizeBytes += p.size
-		m.MetaindexSizeBytes += p.metaindexSizeBytes
-		m.BigPartsRefCount += uint64(pw.refCount.Load())
-		if isDedupScheduled {
-			m.ScheduledDownsamplingPartitionsSize += p.size
+		for _, pw := range pt.bigParts {
+			p := pw.p
+			m.BigRowsCount += p.ph.RowsCount
+			m.BigBlocksCount += p.ph.BlocksCount
+			m.BigSizeBytes += p.size
+			m.MetaindexSizeBytes += p.metaindexSizeBytes
+			m.BigPartsRefCount += uint64(pw.refCount.Load())
+			if isDedupScheduled {
+				m.ScheduledDownsamplingPartitionsSize += p.size
+			}
 		}
-	}
 
-	m.InmemoryPartsCount += uint64(len(pt.inmemoryParts))
-	m.SmallPartsCount += uint64(len(pt.smallParts))
-	m.BigPartsCount += uint64(len(pt.bigParts))
+		m.InmemoryPartsCount += uint64(len(pt.inmemoryParts))
+		m.SmallPartsCount += uint64(len(pt.smallParts))
+		m.BigPartsCount += uint64(len(pt.bigParts))
+	}
 
 	pt.partsLock.Unlock()
 
@@ -527,6 +673,10 @@ func (pt *partition) addToInmemoryParts(pw *partWrapper) {
 }
 
 func (pt *partition) NotifyReadWriteMode() {
+	if pt.offloaded {
+		// Offloaded partitions are read-only.
+		return
+	}
 	pt.startInmemoryPartsMergers()
 	pt.startSmallPartsMergers()
 	pt.startBigPartsMergers()
@@ -827,15 +977,8 @@ func incRefForParts(pws []*partWrapper) {
 //
 // The pt must be detached from table before calling pt.MustClose.
 func (pt *partition) MustClose() {
-	// Notify the background workers to stop.
-	// The pt.partsLock is acquired in order to guarantee that pt.wg.Add() isn't called
-	// after pt.stopCh is closed and pt.wg.Wait() is called below.
-	pt.partsLock.Lock()
-	close(pt.stopCh)
-	pt.partsLock.Unlock()
-
-	// Wait for background workers to stop.
-	pt.wg.Wait()
+	// Background workers may be already stopped by the offload.
+	pt.stopBackgroundWorkers()
 
 	// Flush the remaining in-memory rows to files.
 	pt.flushInmemoryRowsToFiles()
@@ -1110,6 +1253,9 @@ func (pt *partition) ForceMergeAllParts(stopCh <-chan struct{}) error {
 var forceMergeLogger = logger.WithThrottler("forceMerge", time.Minute)
 
 func (pt *partition) getAllPartsForMerge() []*partWrapper {
+	if pt.offloaded {
+		logger.Panicf("BUG: offloaded partition %q cannot be merged", pt.name)
+	}
 	var pws []*partWrapper
 	pt.partsLock.Lock()
 	if !hasActiveMerges(pt.inmemoryParts) && !hasActiveMerges(pt.smallParts) && !hasActiveMerges(pt.bigParts) {
@@ -1119,6 +1265,20 @@ func (pt *partition) getAllPartsForMerge() []*partWrapper {
 	}
 	pt.partsLock.Unlock()
 	return pws
+}
+
+func (pt *partition) getPartsForOffload() ([]*partWrapper, []*partWrapper) {
+	pt.partsLock.Lock()
+	if len(pt.inmemoryParts) > 0 {
+		logger.Panicf("BUG: inmemory parts must be flushed before offload")
+	}
+	var small, big []*partWrapper
+	if !hasActiveMerges(pt.smallParts) && !hasActiveMerges(pt.bigParts) {
+		small = appendAllPartsForMerge(small, pt.smallParts)
+		big = appendAllPartsForMerge(big, pt.bigParts)
+	}
+	pt.partsLock.Unlock()
+	return small, big
 }
 
 func appendAllPartsForMerge(dst, src []*partWrapper) []*partWrapper {
@@ -1139,6 +1299,192 @@ func hasActiveMerges(pws []*partWrapper) bool {
 		}
 	}
 	return false
+}
+
+// offload moves all the parts of pt to object storage.
+//
+// pt must not receive new samples, since samples older than -offload.period are rejected during ingestion.
+// See table.getMinMaxIngestionTimestamps.
+func (pt *partition) offload(stopCh <-chan struct{}) (*partition, bool, error) {
+	if pt.offloaded {
+		logger.Panicf("BUG: partition %q is already offloaded", pt.name)
+	}
+	start := time.Now()
+
+	// Stop background workers, so they don't merge parts during the offload.
+	pt.stopBackgroundWorkers()
+
+	// Flush the remaining in-memory data to file parts.
+	pt.flushInmemoryRowsToFiles()
+
+	pwsSmall, pwsBig := pt.getPartsForOffload()
+	var pws []*partWrapper
+	pws = append(pws, pwsSmall...)
+	pws = append(pws, pwsBig...)
+	if len(pws) == 0 {
+		// pt has no data or its parts are being merged by the force merge API or by historicalMergeWatcher.
+		return nil, false, nil
+	}
+	defer pt.releasePartsToMerge(pws)
+
+	for _, pw := range pws {
+		if !fs.IsPathExist(filepath.Join(pw.p.path, metadataFilename)) {
+			// mustOpenRemotePart requires metadata.json, which is missing in parts created before v1.90.0.
+			pw.p.ph.MustWriteMetadata(pw.p.path)
+		}
+	}
+
+	objFS := pt.s.objFS
+
+	smallPartPaths := getPartPaths(pwsSmall)
+	bigPartPaths := getPartPaths(pwsBig)
+	indexDBPartPaths := pt.idb.tb.PrepareForOffload()
+
+	smallPathRemote := mustGetRelPath(pt.s.path, pt.smallPartsPath)
+	bigPathRemote := mustGetRelPath(pt.s.path, pt.bigPartsPath)
+	indexDBPathRemote := mustGetRelPath(pt.s.path, pt.indexDBPartsPath)
+
+	indexDBPartsFile := filepath.Join(pt.indexDBPartsPath, partsFilename)
+	dataPartsFile := filepath.Join(pt.smallPartsPath, partsFilename)
+	indexDBPartsFileRemote := path.Join(indexDBPathRemote, partsFilename)
+	dataPartsFileRemote := path.Join(smallPathRemote, partsFilename)
+
+	// The parts.json in smallPathRemote marks the offloaded partition as complete, so it must be uploaded last.
+	if err := uploadParts(stopCh, objFS, smallPathRemote, smallPartPaths); err != nil {
+		return nil, false, err
+	}
+	if err := uploadParts(stopCh, objFS, bigPathRemote, bigPartPaths); err != nil {
+		return nil, false, err
+	}
+	if err := uploadParts(stopCh, objFS, indexDBPathRemote, indexDBPartPaths); err != nil {
+		return nil, false, err
+	}
+	if err := uploadFile(objFS, indexDBPartsFile, indexDBPartsFileRemote); err != nil {
+		return nil, false, err
+	}
+	if err := uploadFile(objFS, dataPartsFile, dataPartsFileRemote); err != nil {
+		return nil, false, err
+	}
+
+	ptRemote := mustOpenRemotePartition(pt.smallPartsPath, pt.bigPartsPath, pt.indexDBPartsPath, pt.s)
+
+	took := time.Since(start)
+	logger.Infof("partition %q was offloaded to object storage in %.3f seconds", pt.name, took.Seconds())
+	return ptRemote, true, nil
+}
+
+func getPartPaths(pws []*partWrapper) []string {
+	paths := make([]string, 0, len(pws))
+	for _, pw := range pws {
+		paths = append(paths, pw.p.path)
+	}
+	return paths
+}
+
+// offloadUploadConcurrency is the maximum number of files uploaded concurrently during offloading.
+//
+// Note that (objectstorage.FS).WriteFile may have its own concurrency for parallel uploading of large files.
+const offloadUploadConcurrency = 5
+
+// uploadParts uploads parts listed in partPaths to remoteDir in object storage.
+//
+// Files already uploaded with the same size are skipped, so an interrupted upload is continued.
+// Files at remoteDir, which don't belong to partPaths, are deleted.
+func uploadParts(stopCh <-chan struct{}, objFS objectstorage.FS, remoteDir string, partPaths []string) error {
+	remoteFiles, err := objFS.ListFilesRecursive(remoteDir)
+	if err != nil {
+		return fmt.Errorf("cannot list files at %q: %w", objFS.GetPath(remoteDir), err)
+	}
+
+	var localPaths, remotePaths []string
+	partFiles := make(map[string]struct{})
+	for _, partPath := range partPaths {
+		partName := filepath.Base(partPath)
+		des := fs.MustReadDir(partPath)
+		for _, de := range des {
+			name := partName + "/" + de.Name()
+			partFiles[name] = struct{}{}
+			fi, err := de.Info()
+			if err != nil {
+				return fmt.Errorf("cannot get info for %q: %w", filepath.Join(partPath, de.Name()), err)
+			}
+			if size, ok := remoteFiles[name]; ok && size == uint64(fi.Size()) {
+				// The file is already uploaded.
+				continue
+			}
+			localPaths = append(localPaths, filepath.Join(partPath, de.Name()))
+			remotePaths = append(remotePaths, path.Join(remoteDir, name))
+		}
+	}
+
+	var garbage []string
+	for name := range remoteFiles {
+		if name == partsFilename {
+			continue
+		}
+		if _, ok := partFiles[name]; !ok {
+			garbage = append(garbage, path.Join(remoteDir, name))
+		}
+	}
+	if err := objFS.DeleteFiles(garbage); err != nil {
+		return fmt.Errorf("cannot delete stale files at %q: %w", objFS.GetPath(remoteDir), err)
+	}
+
+	var wg sync.WaitGroup
+	errs := make([]error, len(localPaths))
+	concurrencyCh := make(chan struct{}, offloadUploadConcurrency)
+	for i := range localPaths {
+		concurrencyCh <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-concurrencyCh }()
+			select {
+			case <-stopCh:
+				errs[i] = errForciblyStopped
+				return
+			default:
+			}
+			errs[i] = uploadFile(objFS, localPaths[i], remotePaths[i])
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func uploadFile(objFS objectstorage.FS, localPath, remotePath string) error {
+	f, err := os.Open(localPath)
+	if err != nil {
+		return fmt.Errorf("cannot open %q: %w", localPath, err)
+	}
+	defer f.Close()
+	if err := objFS.WriteFile(remotePath, f); err != nil {
+		return fmt.Errorf("cannot upload %q to %q: %w", localPath, objFS.GetPath(remotePath), err)
+	}
+	return nil
+}
+
+func mustGetRelPath(base, target string) string {
+	p, err := filepath.Rel(base, target)
+	if err != nil {
+		logger.Panicf("BUG: %q must be located inside %q: %s", target, base, err)
+	}
+	return p
+}
+
+func readRemotePartNames(objFS objectstorage.FS, remotePath string) ([]string, []string, error) {
+	data, err := objFS.ReadFile(remotePath)
+	if err != nil {
+		return nil, nil, err
+	}
+	var partNames partNamesJSON
+	if err := json.Unmarshal(data, &partNames); err != nil {
+		logger.Panicf("FATAL: cannot parse %q: %s", objFS.GetPath(remotePath), err)
+	}
+	return partNames.Small, partNames.Big, nil
 }
 
 func getMaxInmemoryPartSize() uint64 {
@@ -1197,6 +1543,10 @@ func (pt *partition) releasePartsToMerge(pws []*partWrapper) {
 }
 
 func (pt *partition) isFinalDedupNeeded() bool {
+	if pt.offloaded {
+		return false
+	}
+
 	dedupInterval := GetDedupInterval()
 
 	pws := pt.GetParts(nil, false)
@@ -1478,6 +1828,10 @@ func areAllInmemoryParts(pws []*partWrapper) bool {
 }
 
 func (pt *partition) swapSrcWithDstParts(pws []*partWrapper, pwNew *partWrapper, dstPartType partType) {
+	if pt.offloaded {
+		logger.Panicf("BUG: offloaded partition %q cannot swap parts", pt.name)
+	}
+
 	// Atomically unregister old parts and add new part to pt.
 	m := makeMapFromPartWrappers(pws)
 
@@ -1814,6 +2168,27 @@ func mustOpenParts(partsFile, path string, partNames []string) []*partWrapper {
 		pws = append(pws, pw)
 	}
 
+	return pws
+}
+
+// mustOpenRemoteParts opens parts at remoteDir in objFS.
+func mustOpenRemoteParts(objFS objectstorage.FS, partsFileRemote, remoteDir string, partNames []string) []*partWrapper {
+	// List the directory once instead of listing every part separately.
+	files, err := objFS.ListFilesRecursive(remoteDir)
+	if err != nil {
+		logger.Panicf("FATAL: cannot list files at %q: %s", objFS.GetPath(remoteDir), err)
+	}
+
+	pws := make([]*partWrapper, 0, len(partNames))
+	for _, partName := range partNames {
+		partPathRemote := path.Join(remoteDir, partName)
+		p := mustOpenRemotePart(objFS, partsFileRemote, partPathRemote, files)
+		pw := &partWrapper{
+			p: p,
+		}
+		pw.incRef()
+		pws = append(pws, pw)
+	}
 	return pws
 }
 

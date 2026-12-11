@@ -1679,6 +1679,73 @@ See also [downsampling](#downsampling).
 Retention filters can be evaluated for free by downloading and using enterprise binaries from [the releases page](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/latest).
 See how to request a [free trial license](https://victoriametrics.com/products/enterprise/trial/).
 
+## Offloading to object storage
+
+VictoriaMetrics can keep recent data on the local disk and move older [per-month partitions](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#storage)
+to S3-compatible object storage or to a local directory, for example, on a cheaper HDD disk.
+Offloaded partitions remain available for querying, but they are read-only: ingested samples with timestamps falling into these partitions
+are rejected and counted in the `vm_rows_ignored_total{reason="small_timestamp"}` [metric](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#monitoring).
+
+Use `-offload.destination` to set the location for the offloaded data and `-offload.period` to control how long partitions stay on the local disk.
+`-offload.destination` must be either `s3://bucket/path/` or `fs:///path/to/dir/`.
+`-offload.destination` and `-offload.period` must be set together. `-offload.period` must be at least `1M` (one month)
+and smaller than [-retentionPeriod](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#retention), otherwise VictoriaMetrics refuses to start.
+
+For example, the following command keeps about 3 months of data on the local disk, moves older partitions to `s3://my-vm-bucket/prod/`
+and deletes data older than 2 years, including the data in S3:
+
+```sh
+/path/to/victoria-metrics \
+  -storageDataPath=/var/lib/victoria-metrics \
+  -retentionPeriod=2y \
+  -offload.period=3M \
+  -offload.destination='s3://my-vm-bucket/prod/'
+```
+
+VictoriaMetrics also supports S3-compatible services such as MinIO, RustFS or Ceph:
+
+```sh
+/path/to/victoria-metrics \
+  -storageDataPath=/var/lib/victoria-metrics \
+  -retentionPeriod=2y \
+  -offload.period=3M \
+  -offload.destination='s3://my-vm-bucket/prod/' \
+  -offload.s3.endpoint='http://minio:9000'
+```
+
+In [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/), set these flags on every `vmstorage` node
+and give each node a distinct path, for example, `s3://my-vm-bucket/prod/vmstorage-0/` and `s3://my-vm-bucket/prod/vmstorage-1/`.
+Sharing the same path between multiple instances isn't supported, so VictoriaMetrics refuses to start if `-offload.destination` is already used by another instance.
+
+VictoriaMetrics loads S3 credentials from the files specified via `-offload.s3.accessKeyFile` and `-offload.s3.secretKeyFile` command-line flags.
+If these flags aren't set, then the credentials and the configuration are loaded from the standard AWS environment variables:
+`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION`, `AWS_PROFILE`, `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE`,
+from shared AWS config files or from an instance role.
+The region of the bucket is detected automatically for AWS S3 if `-offload.s3.endpoint` isn't set.
+Otherwise, the region is taken from `AWS_REGION` environment variable, while `us-east-1` is used by default.
+VictoriaMetrics needs permissions to list, read, write and delete objects under `-offload.destination`.
+
+When a query reads data from S3, VictoriaMetrics caches the downloaded data at `-offload.cache.path`.
+By default, the cache is stored at `<-storageDataPath>/cache/objectstorage` and its size is limited by 1GiB.
+The least recently used data is dropped from the cache when its size exceeds `-offload.cache.size`.
+
+Limitations:
+
+* Offloaded partitions cannot be modified, so [deleting time series](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#how-to-delete-time-series)
+  isn't supported when `-offload.destination` is set.
+* [Snapshots](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#how-to-work-with-snapshots)
+  and [backups](https://docs.victoriametrics.com/victoriametrics/vmbackup/) contain only the data stored on the local disk.
+* Increasing `-offload.period` doesn't move partitions from `-offload.destination` back to the local disk.
+
+There are three gauge metrics to monitor the offloaded data:
+
+* `vm_rows{type="storage/offloaded"}` shows the total number of rows in offloaded partitions.
+* `vm_parts{type="storage/offloaded"}` shows the total number of parts in offloaded partitions.
+* `vm_blocks{type="storage/offloaded"}` shows the total number of blocks in offloaded partitions.
+* `vm_data_size_bytes{type="storage/offloaded"}` shows the total size of offloaded partitions.
+
+The local cache can be monitored via `vm_objectstorage_cache_hits_total`, `vm_objectstorage_cache_misses_total` and `vm_objectstorage_cache_evictions_total` counters.
+
 ## Downsampling
 
 [VictoriaMetrics Enterprise](https://docs.victoriametrics.com/victoriametrics/enterprise/) supports multi-level downsampling via `-downsampling.period=offset:interval` command-line flag.
