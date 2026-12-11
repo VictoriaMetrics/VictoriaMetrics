@@ -574,6 +574,12 @@ scrape_config_files:
   - targets: ["s"]
 `)
 
+	// null scrape config
+	f(`
+scrape_configs:
+- null
+`)
+
 	// Duplicate job_name
 	f(`
 scrape_configs:

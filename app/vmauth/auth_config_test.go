@@ -255,6 +255,64 @@ users:
     url_prefix: http://foobar
 `)
 
+	// null entries
+	f(`
+users:
+- username: a
+  url_map:
+  - src_paths: ['/foo']
+    deny_paths: [null, null]
+    url_prefix: http://foobar
+`)
+	f(`
+users:
+- username: a
+  url_map:
+  - src_paths: [null]
+    url_prefix: http://foobar
+`)
+	f(`
+users:
+- username: a
+  url_map:
+  - src_hosts: [null]
+    url_prefix: http://foobar
+`)
+	f(`
+users:
+- username: a
+  url_map:
+  - src_query_args: [null]
+    url_prefix: http://foobar
+`)
+
+	// src_query_args without '=' separator
+	f(`
+users:
+- username: a
+  url_map:
+  - src_query_args: ["foo"]
+    url_prefix: http://foobar
+`)
+	f(`
+users:
+- username: a
+  url_map:
+  - src_headers: [null]
+    url_prefix: http://foobar
+`)
+	f(`
+users:
+- username: a
+  url_prefix: http://foobar
+  headers: [null]
+`)
+	f(`
+unauthorized_user:
+  url_prefix: http://foobar
+  response_headers: [null]
+`)
+
 	// Invalid src_query_args
 	f(`
 users:
