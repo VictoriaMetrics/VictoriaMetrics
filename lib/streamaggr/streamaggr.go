@@ -2,6 +2,7 @@ package streamaggr
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"math"
 	"slices"
@@ -48,6 +49,12 @@ var supportedOutputs = []string{
 	"unique_samples",
 }
 
+var labelsRotationWindow = flag.Duration("streamAggr.rotationWindow", 0, "Clean up labels from memory if they haven't been seen by stream aggregation "+
+	"and deduplication during this window. By default, labels are kept in memory until restart. "+
+	"Set it if memory usage grows over time because of high churn of label values. "+
+	"The window must be bigger than staleness_interval+3*interval of every rule, a few hours or more is recommended. "+
+	"See https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#cleaning-up-unused-labels")
+
 var (
 	// lc contains information about all compressed labels for streaming aggregation
 	lc promutil.LabelsCompressor
@@ -59,7 +66,33 @@ var (
 	_ = metrics.NewGauge(`vm_streamaggr_labels_compressor_items_count`, func() float64 {
 		return float64(lc.ItemsCount())
 	})
+
+	labelsRotations = metrics.NewCounter(`vm_streamaggr_labels_compressor_rotations_total`)
 )
+
+var labelsRotatorOnce sync.Once
+
+// startLabelsRotator starts periodic rotation of lc labels.
+//
+// It must be called after flags are parsed, so it is called when aggregators and deduplicators are created.
+func startLabelsRotator() {
+	labelsRotatorOnce.Do(func() {
+		window := *labelsRotationWindow
+		if window < 0 {
+			logger.Fatalf("-streamAggr.rotationWindow cannot be negative; got %s", window)
+		}
+		if window == 0 {
+			// The rotation is disabled.
+			return
+		}
+		go func() {
+			for range time.Tick(window) {
+				lc.RotateGen()
+				labelsRotations.Inc()
+			}
+		}()
+	})
+}
 
 // LoadFromFile loads Aggregators from the given path and uses the given pushFunc for pushing the aggregated data.
 //
@@ -759,6 +792,8 @@ func newAggregator(cfg *Config, path string, pushFunc PushFunc, opts *Options, a
 	a.cs.Store(cs)
 
 	metrics.RegisterSet(ms)
+
+	startLabelsRotator()
 
 	a.wg.Go(func() {
 		a.runFlusher(pushFunc, alignFlushToInterval, isIncompleteFirstInterval, skipFlushOnShutdown, ignoreFirstIntervals)

@@ -655,6 +655,8 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/vmagent/ .
      Whether to ignore input samples with old timestamps outside the current aggregation interval for aggregator. See https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#ignoring-old-samples
   -streamAggr.keepInput
      Whether to keep input samples that match any rule in -streamAggr.config. By default, matched raw samples are aggregated and dropped, while unmatched samples are written to the remote storage. See also -streamAggr.dropInput and https://docs.victoriametrics.com/victoriametrics/stream-aggregation/
+  -streamAggr.rotationWindow duration
+     Clean up labels from memory if they haven't been seen by stream aggregation and deduplication during this window. By default, labels are kept in memory until restart. Set it if memory usage grows over time because of high churn of label values. The window must be bigger than staleness_interval+3*interval of every rule, a few hours or more is recommended. See https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#cleaning-up-unused-labels
   -tls array
      Whether to enable TLS for incoming HTTP requests at the given -httpListenAddr (aka https). -tlsCertFile and -tlsKeyFile must be set if -tls is set. See also -mtls
      Supports array of values separated by comma or specified via multiple flags.

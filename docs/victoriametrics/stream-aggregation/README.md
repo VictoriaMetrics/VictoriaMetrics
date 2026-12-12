@@ -748,6 +748,22 @@ The following solutions can help reduce memory usage and CPU usage during stream
 - To increase the aggregation interval by specifying a bigger duration for the `interval` option at [streaming aggregation config](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/configuration/#stream-aggregation-config).
 - To generate a lower number of output time series by using less specific [`by` list](#aggregating-by-labels) or more specific [`without` list](#aggregating-by-labels).
 - To drop unneeded labels from input samples via [input_relabel_configs](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#relabeling) or [dropInputLabels](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#dropping-unneeded-labels).
+- To set `-streamAggr.rotationWindow` if memory usage grows over time because of high churn of label values.
+  See [cleaning up unused labels](#cleaning-up-unused-labels).
+
+### Cleaning up unused labels
+
+Stream aggregation and deduplication store every unique label `name=value` pair in memory (see `vm_streamaggr_labels_compressor_size_bytes` and `vm_streamaggr_labels_compressor_items_count` metrics).
+Labels with high churn rate, such as request IDs, trace IDs or random UUIDs, make this memory grow infinitely until restart.
+
+It is recommended to drop such labels before the aggregation via [input_relabel_configs](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#relabeling)
+or [dropInputLabels](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#dropping-unneeded-labels) if they aren't needed for correct results.
+If they are needed, then set `-streamAggr.rotationWindow` to clean up labels from memory if they haven't been seen during this window.
+Then the memory usage for labels is proportional to the number of label values seen during the last two to three windows.
+
+The window must be bigger than `staleness_interval` + 3 * `interval` of every [aggregation rule](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/configuration/#stream-aggregation-config),
+otherwise series without samples for longer than the window may lose their aggregation state.
+A few hours or more is recommended, for example `-streamAggr.rotationWindow=1d`.
 
 ## Cluster mode
 

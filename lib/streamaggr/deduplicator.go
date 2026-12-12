@@ -68,6 +68,8 @@ func NewDeduplicator(pushFunc PushFunc, enableWindows bool, interval time.Durati
 
 	metrics.RegisterSet(ms)
 
+	startLabelsRotator()
+
 	d.wg.Go(func() {
 		d.runFlusher(pushFunc)
 	})

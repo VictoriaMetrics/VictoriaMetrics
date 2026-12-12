@@ -20,6 +20,9 @@ func init() {
 	// Create the first summary outside of synctest so the global goroutine it starts doesn't belong to any synctest.
 	// Otherwise, the test would panic with "blocked goroutines remain" when it ends.
 	_ = metrics.NewSet().NewSummary("streamaggr_synctest_seconds")
+
+	// Start the labels rotator outside of synctest for the same reason.
+	startLabelsRotator()
 }
 
 func TestAggregatorsSuccess(t *testing.T) {
