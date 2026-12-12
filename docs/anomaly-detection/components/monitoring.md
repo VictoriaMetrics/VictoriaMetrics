@@ -391,7 +391,7 @@ For detailed guidance on configuring mTLS parameters such as `verify_tls`, `tls_
 <span style="white-space: nowrap;">`vmanomaly_scheduler_restarts_total`</span>
             </td>
             <td>Counter</td>
-            <td>Number of bounded scheduler restart attempts {{% available_from "v1.30.0" anomaly %}}, labeled by `scheduler_alias`, `preset`, and `status` (`success` or `failure`).</td>
+            <td>Number of bounded scheduler restart attempts {{% available_from "v1.30.0" anomaly %}}, labeled by `scheduler_alias`, `preset`, and `status` (`success` or `failure`). {{% available_from "v1.34.0" anomaly %}} A restart counts as `success` only after initialization and job setup finish and the scheduler stays alive for 30 seconds; fit/inference jobs run during this observation period. Failures before that count toward the retry limit. Earlier versions counted success after 50 ms of thread liveness. `vmanomaly_scheduler_alive` still reports thread liveness, including initialization.</td>
         </tr>
         <tr>
             <td>

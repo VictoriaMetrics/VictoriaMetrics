@@ -383,7 +383,7 @@ func getRollupConfigs(funcName string, rf rollupFunc, expr metricsql.Expr, start
 		// * window > stalenessInterval, see https://github.com/VictoriaMetrics/VictoriaMetrics/issues/8342
 		// * window captures prevValue in doInternal while removeCounterResets does not,
 		//   see https://github.com/VictoriaMetrics/VictoriaMetrics/issues/8935#issuecomment-3000735468
-		stalenessInterval += window
+		stalenessInterval = sumNoOverflow(stalenessInterval, window)
 	}
 
 	if rollupFuncsRemoveCounterResets[funcName] {

@@ -367,6 +367,8 @@ The section is **backward-compatible and disabled by default**, meaning that mod
 The `retention` section accepts these parameters:
 
 - `ttl`: inactivity period before an instance becomes eligible for removal, such as `7d` or `30d`. Inference or refitting refreshes its last-use time.
+
+  {{% available_from "v1.34.0" anomaly %}} TTL also covers model instances that never get a successful inference, for example series present in fit history but absent from live data, and instances restored after a restart that are not inferred again. Their TTL counts from the fit that created them, or from the restart. With `restore_state`, a TTL check saves only the model rows it changed.
 - `check_interval`: how often eligible instances are removed, such as `1h` or `24h`. Expiry does not trigger immediate deletion.
 
 For an instance that receives no further inference or refitting:
