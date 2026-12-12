@@ -188,6 +188,11 @@ func newCache(getMaxSizeBytes func() int, shardsCount int) *Cache {
 
 // MustStop frees up resources occupied by c.
 func (c *Cache) MustStop() {
+	c.Reset()
+}
+
+// Reset removes all the blocks from c.
+func (c *Cache) Reset() {
 	for i := range c.shards {
 		c.shards[i].reset()
 	}

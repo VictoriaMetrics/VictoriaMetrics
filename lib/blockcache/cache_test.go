@@ -239,6 +239,43 @@ func TestCacheRemoveBlocksForPart(t *testing.T) {
 	checkCacheConsistency(t, c)
 }
 
+// TestCachePutGetReset verifies Reset removes all the blocks from the cache.
+func TestCachePutGetReset(t *testing.T) {
+	c := newCache(func() int { return 1 << 30 }, 4)
+	defer c.MustStop()
+
+	const blocksCount = 1000
+	p := &testPart{}
+	for i := range blocksCount {
+		k := Key{Part: p, Offset: uint64(i)}
+		b := &testBlock{sizeBytes: 1}
+		if !c.TryPutBlock(k, b) {
+			t.Fatalf("cannot put block #%d into the cache", i)
+		}
+		if b1 := c.GetBlock(k); b1 != b {
+			t.Fatalf("unexpected block #%d; got %v; want %v", i, b1, b)
+		}
+	}
+	if n := c.Len(); n != blocksCount {
+		t.Fatalf("unexpected Len(); got %d; want %d", n, blocksCount)
+	}
+	checkCacheConsistency(t, c)
+
+	c.Reset()
+	if n := c.Len(); n != 0 {
+		t.Fatalf("unexpected Len() after Reset(); got %d; want 0", n)
+	}
+	if n := c.SizeBytes(); n != 0 {
+		t.Fatalf("unexpected SizeBytes() after Reset(); got %d; want 0", n)
+	}
+	for i := range blocksCount {
+		if b := c.GetBlock(Key{Part: p, Offset: uint64(i)}); b != nil {
+			t.Fatalf("unexpected block #%d after Reset(): %v", i, b)
+		}
+	}
+	checkCacheConsistency(t, c)
+}
+
 // TestCacheRemoveBlocksForPartNotFull verifies removed entries don't pile up in the queues when the cache isn't full, so nothing is evicted.
 func TestCacheRemoveBlocksForPartNotFull(t *testing.T) {
 	c := newCache(func() int { return 1 << 30 }, 1)
