@@ -13,6 +13,53 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/protoparser/prometheus"
 )
 
+func TestAggregatorsLabelsRotationWindow(t *testing.T) {
+	defer func(window time.Duration) {
+		*labelsRotationWindow = window
+	}(*labelsRotationWindow)
+	*labelsRotationWindow = 5 * time.Minute
+
+	f := func(config string, isValid bool) {
+		t.Helper()
+		pushFunc := func(_ []prompb.TimeSeries) {}
+		a, err := LoadFromData([]byte(config), pushFunc, nil, "some_alias")
+		if isValid {
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			a.MustStop()
+			return
+		}
+		if err == nil {
+			t.Fatalf("expecting non-nil error")
+		}
+	}
+
+	f(`
+- interval: 1m
+  outputs: [total]
+`, true)
+
+	f(`
+- interval: 1m
+  staleness_interval: 2m
+  outputs: [total]
+`, true)
+
+	f(`
+- interval: 1m
+  staleness_interval: 3m
+  outputs: [total]
+`, false)
+
+	f(`
+- interval: 1m
+  outputs: [total]
+- interval: 2m
+  outputs: [total]
+`, false)
+}
+
 func TestAggregatorsFailure(t *testing.T) {
 	f := func(config string) {
 		t.Helper()

@@ -2,6 +2,7 @@ package streamaggr
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"math"
 	"slices"
@@ -48,6 +49,12 @@ var supportedOutputs = []string{
 	"unique_samples",
 }
 
+var labelsRotationWindow = flag.Duration("streamAggr.rotationWindow", 0, "Clean up labels from memory if they haven't been seen by stream aggregation "+
+	"and deduplication during this window. By default, labels are kept in memory until restart. "+
+	"Set it if memory usage grows over time because of high churn of label values. "+
+	"The window cannot be smaller than staleness_interval+3*interval of every aggregation rule. "+
+	"See https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#cleaning-up-unused-labels")
+
 var (
 	// lc contains information about all compressed labels for streaming aggregation
 	lc promutil.LabelsCompressor
@@ -59,7 +66,43 @@ var (
 	_ = metrics.NewGauge(`vm_streamaggr_labels_compressor_items_count`, func() float64 {
 		return float64(lc.ItemsCount())
 	})
+
+	labelsRotations        = metrics.NewCounter(`vm_streamaggr_labels_compressor_rotations_total`)
+	labelsRotationDuration = metrics.NewFloatCounter(`vm_streamaggr_labels_compressor_rotation_duration_seconds_total`)
 )
+
+func checkLabelsRotationWindow(minWindow time.Duration, minWindowDesc string) error {
+	window := *labelsRotationWindow
+	if window > 0 && window < minWindow {
+		return fmt.Errorf("-streamAggr.rotationWindow=%s cannot be smaller than %s=%s", window, minWindowDesc, minWindow)
+	}
+	return nil
+}
+
+var labelsRotatorOnce sync.Once
+
+// startLabelsRotator starts periodic rotation of lc labels.
+func startLabelsRotator() {
+	labelsRotatorOnce.Do(func() {
+		window := *labelsRotationWindow
+		if window < 0 {
+			logger.Fatalf("-streamAggr.rotationWindow cannot be negative; got %s", window)
+		}
+		if window == 0 {
+			// The rotation is disabled.
+			return
+		}
+		go func() {
+			for {
+				time.Sleep(window)
+				start := time.Now()
+				lc.RotateGen()
+				labelsRotationDuration.Add(time.Since(start).Seconds())
+				labelsRotations.Inc()
+			}
+		}()
+	})
+}
 
 // LoadFromFile loads Aggregators from the given path and uses the given pushFunc for pushing the aggregated data.
 //
@@ -568,6 +611,11 @@ func newAggregator(cfg *Config, path string, pushFunc PushFunc, opts *Options, a
 		}
 	}
 
+	// use 3*interval as the worst case margin since of dedup_interval and enable_windows can bring extra lag
+	if err := checkLabelsRotationWindow(stalenessInterval+3*interval, "staleness_interval+3*interval"); err != nil {
+		return nil, err
+	}
+
 	// check cfg.IgnoreFirstSampleInterval
 	// by default, it equals to the staleness interval to have backward compatibility, see https://github.com/VictoriaMetrics/VictoriaMetrics/issues/7116
 	ignoreFirstSampleInterval := stalenessInterval
@@ -763,6 +811,8 @@ func newAggregator(cfg *Config, path string, pushFunc PushFunc, opts *Options, a
 	a.cs.Store(cs)
 
 	metrics.RegisterSet(ms)
+
+	startLabelsRotator()
 
 	a.wg.Go(func() {
 		a.runFlusher(pushFunc, alignFlushToInterval, isIncompleteFirstInterval, skipFlushOnShutdown, ignoreFirstIntervals)
