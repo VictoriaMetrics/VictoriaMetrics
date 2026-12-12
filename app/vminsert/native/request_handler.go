@@ -66,9 +66,7 @@ func insertRows(block *stream.Block, extraLabels []prompb.Label) error {
 	}
 	for j, value := range values {
 		timestamp := timestamps[j]
-		// TODO: @f41gh7 looks like it's better to use WriteDataPointExt
-		// since metricName never changes inside insertRows call
-		if err := ic.WriteDataPoint(ctx.metricNameBuf, ic.Labels, timestamp, value); err != nil {
+		if _, err := ic.WriteDataPointExt(ctx.metricNameBuf, ic.Labels, timestamp, value); err != nil {
 			return err
 		}
 	}
