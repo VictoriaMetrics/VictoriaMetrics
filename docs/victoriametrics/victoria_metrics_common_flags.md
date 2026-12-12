@@ -184,6 +184,10 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/
      Allows renaming fields in JSON formatted logs. Example: "ts:timestamp,msg:message" renames "ts" to "timestamp" and "msg" to "message". Supported fields: ts, level, caller, msg
   -loggerLevel string
      Minimum level of errors to log. Possible values: INFO, WARN, ERROR, FATAL, PANIC (default "INFO")
+  -loggerMask array
+     Optional rule in the form 's/regexp/replacement/' for masking sensitive data in log messages. All the regexp matches are replaced. The regexp and the replacement use Go syntax. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#masking-sensitive-data-in-logs
+     Supports an array of values separated by comma or specified via multiple flags.
+     Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
   -loggerMaxArgLen int
      The maximum length of a single logged argument. Longer arguments are replaced with 'arg_start..arg_end', where 'arg_start' and 'arg_end' is prefix and suffix of the arg with the length not exceeding -loggerMaxArgLen / 2 (default 5000)
   -loggerOutput string

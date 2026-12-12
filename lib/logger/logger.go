@@ -49,6 +49,7 @@ func InitNoLogFlags() {
 
 func initInternal(logFlags bool) {
 	setLoggerJSONFields()
+	initLoggerMask()
 	setLoggerOutput()
 	validateLoggerLevel()
 	validateLoggerFormat()
@@ -269,22 +270,25 @@ func logMessageInternal(level, msg, location string) bool {
 	}
 
 	// rate limit ERROR and WARN log messages with given limit.
+	var suppressMessage string
 	if level == "ERROR" || level == "WARN" {
 		limit := uint64(*errorsPerSecondLimit)
 		if level == "WARN" {
 			limit = uint64(*warnsPerSecondLimit)
 		}
-		ok, suppressMessage := logLimiter.needSuppress(location, limit)
+		var ok bool
+		ok, suppressMessage = logLimiter.needSuppress(location, limit)
 		if ok {
 			return false
-		}
-		if len(suppressMessage) > 0 {
-			msg = suppressMessage + msg
 		}
 	}
 
 	for len(msg) > 0 && msg[len(msg)-1] == '\n' {
 		msg = msg[:len(msg)-1]
+	}
+	msg = maskLogMessage(maskRules, msg)
+	if len(suppressMessage) > 0 {
+		msg = suppressMessage + msg
 	}
 
 	levelLowercase := strings.ToLower(level)
