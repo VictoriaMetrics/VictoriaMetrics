@@ -206,7 +206,6 @@ requested_url={BACKEND}/foo/abc/def?bar=baz`
 	f(cfgStr, requestURL, backendHandler, responseExpected)
 
 	// /-/reload handler failure
-	origAuthKey := reloadAuthKey.Get()
 	if err := reloadAuthKey.Set("secret"); err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
@@ -221,7 +220,7 @@ unauthorized_user:
 statusCode=401
 Expected to receive non-empty authKey when -reloadAuthKey is set`
 	f(cfgStr, requestURL, backendHandler, responseExpected)
-	if err := reloadAuthKey.Set(origAuthKey); err != nil {
+	if err := reloadAuthKey.Set(""); err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
 

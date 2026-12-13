@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -93,15 +96,15 @@ func TestAuthKeyMetrics(t *testing.T) {
 		*httpAuthUsername = origUsername
 	}()
 
-	tstWithAuthKey := func(key string, expCode int) {
+	tstWithAuthKey := func(expectedKey, key string, expCode int) {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPost, "/metrics", strings.NewReader("authKey="+key))
+		req := httptest.NewRequest(http.MethodPost, "/metrics", strings.NewReader("authKey="+url.QueryEscape(key)))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded;param=value")
 		w := httptest.NewRecorder()
 
-		p := &flagutil.Password{}
-		if err := p.Set("rightKey"); err != nil {
-			t.Fatalf("cannot set password: %s", err)
+		p := &flagutil.AuthKey{}
+		if err := p.Set(expectedKey); err != nil {
+			t.Fatalf("cannot set authKey: %s", err)
 		}
 		CheckAuthFlag(w, req, p)
 
@@ -112,8 +115,20 @@ func TestAuthKeyMetrics(t *testing.T) {
 		}
 	}
 
-	tstWithAuthKey("rightKey", 200)
-	tstWithAuthKey("wrongKey", 401)
+	tstWithAuthKey("rightKey", "rightKey", 200)
+	tstWithAuthKey("rightKey", "wrongKey", 401)
+	tstWithAuthKey("old\nnew", "old", 200)
+	tstWithAuthKey("old\nnew", "new", 200)
+	tstWithAuthKey("old\nnew", "wrong", 401)
+
+	keysFile := filepath.Join(t.TempDir(), "keys.txt")
+	if err := os.WriteFile(keysFile, []byte("old\nnew\n"), 0o600); err != nil {
+		t.Fatalf("cannot write keys file: %s", err)
+	}
+	tstWithAuthKey("file://"+keysFile, "old", 200)
+	tstWithAuthKey("file://"+keysFile, "new", 200)
+	tstWithAuthKey("file://"+keysFile, "wrong", 401)
+	tstWithAuthKey("file://"+keysFile, "old\nnew", 401)
 
 	tstWithOutAuthKey := func(user, pass string, expCode int) {
 		t.Helper()
@@ -121,9 +136,9 @@ func TestAuthKeyMetrics(t *testing.T) {
 		req.SetBasicAuth(user, pass)
 
 		w := httptest.NewRecorder()
-		p := &flagutil.Password{}
+		p := &flagutil.AuthKey{}
 		if err := p.Set(""); err != nil {
-			t.Fatalf("cannot set password: %s", err)
+			t.Fatalf("cannot set authKey: %s", err)
 		}
 		CheckAuthFlag(w, req, p)
 

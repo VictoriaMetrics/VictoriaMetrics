@@ -1891,6 +1891,11 @@ The following service endpoints may require protection:
 * `-metricNamesStatsResetAuthKey` for protecting the `/api/v1/admin/status/metric_names_stats/reset` endpoint, used for [Metric Names Tracker](#track-ingested-metrics-usage).
 * `-denyQueryTracing` for disallowing [query tracing](#query-tracing).
 
+All the `-*AuthKey` flags can be read from a file or url, for example `-reloadAuthKey=file:///path/to/key`.
+The file or URL is re-read every few seconds, so the key can be changed without restarting the component.
+Every non-empty line of such a file is accepted as a valid key.
+This allows rotating keys without failed requests: add the new key as a separate line, switch the clients to it, then remove the old key.
+
 Explicitly set internal network interface for TCP and UDP ports for data ingestion with Graphite and OpenTSDB formats.
 For example, substitute `-graphiteListenAddr=:2003` with `-graphiteListenAddr=<internal_iface_ip>:2003`. This protects from unexpected requests from untrusted network interfaces.
 

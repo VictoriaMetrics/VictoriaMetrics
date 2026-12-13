@@ -26,9 +26,12 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+**Update Note 1:** all VictoriaMetrics components: every non-empty line of the file or url passed to `-*AuthKey` flags is now a separate valid key. Previously the whole file contents was used as a single key, even if it contained multiple lines. If your key spans multiple lines, put it on a single line before upgrading. See [#12055](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12055).
+
 * SECURITY: upgrade Go builder from Go1.27.4 to Go1.27.5. See [the list of issues addressed in Go1.27.5](https://github.com/golang/go/issues?q=milestone%3AGo1.27.5%20label%3ACherryPickApproved).
 
 * FEATURE: all VictoriaMetrics components: expose `vm_max_map_count` metric on Linux, which shows the per-process limit on memory-mapped areas (`/proc/sys/vm/max_map_count`). Compare it with `vm_mmapped_files` in order to detect when the limit is about to be reached. See [VictoriaLogs#1991](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1991).
+* FEATURE: all VictoriaMetrics components: accept any non-empty line of the file or url passed to `-*AuthKey` flags as a valid key. Previously, the whole file contents was accepted as a single key, so rotating keys caused failed requests until both the server and its clients picked up the new key. See [#12055](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12055).
 
 * BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/) and [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/): limit a target's scrape timeout to its scrape interval if service discovery or target relabeling results in `scrape_timeout` exceeding `scrape_interval`. Previously, `scrape_timeout` could exceed `scrape_interval`, so a slow scrape could run longer than the target's interval. See [#11597](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11597).
 * BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/) and [VictoriaMetrics](https://docs.victoriametrics.com/victoriametrics/): correctly parse samples without labels followed by OpenMetrics exemplars or comments containing `{`. Previously, exemplar labels could be mistaken for sample labels, corrupting the metric name and sample value or timestamp, or causing the sample to be dropped. See [#12005](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12005) for details.
