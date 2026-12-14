@@ -67,7 +67,7 @@ func runParallelPerGroupInternal(ctx context.Context, concurrency int, groups []
 		return nil
 	}
 
-	// len(perPath) capacity guarantees non-blocking behavior below.
+	// len(groups) capacity guarantees non-blocking behavior below.
 	resultCh := make(chan error, len(groups))
 	workCh := make(chan []common.Part, len(groups))
 	ctxLocal, cancelLocal := context.WithCancel(ctx)
