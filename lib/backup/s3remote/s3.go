@@ -20,7 +20,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
+	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
+	tmTypes "github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 
@@ -29,6 +30,38 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/netutil"
 )
+
+// getBucketRegion returns the region where the given bucket resides.
+//
+// The deprecated feature/s3/manager package provided GetBucketRegion for this, but its
+// replacement, feature/s3/transfermanager, has no equivalent helper. S3 reports the bucket
+// region both in HeadBucketOutput.BucketRegion and in the X-Amz-Bucket-Region response
+// header of a redirect (301) response, so read it directly from the HeadBucket response.
+func getBucketRegion(ctx context.Context, client *s3.Client, bucket string) (string, error) {
+	out, err := client.HeadBucket(ctx, &s3.HeadBucketInput{
+		Bucket: aws.String(bucket),
+	}, func(o *s3.Options) {
+		// The region lookup must also work for buckets with anonymous access.
+		o.Credentials = nil
+	})
+	if err == nil {
+		if region := aws.ToString(out.BucketRegion); region != "" {
+			return region, nil
+		}
+		return "", fmt.Errorf("missing region in response for bucket %q", bucket)
+	}
+
+	var respErr *awshttp.ResponseError
+	if errors.As(err, &respErr) && respErr.Response != nil {
+		if region := respErr.Response.Header.Get("X-Amz-Bucket-Region"); region != "" {
+			return region, nil
+		}
+		if respErr.Response.StatusCode == http.StatusNotFound {
+			return "", fmt.Errorf("bucket %q not found: %w", bucket, err)
+		}
+	}
+	return "", err
+}
 
 func validateStorageClass(v s3types.StorageClass) error {
 	// if no storageClass set, no need to validate against supported values
@@ -120,7 +153,7 @@ type FS struct {
 	ACL          s3types.ObjectCannedACL
 
 	s3       *s3.Client
-	uploader *manager.Uploader
+	uploader *transfermanager.Client
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -252,7 +285,7 @@ func (fs *FS) Init(ctx context.Context) error {
 			o.UsePathStyle = fs.S3ForcePathStyle
 			o.BaseEndpoint = &fs.CustomEndpoint
 		} else {
-			region, err := manager.GetBucketRegion(fs.ctx, s3.NewFromConfig(cfg), fs.Bucket)
+			region, err := getBucketRegion(fs.ctx, s3.NewFromConfig(cfg), fs.Bucket)
 			if err != nil {
 				outerErr = fmt.Errorf("cannot determine region for bucket %q: %w", fs.Bucket, err)
 				return
@@ -267,10 +300,14 @@ func (fs *FS) Init(ctx context.Context) error {
 		return outerErr
 	}
 
-	fs.uploader = manager.NewUploader(fs.s3, func(u *manager.Uploader) {
+	fs.uploader = transfermanager.New(fs.s3, func(o *transfermanager.Options) {
 		// We manage upload concurrency by ourselves.
-		u.Concurrency = 1
-		u.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+		o.Concurrency = 1
+		// Match the 5 MiB part size used by the deprecated feature/s3/manager
+		// uploader so buffering doesn't grow with the new defaults.
+		o.PartSizeBytes = 5 * 1024 * 1024
+		o.MultipartUploadThreshold = 5 * 1024 * 1024
+		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 	})
 
 	m := make(map[string]*string)
@@ -439,22 +476,22 @@ func (fs *FS) UploadPart(p common.Part, r io.Reader) error {
 	sr := &statReader{
 		r: r,
 	}
-	input := &s3.PutObjectInput{
+	input := &transfermanager.UploadObjectInput{
 		Bucket:            aws.String(fs.Bucket),
 		Key:               aws.String(path),
 		Body:              sr,
-		StorageClass:      fs.StorageClass,
+		StorageClass:      tmTypes.StorageClass(fs.StorageClass),
 		Metadata:          fs.Metadata,
-		ChecksumAlgorithm: fs.ChecksumAlgorithm,
+		ChecksumAlgorithm: tmTypes.ChecksumAlgorithm(fs.ChecksumAlgorithm),
 		Tagging:           fs.tags,
-		ACL:               fs.ACL,
+		ACL:               tmTypes.ObjectCannedACL(fs.ACL),
 	}
 	if len(fs.SSEKMSKeyId) > 0 {
-		input.SSEKMSKeyId = aws.String(fs.SSEKMSKeyId)
-		input.ServerSideEncryption = fs.SSEAlgorithm
+		input.SSEKMSKeyID = aws.String(fs.SSEKMSKeyId)
+		input.ServerSideEncryption = tmTypes.ServerSideEncryption(fs.SSEAlgorithm)
 	}
 
-	_, err := fs.uploader.Upload(fs.ctx, input)
+	_, err := fs.uploader.UploadObject(fs.ctx, input)
 	if err != nil {
 		return fmt.Errorf("cannot upload data to %q at %s (remote path %q): %w", p.Path, fs, path, err)
 	}
@@ -537,22 +574,22 @@ func (fs *FS) CreateFile(filePath string, data []byte) error {
 	sr := &statReader{
 		r: bytes.NewReader(data),
 	}
-	input := &s3.PutObjectInput{
+	input := &transfermanager.UploadObjectInput{
 		Bucket:            aws.String(fs.Bucket),
 		Key:               aws.String(path),
 		Body:              sr,
-		StorageClass:      fs.StorageClass,
+		StorageClass:      tmTypes.StorageClass(fs.StorageClass),
 		Metadata:          fs.Metadata,
-		ChecksumAlgorithm: fs.ChecksumAlgorithm,
+		ChecksumAlgorithm: tmTypes.ChecksumAlgorithm(fs.ChecksumAlgorithm),
 		Tagging:           fs.tags,
-		ACL:               fs.ACL,
+		ACL:               tmTypes.ObjectCannedACL(fs.ACL),
 	}
 	if len(fs.SSEKMSKeyId) > 0 {
-		input.SSEKMSKeyId = aws.String(fs.SSEKMSKeyId)
-		input.ServerSideEncryption = fs.SSEAlgorithm
+		input.SSEKMSKeyID = aws.String(fs.SSEKMSKeyId)
+		input.ServerSideEncryption = tmTypes.ServerSideEncryption(fs.SSEAlgorithm)
 	}
 
-	_, err := fs.uploader.Upload(fs.ctx, input)
+	_, err := fs.uploader.UploadObject(fs.ctx, input)
 	if err != nil {
 		return fmt.Errorf("cannot upload data to %q at %s (remote path %q): %w", filePath, fs, path, err)
 	}
