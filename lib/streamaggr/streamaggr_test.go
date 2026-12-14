@@ -13,11 +13,11 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/protoparser/prometheus"
 )
 
-func TestAggregatorsLabelsRotationWindow(t *testing.T) {
+func TestAggregatorsLabelsCleanupWindow(t *testing.T) {
 	defer func(window time.Duration) {
-		*labelsRotationWindow = window
-	}(*labelsRotationWindow)
-	*labelsRotationWindow = 5 * time.Minute
+		*labelsCleanupWindow = window
+	}(*labelsCleanupWindow)
+	*labelsCleanupWindow = 5 * time.Minute
 
 	f := func(config string, isValid bool) {
 		t.Helper()

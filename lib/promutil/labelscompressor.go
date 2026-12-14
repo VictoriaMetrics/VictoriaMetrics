@@ -13,64 +13,56 @@ import (
 
 // LabelsCompressor compresses []prompb.Label into short binary strings
 type LabelsCompressor struct {
-	// labels are stored in two generations curr and prev.
-	// In each rotation call, prev is dropped, so the labels that weren't used
-	// during the whole rotation window can be cleaned
-	gens atomic.Pointer[labelToIdxGens]
+	// labelToIdx maps prompb.Label to *labelEntry
+	labelToIdx sync.Map
 
-	// idxToLabel is shared by all generations
+	// entries is the number of entries in labelToIdx
+	entries atomic.Uint64
+
+	// idxToLabel maps idx to prompb.Label
 	idxToLabel labelsMap
 
 	// labelsSizeBytes is the size of labels stored in idxToLabel
 	labelsSizeBytes atomic.Uint64
 
-	// rotateLock protects RotateGen call
-	rotateLock sync.Mutex
-	// droppedIdxs contains idxs of labels removed from lookups by the previous RotateGen call.
-	// They are freed by the next RotateGen call.
-	//
-	// It is protected by rotateLock.
-	droppedIdxs []uint64
+	// cleanupLock protects Cleanup call
+	cleanupLock sync.Mutex
 }
 
-type labelToIdxGens struct {
-	curr *labelToIdx
-	prev *labelToIdx
+// label entry states.
+//
+// Cleanup changes labelUsed to labelIdle, and drops labelIdle entries;
+// Compress changes labelIdle back to labelUsed.
+const (
+	labelUsed uint32 = iota
+	labelIdle
+	labelDropped
+)
+
+type labelEntry struct {
+	idx   uint64
+	state atomic.Uint32
 }
 
-type labelToIdx struct {
-	m sync.Map
-
-	// entries is the number of entries in m
-	entries atomic.Uint64
-}
-
-// load returns idx for the given label
-func (ll *labelToIdx) load(label prompb.Label) (uint64, bool) {
-	v, ok := ll.m.Load(label)
-	if !ok {
-		return 0, false
+// use marks e as used and returns true, or returns false if e has been dropped
+func (e *labelEntry) use() bool {
+	for {
+		switch e.state.Load() {
+		case labelUsed:
+			return true
+		case labelIdle:
+			// the CAS fails only if Cleanup drops e or a concurrent Compress marks it as used, so check the state again.
+			if e.state.CompareAndSwap(labelIdle, labelUsed) {
+				return true
+			}
+		default:
+			return false
+		}
 	}
-	return v.(uint64), true
-}
-
-// has returns true if ll maps the given label to the given idx
-func (ll *labelToIdx) has(label prompb.Label, idx uint64) bool {
-	v, ok := ll.load(label)
-	return ok && v == idx
-}
-
-// loadOrStore stores idx for the given label if the label is missing
-func (ll *labelToIdx) loadOrStore(label prompb.Label, idx uint64) uint64 {
-	v, loaded := ll.m.LoadOrStore(label, idx)
-	if !loaded {
-		ll.entries.Add(1)
-	}
-	return v.(uint64)
 }
 
 // labelToIdxEntrySizeBytes is the approximate size of a single labelToIdx entry
-const labelToIdxEntrySizeBytes = uint64(unsafe.Sizeof(prompb.Label{}) + unsafe.Sizeof(any(nil)) + unsafe.Sizeof(uint64(0)))
+const labelToIdxEntrySizeBytes = uint64(unsafe.Sizeof(prompb.Label{}) + unsafe.Sizeof(any(nil)) + unsafe.Sizeof(labelEntry{}))
 
 // labelSizeBytes returns the approximate size of the label stored in idxToLabel
 func labelSizeBytes(label prompb.Label) uint64 {
@@ -79,9 +71,7 @@ func labelSizeBytes(label prompb.Label) uint64 {
 
 // SizeBytes returns the size of lc
 func (lc *LabelsCompressor) SizeBytes() uint64 {
-	g := lc.loadGens()
-	entries := g.curr.entries.Load() + g.prev.entries.Load()
-	return uint64(unsafe.Sizeof(*lc)) + lc.labelsSizeBytes.Load() + entries*labelToIdxEntrySizeBytes
+	return uint64(unsafe.Sizeof(*lc)) + lc.labelsSizeBytes.Load() + lc.entries.Load()*labelToIdxEntrySizeBytes
 }
 
 // ItemsCount returns the number of items in lc
@@ -89,50 +79,30 @@ func (lc *LabelsCompressor) ItemsCount() uint64 {
 	return lc.idxToLabel.itemsCount.Load()
 }
 
-func (lc *LabelsCompressor) loadGens() *labelToIdxGens {
-	if g := lc.gens.Load(); g != nil {
-		return g
-	}
-	return lc.initGens()
-}
-
-func (lc *LabelsCompressor) initGens() *labelToIdxGens {
-	g := &labelToIdxGens{
-		curr: &labelToIdx{},
-		prev: &labelToIdx{},
-	}
-	if lc.gens.CompareAndSwap(nil, g) {
-		return g
-	}
-	return lc.gens.Load()
-}
-
-// RotateGen drops the prev, moves curr to prev, and starts a new curr generation.
+// Cleanup drops labels that haven't been used since the previous Cleanup call and frees their idxs.
+// So a label is dropped at the second Cleanup call after its last use.
 //
-// It is safe calling RotateGen concurrently with Compress and Decompress
-func (lc *LabelsCompressor) RotateGen() {
-	lc.rotateLock.Lock()
-	defer lc.rotateLock.Unlock()
+// It is safe calling Cleanup concurrently with Compress and Decompress.
+func (lc *LabelsCompressor) Cleanup() {
+	lc.cleanupLock.Lock()
+	defer lc.cleanupLock.Unlock()
 
-	g := lc.loadGens()
-
-	// free idxs of labels removed by the previous RotateGen call
-	idxs := make([]uint64, 0, len(lc.droppedIdxs))
+	var idxs []uint64
 	var sizeBytes uint64
-	for _, idx := range lc.droppedIdxs {
-		label, ok := lc.idxToLabel.Load(idx)
-		if !ok {
-			logger.Panicf("BUG: missing label for the dropped idx=%d", idx)
+	lc.labelToIdx.Range(func(k, v any) bool {
+		e := v.(*labelEntry)
+		if e.state.CompareAndSwap(labelUsed, labelIdle) {
+			return true
 		}
-		// Compress calls running concurrently with the previous RotateGen call could
-		// put label to the current generation after the droppedIdxs scan,
-		// so we need double check here if it is still used
-		if g.curr.has(label, idx) || g.prev.has(label, idx) {
-			continue
+		// clean the label that hasn't been used since the previous Cleanup call
+		if e.state.CompareAndSwap(labelIdle, labelDropped) {
+			lc.deleteEntry(k.(prompb.Label), e)
+			idxs = append(idxs, e.idx)
+			sizeBytes += labelSizeBytes(k.(prompb.Label))
 		}
-		idxs = append(idxs, idx)
-		sizeBytes += labelSizeBytes(label)
-	}
+		return true
+	})
+
 	// free idxs in batches, so concurrent Compress calls don't wait for long
 	for len(idxs) > 0 {
 		n := min(len(idxs), 4096)
@@ -140,24 +110,13 @@ func (lc *LabelsCompressor) RotateGen() {
 		idxs = idxs[n:]
 	}
 	lc.labelsSizeBytes.Add(^(sizeBytes - 1))
+}
 
-	// scan for labels that are in the prev but not in curr,
-	// it means these labels haven't been seen since the previous RotateGen call,
-	// their idxs will be freed at the next RotateGen call with a double check
-	var droppedIdxs []uint64
-	g.prev.m.Range(func(k, v any) bool {
-		idx := v.(uint64)
-		if !g.curr.has(k.(prompb.Label), idx) {
-			droppedIdxs = append(droppedIdxs, idx)
-		}
-		return true
-	})
-	lc.droppedIdxs = droppedIdxs
-
-	lc.gens.Store(&labelToIdxGens{
-		curr: &labelToIdx{},
-		prev: g.curr,
-	})
+// deleteEntry deletes the dropped e from labelToIdx, unless it has been already deleted.
+func (lc *LabelsCompressor) deleteEntry(label prompb.Label, e *labelEntry) {
+	if lc.labelToIdx.CompareAndDelete(label, e) {
+		lc.entries.Add(^uint64(0))
+	}
 }
 
 // Compress compresses labels, appends the compressed labels to dst and returns the result.
@@ -189,44 +148,41 @@ func (lc *LabelsCompressor) compress(dst []uint64, labels []prompb.Label) {
 
 func (lc *LabelsCompressor) compressLabel(label prompb.Label) uint64 {
 	for {
-		g := lc.loadGens()
-
-		idx, ok := g.curr.load(label)
+		v, ok := lc.labelToIdx.Load(label)
 		if !ok {
-			if idx, ok = g.prev.load(label); ok {
-				// label already exists in the prev, add it to curr
-				labelCopy, found := lc.idxToLabel.Load(idx)
-				if !found {
-					logger.Panicf("BUG: missing label for idx=%d in prev idxToLabel", idx)
-				}
-				idx = g.curr.loadOrStore(labelCopy, idx)
-			} else {
-				// label is new, add it to the current generation with a new idx
-				labelCopy := cloneLabel(label)
-
-				// must store idxToLabel entry before labelToIdx,
-				// so it can be found by possible concurrent goroutines.
-				newIdx := lc.idxToLabel.Add(labelCopy)
-
-				idx = g.curr.loadOrStore(labelCopy, newIdx)
-				if idx == newIdx {
-					lc.labelsSizeBytes.Add(labelSizeBytes(labelCopy))
-				} else {
-					// label has been stored by a concurrent goroutine with different index,
-					// use it for key consistency in aggrState,
-					// and the newIdx is not needed and can be freed immediately
-					lc.idxToLabel.free([]uint64{newIdx})
-				}
-			}
+			v = lc.storeLabel(label)
 		}
-
-		// return the idx only if g is still the current generation.
-		// Otherwise RotateGen was called concurrently, so a concurrent goroutine using the new generation
-		// could miss the label in g.curr and store it with another idx.
-		if lc.gens.Load() == g {
-			return idx
+		e := v.(*labelEntry)
+		if e.use() {
+			return e.idx
 		}
+		// e has been dropped by concurrent Cleanup, since the label wasn't used for at least one cleanup window.
+		// Delete it and store a new entry for the label in the next loop.
+		lc.deleteEntry(label, e)
 	}
+}
+
+// storeLabel stores a new entry for the label and returns it.
+// If a concurrent goroutine has already stored an entry for the label, then the existing entry is returned.
+func (lc *LabelsCompressor) storeLabel(label prompb.Label) any {
+	labelCopy := cloneLabel(label)
+
+	// must store idxToLabel entry before labelToIdx,
+	// so it can be found by possible concurrent goroutines.
+	e := &labelEntry{
+		idx: lc.idxToLabel.Add(labelCopy),
+	}
+	v, loaded := lc.labelToIdx.LoadOrStore(labelCopy, e)
+	if loaded {
+		// label has been stored by a concurrent goroutine with different index,
+		// use it for key consistency in aggrState,
+		// and the e.idx is not needed and can be freed immediately
+		lc.idxToLabel.free([]uint64{e.idx})
+		return v
+	}
+	lc.entries.Add(1)
+	lc.labelsSizeBytes.Add(labelSizeBytes(labelCopy))
+	return v
 }
 
 func cloneLabel(label prompb.Label) prompb.Label {

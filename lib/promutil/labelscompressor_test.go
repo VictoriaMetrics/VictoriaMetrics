@@ -2,10 +2,7 @@ package promutil
 
 import (
 	"fmt"
-	"runtime"
-	"slices"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
@@ -125,9 +122,9 @@ func newTestSeries(seriesCount, labelsPerSeries int) [][]prompb.Label {
 	return series
 }
 
-// TestLabelsCompressorRotateGen mocks a Compress call to run in a specific order with RotateGen calls,
-// so it simulates the lifecycle of stable, unused and in-flight labels over rotations.
-func TestLabelsCompressorRotateGen(t *testing.T) {
+// TestLabelsCompressorCleanup mocks a Compress call to run in a specific order with Cleanup calls,
+// so it simulates the lifecycle of stable, unused and in-flight labels over cleanups.
+func TestLabelsCompressorCleanup(t *testing.T) {
 	var lc LabelsCompressor
 	stable := []prompb.Label{{Name: "job", Value: "stable"}, {Name: "instance", Value: "stable"}}
 	unused := []prompb.Label{{Name: "pod", Value: "unused"}}
@@ -144,12 +141,11 @@ func TestLabelsCompressorRotateGen(t *testing.T) {
 			t.Fatalf("unexpected labels; got %s; want %s", s, sExpected)
 		}
 	}
-	rotateAndUseStable := func() {
+	cleanupAndUseStable := func() {
 		t.Helper()
-		lc.RotateGen()
-		// The label used in every generation keeps the same key.
+		lc.Cleanup()
 		if key := string(lc.Compress(nil, stable)); key != stableKey {
-			t.Fatalf("unexpected key change for the label used in every generation")
+			t.Fatalf("unexpected key change for the label used between every two cleanups")
 		}
 		mustDecompress(stableKey, stable)
 	}
@@ -160,130 +156,67 @@ func TestLabelsCompressorRotateGen(t *testing.T) {
 		}
 	}
 
-	// rotation 1: the unused and in-flight labels move to prev.
-	rotateAndUseStable()
+	// cleanup 1: the unused and in-flight labels become idle.
+	cleanupAndUseStable()
 	mustDecompress(unusedKey, unused)
+	mustDecompress(inFlightKey, inFlight)
 	mustItemsCount(4)
 
-	// between rotations 1 and 2: a Compress call finds the in-flight label in prev.
-	g := lc.loadGens()
-	inFlightIdx, ok := g.prev.load(inFlight[0])
+	// between cleanups 1 and 2: a Compress call starts and loads the entry of the in-flight label, but doesn't call e.use() yet.
+	v, ok := lc.labelToIdx.Load(inFlight[0])
 	if !ok {
-		t.Fatalf("missing in-flight label in prev")
+		t.Fatalf("missing in-flight label in labelToIdx")
 	}
+	e := v.(*labelEntry)
 
-	// rotation 2: RotateGen runs before the call promotes the in-flight label to curr, so both the unused and in-flight labels are collected as dropped.
-	// They are removed from lookups, but their idxs aren't freed yet, so the stored keys can be decompressed.
-	rotateAndUseStable()
-	if !slices.Contains(lc.droppedIdxs, inFlightIdx) {
-		t.Fatalf("expecting idx=%d of the in-flight label in droppedIdxs %v", inFlightIdx, lc.droppedIdxs)
+	// cleanup 2: Cleanup runs before the call uses the entry, so both the unused and in-flight labels are dropped and their idxs are freed.
+	cleanupAndUseStable()
+	mustItemsCount(2)
+
+	// after cleanup 2: the call continues with e.use(), sees the dropped entry, so it stores the in-flight label again.
+	if e.use() {
+		t.Fatalf("expecting the dropped entry cannot be used")
 	}
-	mustDecompress(unusedKey, unused)
+	isFreedKey := func(key string) bool {
+		return key == unusedKey || key == inFlightKey
+	}
+	newInFlightKey := string(lc.Compress(nil, inFlight))
+	if !isFreedKey(newInFlightKey) {
+		t.Fatalf("expecting the in-flight label to re-use a freed idx")
+	}
+	mustDecompress(newInFlightKey, inFlight)
+	mustItemsCount(3)
+
+	// the call deletes the dropped entry after a concurrent Compress call has stored the new entry for the label above,
+	// so the delete must keep the new entry.
+	lc.deleteEntry(inFlight[0], e)
+	if key := string(lc.Compress(nil, inFlight)); key != newInFlightKey {
+		t.Fatalf("unexpected key change for the in-flight label after deleting the dropped entry")
+	}
+	mustItemsCount(3)
+
+	// a new label re-uses the other freed idx.
+	newLabel := []prompb.Label{{Name: "pod", Value: "new"}}
+	newKey := string(lc.Compress(nil, newLabel))
+	if !isFreedKey(newKey) || newKey == newInFlightKey {
+		t.Fatalf("expecting the new label to re-use the other freed idx")
+	}
+	mustDecompress(newKey, newLabel)
 	mustItemsCount(4)
 
-	// between rotations 2 and 3: the call promotes the in-flight label to g.curr, which is prev now.
-	// Then it sees the new generation and retries, so it promotes the label to curr with the same idx.
-	g.curr.loadOrStore(inFlight[0], inFlightIdx)
-	if key := string(lc.Compress(nil, inFlight)); key != inFlightKey {
-		t.Fatalf("unexpected key change for the in-flight label")
+	// the dropped unused label gets a new idx, since there are no freed idxs left.
+	if key := string(lc.Compress(nil, unused)); isFreedKey(key) {
+		t.Fatalf("expecting a new idx for the dropped unused label")
 	}
-
-	// rotation 3: the idx of the unused label is freed, while the idx of the in-flight label is kept, since it is still used.
-	rotateAndUseStable()
-	mustItemsCount(3)
-	mustDecompress(inFlightKey, inFlight)
-
-	// after rotation 3: a new label re-uses the freed idx.
-	newLabel := []prompb.Label{{Name: "pod", Value: "new"}}
-	if key := string(lc.Compress(nil, newLabel)); key != unusedKey {
-		t.Fatalf("expecting the new label to re-use the freed idx")
-	}
-	mustDecompress(unusedKey, newLabel)
 	mustDecompress(stableKey, stable)
-	mustDecompress(inFlightKey, inFlight)
-
-	// after rotation 3: the removed label gets a new idx when it is used again.
-	if key := string(lc.Compress(nil, unused)); key == unusedKey {
-		t.Fatalf("expecting a new idx for the removed label")
-	}
+	mustDecompress(newInFlightKey, inFlight)
+	mustDecompress(newKey, newLabel)
 	mustItemsCount(5)
 }
 
-// TestLabelsCompressorRotateGenConcurrent runs RotateGen concurrently with Compress and Decompress
-func TestLabelsCompressorRotateGenConcurrent(t *testing.T) {
-	const workers = 5
-	const iterations = 2000
-	const minRotations = 10
-	var lc LabelsCompressor
-	stableSeries := newTestSeries(10, 5)
-
-	var rotations atomic.Uint64
-
-	// pairStarts holds the rotations value seen by every worker when it starts its current Compress and Decompress calls.
-	//
-	// After a RotateGen call, the rotator waits until pairStarts of every worker reaches the new rotations value,
-	// which means every worker has finished its calls started before this RotateGen call.
-	// So no Compress or Decompress call spans two RotateGen calls, as LabelsCompressor requires.
-	pairStarts := make([]atomic.Uint64, workers)
-
-	stopCh := make(chan struct{})
-	var rotatorWG sync.WaitGroup
-	rotatorWG.Go(func() {
-		for {
-			select {
-			case <-stopCh:
-				return
-			default:
-			}
-			lc.RotateGen()
-			n := rotations.Add(1)
-			// wait until every worker starts new calls after this rotation
-			for i := range pairStarts {
-				for pairStarts[i].Load() < n {
-					select {
-					case <-stopCh:
-						return
-					default:
-						runtime.Gosched()
-					}
-				}
-			}
-		}
-	})
-
-	var wg sync.WaitGroup
-	for worker := range workers {
-		wg.Go(func() {
-			var buf []byte
-			var labels []prompb.Label
-			// keep running until minRotations
-			for i := 0; i < iterations || rotations.Load() < minRotations; i++ {
-				pairStarts[worker].Store(rotations.Load())
-
-				// mix stable series with series containing new labels
-				series := stableSeries[i%len(stableSeries)]
-				if i%2 == 0 {
-					series = []prompb.Label{
-						{Name: "job", Value: "churn"},
-						{Name: "pod", Value: fmt.Sprintf("pod-%d-%d", worker, i)},
-					}
-				}
-				buf = lc.Compress(buf[:0], series)
-				labels = lc.Decompress(labels[:0], buf)
-				if s, sExpected := labelsToString(labels), labelsToString(series); s != sExpected {
-					panic(fmt.Errorf("unexpected labels; got %s; want %s", s, sExpected))
-				}
-			}
-		})
-	}
-	wg.Wait()
-	close(stopCh)
-	rotatorWG.Wait()
-}
-
-// TestLabelsCompressorRotateGenSameKey ensures every round compresses a new label concurrently with a single RotateGen call,
+// TestLabelsCompressorCleanupSameKey ensures every round compresses a new label concurrently with a single Cleanup call,
 // and checks that concurrent Compress calls get the same key for a new label
-func TestLabelsCompressorRotateGenSameKey(t *testing.T) {
+func TestLabelsCompressorCleanupSameKey(t *testing.T) {
 	const workers = 4
 	const rounds = 10000
 	var lc LabelsCompressor
@@ -300,7 +233,7 @@ func TestLabelsCompressorRotateGenSameKey(t *testing.T) {
 		}
 		wg.Go(func() {
 			<-startCh
-			lc.RotateGen()
+			lc.Cleanup()
 		})
 		close(startCh)
 		wg.Wait()

@@ -45,7 +45,7 @@ type Deduplicator struct {
 // MustStop must be called on the returned deduplicator in order to free up occupied resources.
 func NewDeduplicator(pushFunc PushFunc, enableWindows bool, interval time.Duration, dropLabels []string, alias string) *Deduplicator {
 	// use 3*interval as the worst case margin since of dedup_interval and enable_windows can bring extra lag
-	if err := checkLabelsRotationWindow(3*interval, "3*dedupInterval"); err != nil {
+	if err := checkLabelsCleanupWindow(3*interval, "3*dedupInterval"); err != nil {
 		logger.Fatalf("%s", err)
 	}
 
@@ -73,7 +73,7 @@ func NewDeduplicator(pushFunc PushFunc, enableWindows bool, interval time.Durati
 
 	metrics.RegisterSet(ms)
 
-	startLabelsRotator()
+	startLabelsCleaner()
 
 	d.wg.Go(func() {
 		d.runFlusher(pushFunc)

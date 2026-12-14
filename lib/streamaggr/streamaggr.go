@@ -49,7 +49,7 @@ var supportedOutputs = []string{
 	"unique_samples",
 }
 
-var labelsRotationWindow = flag.Duration("streamAggr.rotationWindow", 0, "Clean up labels from memory if they haven't been seen by stream aggregation "+
+var labelsCleanupWindow = flag.Duration("streamAggr.labelsCleanupWindow", 0, "Clean up labels from memory if they haven't been seen by stream aggregation "+
 	"and deduplication during this window. By default, labels are kept in memory until restart. "+
 	"Set it if memory usage grows over time because of high churn of label values. "+
 	"The window cannot be smaller than staleness_interval+3*interval of every aggregation rule. "+
@@ -67,38 +67,38 @@ var (
 		return float64(lc.ItemsCount())
 	})
 
-	labelsRotations        = metrics.NewCounter(`vm_streamaggr_labels_compressor_rotations_total`)
-	labelsRotationDuration = metrics.NewFloatCounter(`vm_streamaggr_labels_compressor_rotation_duration_seconds_total`)
+	labelsCleanups        = metrics.NewCounter(`vm_streamaggr_labels_compressor_cleanups_total`)
+	labelsCleanupDuration = metrics.NewFloatCounter(`vm_streamaggr_labels_compressor_cleanup_duration_seconds_total`)
 )
 
-func checkLabelsRotationWindow(minWindow time.Duration, minWindowDesc string) error {
-	window := *labelsRotationWindow
+func checkLabelsCleanupWindow(minWindow time.Duration, minWindowDesc string) error {
+	window := *labelsCleanupWindow
 	if window > 0 && window < minWindow {
-		return fmt.Errorf("-streamAggr.rotationWindow=%s cannot be smaller than %s=%s", window, minWindowDesc, minWindow)
+		return fmt.Errorf("-streamAggr.labelsCleanupWindow=%s cannot be smaller than %s=%s", window, minWindowDesc, minWindow)
 	}
 	return nil
 }
 
-var labelsRotatorOnce sync.Once
+var labelsCleanerOnce sync.Once
 
-// startLabelsRotator starts periodic rotation of lc labels.
-func startLabelsRotator() {
-	labelsRotatorOnce.Do(func() {
-		window := *labelsRotationWindow
+// startLabelsCleaner starts periodic cleanup of lc labels.
+func startLabelsCleaner() {
+	labelsCleanerOnce.Do(func() {
+		window := *labelsCleanupWindow
 		if window < 0 {
-			logger.Fatalf("-streamAggr.rotationWindow cannot be negative; got %s", window)
+			logger.Fatalf("-streamAggr.labelsCleanupWindow cannot be negative; got %s", window)
 		}
 		if window == 0 {
-			// The rotation is disabled.
+			// The cleanup is disabled.
 			return
 		}
 		go func() {
 			for {
 				time.Sleep(window)
 				start := time.Now()
-				lc.RotateGen()
-				labelsRotationDuration.Add(time.Since(start).Seconds())
-				labelsRotations.Inc()
+				lc.Cleanup()
+				labelsCleanupDuration.Add(time.Since(start).Seconds())
+				labelsCleanups.Inc()
 			}
 		}()
 	})
@@ -612,7 +612,7 @@ func newAggregator(cfg *Config, path string, pushFunc PushFunc, opts *Options, a
 	}
 
 	// use 3*interval as the worst case margin since of dedup_interval and enable_windows can bring extra lag
-	if err := checkLabelsRotationWindow(stalenessInterval+3*interval, "staleness_interval+3*interval"); err != nil {
+	if err := checkLabelsCleanupWindow(stalenessInterval+3*interval, "staleness_interval+3*interval"); err != nil {
 		return nil, err
 	}
 
@@ -812,7 +812,7 @@ func newAggregator(cfg *Config, path string, pushFunc PushFunc, opts *Options, a
 
 	metrics.RegisterSet(ms)
 
-	startLabelsRotator()
+	startLabelsCleaner()
 
 	a.wg.Go(func() {
 		a.runFlusher(pushFunc, alignFlushToInterval, isIncompleteFirstInterval, skipFlushOnShutdown, ignoreFirstIntervals)
