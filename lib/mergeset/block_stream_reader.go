@@ -209,7 +209,10 @@ func (bsr *blockStreamReader) Next() bool {
 			if err == io.EOF {
 				// Check the last item.
 				b := &bsr.Block
-				lastItem := b.items[len(b.items)-1].Bytes(b.data)
+				var lastItem []byte
+				if len(b.items) > 0 {
+					lastItem = b.items[len(b.items)-1].Bytes(b.data)
+				}
 				if string(bsr.ph.lastItem) != string(lastItem) {
 					err = fmt.Errorf("unexpected last item; got %X; want %X", lastItem, bsr.ph.lastItem)
 				}

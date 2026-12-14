@@ -10,6 +10,12 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 )
 
+// DropItemCallback returns true if an item matches some criteria.
+//
+// The callback is called during merge on every item and if it returns true the
+// item will not be included into resulting part (i.e. dropped).
+type DropItemCallback func(item []byte) bool
+
 // PrepareBlockCallback can transform the passed items allocated at the given data.
 //
 // The callback is called during merge before flushing full block of the given items
@@ -23,18 +29,22 @@ type PrepareBlockCallback func(data []byte, items []Item) ([]byte, []Item)
 //
 // It also fills ph.
 //
-// prepareBlock is optional.
+// dropItem and prepareBlock callbacks are optional.
+// If dropItem callback is not nil, it will be called on every item during the
+// merge and if the callback returns true the item will be dropped from the
+// merge result and itemsDropped and itemsDroppedSizeBytes counters will be
+// incremented.
 //
 // The function immediately returns when stopCh is closed.
 //
 // It also atomically adds the number of items merged to itemsMerged.
-func mergeBlockStreams(ph *partHeader, bsw *blockStreamWriter, bsrs []*blockStreamReader, prepareBlock PrepareBlockCallback, stopCh <-chan struct{},
-	itemsMerged *atomic.Uint64) error {
+func mergeBlockStreams(ph *partHeader, bsw *blockStreamWriter, bsrs []*blockStreamReader, dropItem DropItemCallback, prepareBlock PrepareBlockCallback, stopCh <-chan struct{},
+	itemsMerged, itemsDropped, itemsDroppedSizeBytes *atomic.Uint64) error {
 	bsm := bsmPool.Get().(*blockStreamMerger)
-	if err := bsm.Init(bsrs, prepareBlock); err != nil {
+	if err := bsm.Init(bsrs, dropItem, prepareBlock); err != nil {
 		return fmt.Errorf("cannot initialize blockStreamMerger: %w", err)
 	}
-	err := bsm.Merge(bsw, ph, stopCh, itemsMerged)
+	err := bsm.Merge(bsw, ph, stopCh, itemsMerged, itemsDropped, itemsDroppedSizeBytes)
 	bsm.reset()
 	bsmPool.Put(bsm)
 	bsw.MustClose()
@@ -51,6 +61,7 @@ var bsmPool = &sync.Pool{
 }
 
 type blockStreamMerger struct {
+	dropItem     DropItemCallback
 	prepareBlock PrepareBlockCallback
 
 	bsrHeap bsrHeap
@@ -67,6 +78,7 @@ type blockStreamMerger struct {
 }
 
 func (bsm *blockStreamMerger) reset() {
+	bsm.dropItem = nil
 	bsm.prepareBlock = nil
 
 	for i := range bsm.bsrHeap {
@@ -78,8 +90,9 @@ func (bsm *blockStreamMerger) reset() {
 	bsm.phFirstItemCaught = false
 }
 
-func (bsm *blockStreamMerger) Init(bsrs []*blockStreamReader, prepareBlock PrepareBlockCallback) error {
+func (bsm *blockStreamMerger) Init(bsrs []*blockStreamReader, dropItem DropItemCallback, prepareBlock PrepareBlockCallback) error {
 	bsm.reset()
+	bsm.dropItem = dropItem
 	bsm.prepareBlock = prepareBlock
 	for _, bsr := range bsrs {
 		if bsr.Next() {
@@ -101,17 +114,26 @@ func (bsm *blockStreamMerger) Init(bsrs []*blockStreamReader, prepareBlock Prepa
 
 var errForciblyStopped = fmt.Errorf("forcibly stopped")
 
-func (bsm *blockStreamMerger) Merge(bsw *blockStreamWriter, ph *partHeader, stopCh <-chan struct{}, itemsMerged *atomic.Uint64) error {
+func (bsm *blockStreamMerger) Merge(bsw *blockStreamWriter, ph *partHeader, stopCh <-chan struct{}, itemsMerged, itemsDropped, itemsDroppedSizeBytes *atomic.Uint64) error {
 	// Use local variables for tracking the number of merged items
 	// and periodically propagate the collected stats to the caller, so it could be reflected in the exposed metrics.
 	//
 	// This minimizes expensive updates of itemsMerged var from concurrently running goroutines,
 	// and improves concurrent merge scalability on multi-CPU systems - see https://github.com/VictoriaMetrics/VictoriaMetrics/issues/8682 .
-	var updateStatsDeadline uint64
-	var localItemsMerged uint64
+	var (
+		updateStatsDeadline        uint64
+		localItemsMerged           uint64
+		localItemsDropped          uint64
+		localItemsDroppedSizeBytes uint64
+	)
 	updateStats := func() {
 		itemsMerged.Add(localItemsMerged)
+		itemsDropped.Add(localItemsDropped)
+		itemsDroppedSizeBytes.Add(localItemsDroppedSizeBytes)
+
 		localItemsMerged = 0
+		localItemsDropped = 0
+		localItemsDroppedSizeBytes = 0
 	}
 	defer updateStats()
 
@@ -155,6 +177,12 @@ again:
 	}
 	for bsr.currItemIdx < len(items) {
 		item := items[bsr.currItemIdx].Bytes(data)
+		if bsm.dropItem != nil && bsm.dropItem(item) {
+			localItemsDropped++
+			localItemsDroppedSizeBytes += uint64(len(item))
+			bsr.currItemIdx++
+			continue
+		}
 		if compareEveryItem && string(item) > nextItem {
 			break
 		}

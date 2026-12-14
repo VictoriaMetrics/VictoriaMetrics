@@ -109,7 +109,7 @@ func unmarshalMetaindexRows(dst []metaindexRow, r io.Reader) ([]metaindexRow, er
 		data = tail
 	}
 	if dstLen == len(dst) {
-		return dst, fmt.Errorf("expecting non-zero metaindex rows; got zero")
+		return dst, nil // fmt.Errorf("expecting non-zero metaindex rows; got zero")
 	}
 
 	// Make sure metaindexRows are sorted by firstItem.
