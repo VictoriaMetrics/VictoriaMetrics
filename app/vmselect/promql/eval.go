@@ -277,7 +277,14 @@ func evalExpr(qt *querytracer.Tracer, ec *EvalConfig, e metricsql.Expr) ([]*time
 	return rv, nil
 }
 
-func evalExprInternal(qt *querytracer.Tracer, ec *EvalConfig, e metricsql.Expr) ([]*timeseries, error) {
+func evalExprInternal(qt *querytracer.Tracer, ec *EvalConfig, e metricsql.Expr) (rv []*timeseries, err error) {
+	defer func() {
+		// query execution is always recursive,
+		// so we have to check for the context error only after function return.
+		if ec.Context.Err() != nil {
+			err = searchutil.AnnotateContextError(ec.Context)
+		}
+	}()
 	if me, ok := e.(*metricsql.MetricExpr); ok {
 		re := &metricsql.RollupExpr{
 			Expr: me,
@@ -1058,9 +1065,6 @@ func evalRollupFuncWithSubquery(qt *querytracer.Tracer, ec *EvalConfig, funcName
 	if err := ValidateMaxPointsPerSeries(ecSQ.Start, ecSQ.End, ecSQ.Step, ecSQ.MaxPointsPerSeries); err != nil {
 		return nil, fmt.Errorf("%w; (see -search.maxPointsSubqueryPerTimeseries command-line flag)", err)
 	}
-	if err := checkCtx(ec.Context); err != nil {
-		return nil, err
-	}
 	tssSQ, err := evalExpr(qt, ecSQ, re.Expr)
 	if err != nil {
 		return nil, err
@@ -1069,7 +1073,7 @@ func evalRollupFuncWithSubquery(qt *querytracer.Tracer, ec *EvalConfig, funcName
 		return nil, nil
 	}
 	sharedTimestamps := getTimestamps(ec.Start, ec.End, ec.Step, ec.MaxPointsPerSeries)
-	preFunc, rcs, err := getRollupConfigs(ec.Context, funcName, rf, expr, ec.Start, ec.End, ec.Step, ec.MaxPointsPerSeries, window, ec.LookbackDelta, sharedTimestamps)
+	preFunc, rcs, err := getRollupConfigs(funcName, rf, expr, ec.Start, ec.End, ec.Step, ec.MaxPointsPerSeries, window, ec.LookbackDelta, sharedTimestamps)
 	if err != nil {
 		return nil, err
 	}
@@ -1096,7 +1100,7 @@ func evalRollupFuncWithSubquery(qt *querytracer.Tracer, ec *EvalConfig, funcName
 		}
 		return values, timestamps
 	})
-	if err := checkCtx(ec.Context); err != nil {
+	if err := ec.Context.Err(); err != nil {
 		return nil, err
 	}
 	tss := make([]*timeseries, 0, len(tssSQ)*len(rcs))
@@ -1110,14 +1114,6 @@ func evalRollupFuncWithSubquery(qt *querytracer.Tracer, ec *EvalConfig, funcName
 }
 
 var rowsScannedPerQuery = metrics.NewHistogram(`vm_rows_scanned_per_query`)
-
-// checkCtx returns an error if ctx is canceled or timed out, e.g. by -search.maxQueryDuration.
-func checkCtx(ctx context.Context) error {
-	if ctx == nil || ctx.Err() == nil {
-		return nil
-	}
-	return fmt.Errorf("context error during rollup evaluation: %w", searchutil.AnnotateContextError(ctx))
-}
 
 func getKeepMetricNames(expr metricsql.Expr) bool {
 	if ae, ok := expr.(*metricsql.AggrFuncExpr); ok {
@@ -1156,8 +1152,8 @@ func doParallel(ctx context.Context, tss []*timeseries, f func(ts *timeseries, v
 			var tmpValues []float64
 			var tmpTimestamps []int64
 			for ts := range workChs[workerID] {
-				if ctx != nil && ctx.Err() != nil {
-					break
+				if ctx.Err() != nil {
+					return
 				}
 				tmpValues, tmpTimestamps = f(ts, tmpValues, tmpTimestamps, uint(workerID))
 			}
@@ -1831,7 +1827,7 @@ func evalRollupFuncNoCache(qt *querytracer.Tracer, ec *EvalConfig, funcName stri
 	}
 	// Obtain rollup configs before fetching data from db, so type errors could be caught earlier.
 	sharedTimestamps := getTimestamps(ec.Start, ec.End, ec.Step, ec.MaxPointsPerSeries)
-	preFunc, rcs, err := getRollupConfigs(ec.Context, funcName, rf, expr, ec.Start, ec.End, ec.Step, ec.MaxPointsPerSeries, window, ec.LookbackDelta, sharedTimestamps)
+	preFunc, rcs, err := getRollupConfigs(funcName, rf, expr, ec.Start, ec.End, ec.Step, ec.MaxPointsPerSeries, window, ec.LookbackDelta, sharedTimestamps)
 	if err != nil {
 		return nil, err
 	}
@@ -1978,9 +1974,6 @@ func evalRollupWithIncrementalAggregate(ctx context.Context, qt *querytracer.Tra
 	if err != nil {
 		return nil, err
 	}
-	if err := checkCtx(ctx); err != nil {
-		return nil, err
-	}
 	tss := iafc.finalizeTimeseries()
 	rowsScannedPerQuery.Update(float64(samplesScannedTotal.Load()))
 	qt.Printf("series after aggregation with %s(): %d; samplesScanned=%d", iafc.ae.Name, len(tss), samplesScannedTotal.Load())
@@ -2016,9 +2009,6 @@ func evalRollupNoIncrementalAggregate(ctx context.Context, qt *querytracer.Trace
 		return nil
 	})
 	if err != nil {
-		return nil, err
-	}
-	if err := checkCtx(ctx); err != nil {
 		return nil, err
 	}
 	tss := make([]*timeseries, 0, seriesLen*len(rcs))
