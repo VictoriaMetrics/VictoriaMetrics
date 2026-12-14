@@ -192,6 +192,52 @@ its data on-disk (see `--remoteWrite.maxDiskUsagePerURL`) without affecting othe
 
 See the [cluster instability troubleshooting guide](https://docs.victoriametrics.com/victoriametrics/troubleshooting/#cluster-instability) for details on diagnosing and mitigating networking problems.
 
+### Storage node label filter
+
+By default, `vmselect` sends every query to all the nodes from the `-storageNode` command-line flag.
+In a [multi-level cluster setup](#multi-level-cluster-setup), this increases query latency when some lower-level `vmselect` nodes
+are in distant networks, even if the query doesn't need the data from these networks.
+
+The optional `-storageNode.labelFilter` command-line flag sets a label filter for each `-storageNode` in the form `label1=value1^^...^^labelN=valueN`.
+For each [label](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#labels) in the label filter,
+the label filter must contain all the values of this label in the series stored at the node.
+The label filter may contain multiple values for the same label and multiple distinct labels.
+The `__name__` label isn't supported.
+`vmselect` doesn't send the query to the node if some [query filter](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering)
+cannot match any value of the same label in the node label filter.
+The first `-storageNode.labelFilter` value applies to the first `-storageNode` address, the second value applies to the second address, and so on.
+`vmselect` always queries the node with an empty `-storageNode.labelFilter` value.
+
+For example, the following command runs a top-level `vmselect`, which queries lower-level `vmselect` nodes in different regions:
+
+```sh
+/path/to/vmselect \
+ -storageNode=vmselect-eu:8401 -storageNode.labelFilter='region=eu-1^^region=eu-2' \
+ -storageNode=vmselect-us:8401 -storageNode.labelFilter='region=us-east^^region=us-west' \
+ -storageNode=vmselect-us-security:8401 -storageNode.labelFilter='region=us-east^^department=security' \
+ -storageNode=vmselect-global:8401 -storageNode.labelFilter=''
+```
+
+With this configuration:
+
+- `up{region="eu-1"}` and `up{region=~"eu-.*"}` go only to `vmselect-eu` and `vmselect-global`.
+- `up{region!~"us-.*"}` doesn't go to `vmselect-us` and `vmselect-us-security`.
+- `up{region!="us-east"}` doesn't go to `vmselect-us-security`. It goes to `vmselect-us`, since that node may contain series with `region="us-west"`.
+- `up{department="hr"}` doesn't go to `vmselect-us-security`, since all the series at that node have `department="security"`.
+- `up` goes to all the nodes, since it has no query filters on the labels from the label filters.
+
+Every series at the node must have all the labels from the node label filter.
+The values of these labels must be in the node label filter. Otherwise `vmselect` may skip the node and return incomplete results without an error.
+
+Nodes skipped by the label filter don't make the response partial, even if they are unavailable.
+`vmselect` always sends series deletion requests to all the nodes.
+The [query trace](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#query-tracing) shows the skipped nodes.
+
+`-storageNode.labelFilter` works at any `vmselect` level, including `vmselect` nodes that query `vmstorage` nodes directly.
+
+`-storageNode.labelFilter` cannot be used with [automatic vmstorage discovery](#automatic-vmstorage-discovery),
+since the discovered addresses don't match the `-storageNode` values. `vmselect` doesn't start with this configuration.
+
 ### vmstorage groups at vmselect
 
 `vmselect` can be configured to query multiple distinct groups of `vmstorage` nodes with individual `-replicationFactor` per each group.
