@@ -93,14 +93,8 @@ func (ph *partHeader) MustReadMetadata(partPath string) {
 		logger.Panicf("FATAL: cannot parse %q: %s", metadataPath, err)
 	}
 
-	if phj.ItemsCount < 0 {
-		logger.Panicf("FATAL: part %q cannot contain zero items", partPath)
-	}
 	ph.itemsCount = phj.ItemsCount
 
-	if phj.BlocksCount < 0 {
-		logger.Panicf("FATAL: part %q cannot contain zero blocks", partPath)
-	}
 	if phj.BlocksCount > phj.ItemsCount {
 		logger.Panicf("FATAL: the number of blocks cannot exceed the number of items in the part %q; got blocksCount=%d, itemsCount=%d",
 			partPath, phj.BlocksCount, phj.ItemsCount)

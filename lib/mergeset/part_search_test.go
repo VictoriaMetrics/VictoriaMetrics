@@ -163,6 +163,12 @@ func newTestPart(r *rand.Rand, blocksCount, maxItemsPerBlock int) (*part, []stri
 	if n := itemsMerged.Load(); n != uint64(len(items)) {
 		return nil, nil, fmt.Errorf("unexpected itemsMerged; got %d; want %d", n, len(items))
 	}
+	if n := itemsDropped.Load(); n != 0 {
+		return nil, nil, fmt.Errorf("unexpected itemsDropped; got %d; want 0", n)
+	}
+	if n := itemsDroppedSizeBytes.Load(); n != 0 {
+		return nil, nil, fmt.Errorf("unexpected itemsDroppedSizeBytes; got %d; want 0", n)
+	}
 	size := ip.size()
 	p := newPart(&ip.ph, "partName", size, ip.metaindexData.NewReader(), &ip.indexData, &ip.itemsData, &ip.lensData)
 	return p, items, nil
