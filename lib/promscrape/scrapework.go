@@ -1244,8 +1244,23 @@ var floatLabelValueNormalizer = bytesutil.NewFastStringTransformer(func(s string
 	if err != nil {
 		return s
 	}
+	// normalization follows prometheus logic https://github.com/prometheus/prometheus/blob/d25543251b45d1a877eefca4ffe6152f192ee271/model/labels/float.go#L61.
+	switch {
+	case f == 1:
+		return "1.0"
+	case f == 0:
+		return "0.0"
+	case f == -1:
+		return "-1.0"
+	case math.IsNaN(f):
+		return "NaN"
+	case math.IsInf(f, +1):
+		return "+Inf"
+	case math.IsInf(f, -1):
+		return "-Inf"
+	}
 	b := strconv.AppendFloat(nil, f, 'g', -1, 64)
-	if !math.IsInf(f, 0) && !math.IsNaN(f) && !bytes.ContainsAny(b, "e.") {
+	if !bytes.ContainsAny(b, "e.") {
 		b = append(b, ".0"...)
 	}
 	return string(b)
