@@ -221,16 +221,13 @@ func (r *Restore) Run(ctx context.Context) error {
 		// Sort by path and offset: files are finished one after another, and grow sequentially without preallocation.
 		common.SortParts(partsToCopy)
 		for _, p := range partsToCopy {
-			fS, ok := fState[p.Path]
-			if !ok {
+			fS, newPath := fState[p.Path]
+			if !newPath {
 				fS = &fileState{}
 				fState[p.Path] = fS
-				if !parallel {
-					groups = append(groups, nil)
-				}
 			}
 			fS.remainingParts.Add(1)
-			if parallel {
+			if parallel || !newPath {
 				groups = append(groups, []common.Part{p})
 			} else {
 				groups[len(groups)-1] = append(groups[len(groups)-1], p)
