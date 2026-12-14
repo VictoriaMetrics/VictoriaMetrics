@@ -66,6 +66,9 @@ func dropItem1(tr storage.TimeRange, item []byte) bool {
 	}
 	date := encoding.UnmarshalUint64(item[0:8])
 	minDate, maxDate := tr.DateRange()
+	if maxDate < minDate {
+		return false
+	}
 	return minDate <= date && date <= maxDate
 }
 
@@ -124,11 +127,14 @@ func dropItem2(tr storage.TimeRange, item []byte) bool {
 	}
 
 	prefix := item[0]
-	if prefix < 5 {
+	if prefix < nsPrefixDateToMetricID || prefix > nsPrefixDateMetricIDToMetricName {
 		return false
 	}
 
 	date := encoding.UnmarshalUint64(item[1:9])
 	minDate, maxDate := tr.DateRange()
+	if maxDate < minDate {
+		return false
+	}
 	return minDate <= date && date <= maxDate
 }

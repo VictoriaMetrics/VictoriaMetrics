@@ -13,10 +13,10 @@ import (
 
 var (
 	path                  = flag.String("path", "/tmp/mergeset", "path to mergeset table dir")
-	flushInterval         = flag.Duration("flushIntevel", 5*time.Second, "flush interval")
-	flushCallbackInterval = flag.Duration("flushCallbackIntevel", 10*time.Second, "flush callback interval")
+	flushInterval         = flag.Duration("flushInterval", 5*time.Second, "flush interval")
+	flushCallbackInterval = flag.Duration("flushCallbackInterval", 10*time.Second, "flush callback interval")
 	readOnly              = flag.Bool("readOnly", false, "mergeset table read-only")
-	actionName            = flag.String("action", "", "one of [StartStop, AddItems, ForceMerge]")
+	actionName            = flag.String("action", "", "one of [addItems1, addItems2, forceMerge1, forceMerge2]")
 	start                 = flag.String("start", "", "action start time in RFC3339 format")
 	end                   = flag.String("end", "", "action end time in RFC3339 format")
 	itemSizeBytes         = flag.Int("itemSizeBytes", 1024, "item size in bytes")
@@ -25,19 +25,18 @@ var (
 
 func main() {
 	flag.Parse()
+	logger.Init()
 
 	var action func(tb *mergeset.Table, tr storage.TimeRange)
 	switch *actionName {
-	case "StartStop":
-		action = StartStop
-	case "AddItems1":
-		action = AddItems1
-	case "AddItems2":
-		action = AddItems2
-	case "ForceMerge1":
-		action = ForceMerge1
-	case "ForceMerge2":
-		action = ForceMerge2
+	case "addItems1":
+		action = addItems1
+	case "addItems2":
+		action = addItems2
+	case "forceMerge1":
+		action = forceMerge1
+	case "forceMerge2":
+		action = forceMerge2
 	default:
 		logger.Fatalf("unknown action %q", *actionName)
 	}
@@ -50,9 +49,20 @@ func main() {
 	if endTime, err = time.Parse(time.RFC3339, *end); err != nil {
 		logger.Fatalf("could not parse end time %q: %s", *end, err)
 	}
+	if endTime.Before(startTime) {
+		logger.Fatalf("end cannot be before start")
+	}
 	tr := storage.TimeRange{
 		MinTimestamp: startTime.UnixMilli(),
 		MaxTimestamp: endTime.UnixMilli(),
+	}
+
+	if *itemSizeBytes < 64 || 64*1024 < *itemSizeBytes {
+		logger.Fatalf("unexpected itemSizeBytes: got %d, 64 <= want <= 65536", *itemSizeBytes)
+	}
+
+	if *itemsPerDay <= 0 {
+		logger.Fatalf("unexpected itemsPerDay: got %d, want > 0", *itemsPerDay)
 	}
 
 	flush := func() {}
@@ -67,16 +77,11 @@ func main() {
 	action(tb, tr)
 }
 
-func StartStop(tb *mergeset.Table, tr storage.TimeRange) {
-	time.Sleep(5 * time.Second)
-	logMetrics(tb)
-}
-
-func AddItems1(tb *mergeset.Table, tr storage.TimeRange) {
+func addItems1(tb *mergeset.Table, tr storage.TimeRange) {
 	addItems(tb, tr, GenerateItems1)
 }
 
-func AddItems2(tb *mergeset.Table, tr storage.TimeRange) {
+func addItems2(tb *mergeset.Table, tr storage.TimeRange) {
 	addItems(tb, tr, GenerateItems2)
 }
 
@@ -87,11 +92,11 @@ func addItems(tb *mergeset.Table, tr storage.TimeRange, genItems func(tr storage
 	logMetrics(tb)
 }
 
-func ForceMerge1(tb *mergeset.Table, tr storage.TimeRange) {
+func forceMerge1(tb *mergeset.Table, tr storage.TimeRange) {
 	forceMerge(tb, tr, dropItem1)
 }
 
-func ForceMerge2(tb *mergeset.Table, tr storage.TimeRange) {
+func forceMerge2(tb *mergeset.Table, tr storage.TimeRange) {
 	forceMerge(tb, tr, dropItem2)
 }
 
