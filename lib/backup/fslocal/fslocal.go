@@ -163,6 +163,12 @@ func (fs *FS) PreallocateFile(p common.Part) error {
 	if err := fs.mkdirAll(path); err != nil {
 		return err
 	}
+	if canPreallocate && fs.UseTmpFiles {
+		// Preserve already downloaded chunks when continuing an existing partial file.
+		if err := os.Rename(fs.path(p), path); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("cannot move %q to %q before preallocation: %w", fs.path(p), path, err)
+		}
+	}
 	return preallocateFile(path, int64(p.FileSize))
 }
 
