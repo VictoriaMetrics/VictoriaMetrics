@@ -191,7 +191,7 @@ func (fs *FS) PreallocateFile(p common.Part) error {
 // preallocation, it first renames the .tmp file to its final path.
 func (fs *FS) FinalizeFile(p common.Part) error {
 	finalPath := fs.path(p)
-	if canPreallocate && fs.UseTmpFiles {
+	if CanPreallocate && fs.UseTmpFiles {
 		tmpPath := fs.tmpPath(p)
 		if err := os.Rename(tmpPath, finalPath); err != nil {
 			return fmt.Errorf("cannot rename %q to %q: %w", tmpPath, finalPath, err)
@@ -211,7 +211,7 @@ func (fs *FS) FinalizeFile(p common.Part) error {
 // CleanupTmpFiles removes leftover .tmp files from interrupted restores.
 // On platforms without preallocation this is a no-op.
 func (fs *FS) CleanupTmpFiles() error {
-	if !canPreallocate {
+	if !CanPreallocate {
 		return nil
 	}
 	if _, err := os.Stat(fs.Dir); err != nil {
@@ -282,7 +282,7 @@ func (fs *FS) tmpPath(p common.Part) string {
 }
 
 func (fs *FS) writePath(p common.Part) string {
-	if canPreallocate && fs.UseTmpFiles {
+	if CanPreallocate && fs.UseTmpFiles {
 		return fs.tmpPath(p)
 	}
 	return fs.path(p)
