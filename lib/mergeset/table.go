@@ -577,11 +577,11 @@ func (tb *Table) mergeInmemoryPartsToFiles(pws []*partWrapper) error {
 		inmemoryPartsConcurrencyCh <- struct{}{}
 
 		wg.Go(func() {
-			// Use nil DropItemCallback because inmemoryPart items are not
-			// filtered out during the merge. inmemoryParts contain recently
-			// ingested items and it is the responsibility of ingesting party to
-			// filter out items that do not meet criteria of storing in the
-			// table.
+			// Use nil as DropItemCallback. Inmemory parts can only be created
+			// out of items that have just been ingested, so it does not make
+			// sense to drop them right away. It is a responsibility of
+			// ingesting party not to ingest items that already do not meet the
+			// criteria for being stored in the table.
 			if err := tb.mergeParts(pwsToMerge, nil, nil, true); err != nil {
 				// There is no need for errors.Is(err, errForciblyStopped) check here, since stopCh=nil is passed to mergeParts.
 				errGlobalLock.Lock()
@@ -943,11 +943,11 @@ func (tb *Table) inmemoryPartsMerger() {
 		}
 
 		inmemoryPartsConcurrencyCh <- struct{}{}
-		// Use nil as DropItemCallback. Inmemory parts can only be created out of
-		// items that have just been ingested, so it does not make sense to drop
-		// them right away. It is a responsibility of ingesting party not to ingest
-		// items that already do not meet the criteria for being stored in the
-		// table.
+		// Use nil as DropItemCallback. Inmemory parts can only be created out
+		// of items that have just been ingested, so it does not make sense to
+		// drop them right away. It is a responsibility of ingesting party not
+		// to ingest items that already do not meet the criteria for being
+		// stored in the table.
 		err := tb.mergeParts(pws, nil, tb.stopCh, false)
 		<-inmemoryPartsConcurrencyCh
 
@@ -1002,7 +1002,6 @@ func getAllPartsToMerge(pws []*partWrapper) []*partWrapper {
 		if !pw.isInMerge {
 			pw.isInMerge = true
 			pwsToMerge = append(pwsToMerge, pw)
-
 		}
 	}
 	return pwsToMerge
