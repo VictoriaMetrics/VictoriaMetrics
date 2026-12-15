@@ -3131,6 +3131,76 @@ const (
 	int64Max = int64((1 << 63) - 1)
 )
 
+// CleanUpPerDayIndexes deletes per-day index entries that are outside the
+// retention period.
+//
+// Unlike DeleteSeries() that marks series as deleted but still keeps the
+// corresponding entries on disk, this function actually deletes the per-day
+// index by performing a forced merge of parts in underlying mergeset table.
+// During the merge, each per-day index entry is examined and if it is outside
+// the retention period it will not be included into merge result.
+//
+// If per-day index is disabled (-disablePerDayIndex=true), cleanup is
+// skipped.
+//
+// The function considers only indexDBs whose time range overlap with the
+// [now-retentionPeriod, now+futureRetention] interval on the left or right
+// side.
+// IndexDBs that are fully included into that interval are not cleaned up.
+// IndexDBs that are fully outside that interval are cleaned up by other
+// mechanisms:
+//   - Partition indexDBs are removed along with its partition once the
+//     partition becomes outside the rentetion period.
+//   - Legacy (monolythic) indexDBs are removed by legacy indexDB rotation task.
+func (db *indexDB) CleanUpPerDayIndexes() {
+	if db.s.disablePerDayIndex {
+		logger.Infof("skip %q indexDB per-day index cleanup: per-day index is disabled (-disablePerDayIndex=true)", db.name)
+		return
+	}
+
+	// TODO(@rtm0): Do not depend on s.tb.
+	minTimestamp, maxTimestamp := db.s.tb.getMinMaxRetentionTimestamps()
+	retention := TimeRange{
+		MinTimestamp: minTimestamp,
+		MaxTimestamp: maxTimestamp,
+	}
+	if !db.tr.contains(retention.MinTimestamp) && !db.tr.contains(retention.MaxTimestamp) {
+		logger.Infof("skip %q indexDB per-day index cleanup: indexDB time range %v does not overlap with retention time range %v on left or right side", db.name, &db.tr, &retention)
+		return
+	}
+
+	startTime := time.Now()
+	logger.Infof("cleaning up %q indexDB per-day index...", db.name)
+	db.tb.ForceMerge(func(item []byte) bool {
+		minDate, maxDate := retention.DateRange()
+		return dropPerDayIndexEntry(minDate, maxDate, item)
+	})
+	logger.Infof("cleaned up %q indexDB per-day index in %.3f seconds", db.name, time.Since(startTime).Seconds())
+}
+
+func dropPerDayIndexEntry(minDate, maxDate uint64, item []byte) bool {
+	if minDate > maxDate {
+		return false
+	}
+	if len(item) < 9 {
+		return false
+	}
+
+	nsPrefix := item[0]
+	switch nsPrefix {
+	case nsPrefixDateToMetricID,
+		nsPrefixDateTagToMetricIDs,
+		nsPrefixDateMetricNameToTSID,
+		nsPrefixDateMetricIDToTSID,
+		nsPrefixDateMetricIDToMetricName:
+	default:
+		return false
+	}
+
+	date := encoding.UnmarshalUint64(item[1:9])
+	return date < minDate || date > maxDate
+}
+
 func (db *indexDB) createPerDayIndexes(date uint64, tsid *TSID, mn *MetricName) {
 	if db.noRegisterNewSeries.Load() {
 		logger.Panicf("BUG: registration of new series is disabled for indexDB %q", db.name)
