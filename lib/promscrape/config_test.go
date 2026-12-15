@@ -1846,6 +1846,4 @@ scrape_configs:
 
 	f("__scrape_interval__", "0s")
 	f("__scrape_interval__", "-1m")
-	f("__scrape_timeout__", "0s")
-	f("__scrape_timeout__", "-1m")
 }

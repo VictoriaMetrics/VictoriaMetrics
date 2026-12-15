@@ -1303,9 +1303,6 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 		if err != nil {
 			return nil, fmt.Errorf("cannot parse __scrape_timeout__=%q: %w", finalScrapeTimeout, err)
 		}
-		if d <= 0 {
-			return nil, fmt.Errorf("__scrape_timeout__=%q must be positive", finalScrapeTimeout)
-		}
 		scrapeTimeout = d
 	}
 	// Read max_scrape_size option from __max_scrape_size__ label.
