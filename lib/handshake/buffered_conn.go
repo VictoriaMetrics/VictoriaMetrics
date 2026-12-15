@@ -42,12 +42,12 @@ func newBufferedConn(c net.Conn, compressionLevel int, isReadCompressed bool) *B
 	if compressionLevel <= 0 {
 		bc.bw = bufio.NewWriterSize(c, bufferSize)
 	} else {
-		bc.bw = zstd.NewWriterLevel(c, compressionLevel)
+		bc.bw = zstd.GetWriter(c, compressionLevel)
 	}
 	if !isReadCompressed {
 		bc.br = bufio.NewReaderSize(c, bufferSize)
 	} else {
-		bc.br = zstd.NewReader(c)
+		bc.br = zstd.GetReader(c)
 	}
 	return bc
 }
@@ -120,13 +120,13 @@ func (bc *BufferedConn) Close() error {
 	bc.Conn = nil
 
 	if zr, ok := bc.br.(*zstd.Reader); ok {
-		zr.Release()
+		zstd.PutReader(zr)
 	}
 	bc.br = nil
 
 	if zw, ok := bc.bw.(*zstd.Writer); ok {
 		// Do not call zw.Close(), since we already closed the underlying conn.
-		zw.Release()
+		zstd.PutWriter(zw)
 	}
 	bc.bw = nil
 
