@@ -100,12 +100,18 @@ func (m *manager) close() {
 	// wait for groups to stop before closing the remote write client,
 	// since groups may still push the results of the last evaluation.
 	m.wg.Wait()
+
+	// stop notifiers concurrently with the remote write client,
+	// since both may take a while for sending the remaining data.
+	var wg sync.WaitGroup
+	wg.Go(notifier.Stop)
 	if m.rw != nil {
 		err := m.rw.Close()
 		if err != nil {
 			logger.Fatalf("cannot stop the remotewrite: %s", err)
 		}
 	}
+	wg.Wait()
 }
 
 func (m *manager) startGroup(ctx context.Context, g *rule.Group, restore bool) {

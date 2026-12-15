@@ -1,7 +1,6 @@
 package notifier
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -11,15 +10,13 @@ import (
 
 func TestBlackHoleNotifier_Send(t *testing.T) {
 	bh := newBlackHoleNotifier()
-	if err := bh.Send(context.Background(), []Alert{{
+	bh.Send([]Alert{{
 		GroupID:     0,
 		Name:        "alert0",
 		Start:       time.Now().UTC(),
 		End:         time.Now().UTC(),
 		Annotations: map[string]string{"a": "b", "c": "d", "e": "f"},
-	}}, [][]prompb.Label{{}}, nil); err != nil {
-		t.Fatalf("unexpected error %s", err)
-	}
+	}}, [][]prompb.Label{{}}, nil)
 
 	alertCount := bh.metrics.alertsSent.Get()
 	if alertCount != 1 {
@@ -29,15 +26,13 @@ func TestBlackHoleNotifier_Send(t *testing.T) {
 
 func TestBlackHoleNotifier_Close(t *testing.T) {
 	bh := newBlackHoleNotifier()
-	if err := bh.Send(context.Background(), []Alert{{
+	bh.Send([]Alert{{
 		GroupID:     0,
 		Name:        "alert0",
 		Start:       time.Now().UTC(),
 		End:         time.Now().UTC(),
 		Annotations: map[string]string{"a": "b", "c": "d", "e": "f"},
-	}}, [][]prompb.Label{{}}, nil); err != nil {
-		t.Fatalf("unexpected error %s", err)
-	}
+	}}, [][]prompb.Label{{}}, nil)
 
 	bh.Close()
 

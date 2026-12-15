@@ -216,6 +216,10 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/vmalert/ .
      Optional HTTP headers to send with each request to the corresponding -notifier.url. For example, -remoteWrite.headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding -notifier.url. Multiple headers must be delimited by '^^': -notifier.headers='header1:value1^^header2:value2,header3:value3'
      Supports an array of values separated by comma or specified via multiple flags.
      Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
+  -notifier.maxBatchSize int
+     The maximum number of queued alerts to merge into a single request to a notifier. Alerts produced by a single rule evaluation are always sent in a single request, even if their number exceeds this limit. Increase it if notifiers can't keep up with the alerts rate and vmalert_alerts_dropped_total grows. Must be greater than 0 (default 256)
+  -notifier.maxQueueSize int
+     The maximum number of alerts to keep in the in-memory queue per each notifier. Alerts are sent to notifiers asynchronously, so slow notifiers do not delay rules evaluation. The oldest alerts are dropped when the queue is full. See vmalert_alerts_dropped_total metric. Must be greater than 0 (default 10000)
   -notifier.oauth2.clientID array
      Optional OAuth2 clientID to use for -notifier.url. If multiple args are set, then they are applied independently for the corresponding -notifier.url
      Supports an array of values separated by comma or specified via multiple flags.
