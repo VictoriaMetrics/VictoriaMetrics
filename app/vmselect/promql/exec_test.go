@@ -68,7 +68,7 @@ func TestExecSuccess(t *testing.T) {
 				AccountID: accountID,
 				ProjectID: projectID,
 			}},
-
+			Context:            t.Context(),
 			Start:              start,
 			End:                end,
 			Step:               step,
@@ -10632,6 +10632,7 @@ func TestExecError(t *testing.T) {
 				AccountID: 123,
 				ProjectID: 567,
 			}},
+			Context:            t.Context(),
 			Start:              1000,
 			End:                2000,
 			Step:               100,
