@@ -58,6 +58,7 @@ func TestExecSuccess(t *testing.T) {
 	f := func(q string, resultExpected []netstorage.Result) {
 		t.Helper()
 		ec := &EvalConfig{
+			Context:            t.Context(),
 			Start:              start,
 			End:                end,
 			Step:               step,
@@ -10617,6 +10618,7 @@ func TestExecError(t *testing.T) {
 	f := func(q string) {
 		t.Helper()
 		ec := &EvalConfig{
+			Context:            t.Context(),
 			Start:              1000,
 			End:                2000,
 			Step:               100,

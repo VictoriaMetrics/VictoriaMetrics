@@ -443,7 +443,7 @@ docker run -it --rm \
   -e VMANOMALY_MCP_SERVER_URL=http://mcp-vmanomaly:8081/mcp \
   -p 8080:8080 \
   -p 8490:8490 \
-  victoriametrics/vmanomaly:v1.33.2 \
+  victoriametrics/vmanomaly:v1.34.0 \
   vmanomaly_config.yaml -eula
 ```
 
@@ -503,7 +503,7 @@ docker run -it --rm \
   -e VMANOMALY_MCP_AUTH_TOKEN \
   -p 8080:8080 \
   -p 8490:8490 \
-  victoriametrics/vmanomaly:v1.33.2 \
+  victoriametrics/vmanomaly:v1.34.0 \
   vmanomaly_config.yaml -eula
 ```
 
@@ -933,6 +933,14 @@ In multivariate results, **Channels outside expected range** helps diagnose indi
 <div class="collapse-group mb-3">
 
 {{% collapse name="Release history" %}}
+
+### v1.12.2
+Released: 2026-12-10
+
+Recommended vmanomaly version: [v1.34.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1340)
+
+- IMPROVEMENT: Remove [Holt-Winters and Isolation Forest](https://docs.victoriametrics.com/anomaly-detection/components/models/#removed-models) from model options, following their removal in vmanomaly v1.34.0. Multivariate Temporal Envelope replaces Isolation Forest in the multivariate model group. Shared links and [`ui_default_state`](https://docs.victoriametrics.com/anomaly-detection/components/server/#parameters) URLs that select a removed model still open, but detection stays unavailable until you choose another model.
+- IMPROVEMENT: When a finished task's result has expired to free server memory (see [`server.max_task_results_bytes`](https://docs.victoriametrics.com/anomaly-detection/components/server/#parameters)), show the server's reason and ask to rerun the task, instead of leaving streamed partial results looking complete.
 
 ### v1.12.1
 Released: 2026-11-26
