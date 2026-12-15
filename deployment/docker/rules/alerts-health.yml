@@ -18,8 +18,6 @@ groups:
             It might be crashlooping.
 
       - alert: UncleanShutdown
-        # The `vm_app_prev_shutdown_unclean == 1` branch is deprecated and is kept only for components
-        # that do not expose the `prev_shutdown_unclean` label at `vm_app_start_timestamp` yet.
         expr: |
           (time() - vm_app_start_timestamp{prev_shutdown_unclean="true"} < 600)
           or

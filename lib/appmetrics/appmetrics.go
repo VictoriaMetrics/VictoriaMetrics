@@ -70,8 +70,6 @@ func writePrometheusMetrics(w io.Writer) {
 	metrics.WriteGaugeUint64(w, startTimestampName, uint64(startTime.Unix()))
 	metrics.WriteGaugeUint64(w, "vm_app_uptime_seconds", uint64(time.Since(startTime).Seconds()))
 	if uncleanShutdownEnabled.Load() {
-		// Deprecated: use the prev_shutdown_unclean label at vm_app_start_timestamp instead.
-		// vm_app_prev_shutdown_unclean is kept for backward compatibility with existing dashboards and alerts.
 		metrics.WriteGaugeUint64(w, "vm_app_prev_shutdown_unclean", uncleanShutdown)
 	}
 
