@@ -6,6 +6,7 @@ import (
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/backupnames"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/common"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/fsremote"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 )
 
@@ -69,6 +70,12 @@ func runCopy(src common.OriginFS, dst common.RemoteFS, concurrency int) error {
 		return fmt.Errorf("cannot list src parts: %w", err)
 	}
 	logger.Infof("obtained %d parts from src %s", len(srcParts), src)
+
+	if fsr, ok := dst.(*fsremote.FS); ok {
+		if err := checkPartsInsideDir(fsr.Dir, srcParts); err != nil {
+			return err
+		}
+	}
 
 	dstParts, err := dst.ListParts()
 	if err != nil {

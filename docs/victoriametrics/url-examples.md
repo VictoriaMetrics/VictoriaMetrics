@@ -984,12 +984,12 @@ Additional information:
 
 > Supported by: `vmsingle`, `vmselect`
 
-Note that the handler accepts any HTTP method, so sending a `GET` request to `/api/v1/admin/tsdb/delete_series` will delete the time series.
+Note that the handler accepts only HTTP `POST` method.
 
 Single-node VictoriaMetrics:
 
 ```sh
-curl -x POST 'http://<vmsingle>:8428/api/v1/admin/tsdb/delete_series' -d 'match[]=vm_http_request_errors_total'
+curl -X POST 'http://<vmsingle>:8428/api/v1/admin/tsdb/delete_series' -d 'match[]=vm_http_request_errors_total'
 ```
 
 Cluster version of VictoriaMetrics:
@@ -1043,13 +1043,13 @@ Additional information:
 Single-node VictoriaMetrics:
 
 ```sh
-curl 'http://<vmsingle>:8428/internal/resetRollupResultCache'
+curl -X POST 'http://<vmsingle>:8428/internal/resetRollupResultCache'
 ```
 
 Cluster version of VictoriaMetrics:
 
 ```sh
-curl 'http://<vmselect>:8481/internal/resetRollupResultCache?propagate=1'
+curl -X POST 'http://<vmselect>:8481/internal/resetRollupResultCache?propagate=1'
 ```
 
 vmselect will propagate this call to the rest of the vmselects listed in its `-selectNode` cmd-line flag when `propagate=1` argument is set.
@@ -1072,13 +1072,13 @@ This handler is mostly needed for testing and debugging purposes.
 Single-node VictoriaMetrics:
 
 ```sh
-curl 'http://<vmsingle>:8428/internal/force_flush'
+curl -X POST 'http://<vmsingle>:8428/internal/force_flush'
 ```
 
 Cluster version of VictoriaMetrics:
 
 ```sh
-curl 'http://<vmstorage>:8482/internal/force_flush'
+curl -X POST 'http://<vmstorage>:8482/internal/force_flush'
 ```
 
 Use `-forceFlushAuthKey` for protecting the /internal/force_flush endpoint.
@@ -1099,13 +1099,13 @@ The `partition_prefix` query arg is used for matching a subset of partitions.
 Single-node VictoriaMetrics:
 
 ```sh
-curl 'http://<vmsingle>:8428/internal/force_merge?partition_prefix=2025_'
+curl -X POST 'http://<vmsingle>:8428/internal/force_merge?partition_prefix=2025_'
 ```
 
 Cluster version of VictoriaMetrics:
 
 ```sh
-curl 'http://<vmstorage>:8482/internal/force_merge?partition_prefix=2025_'
+curl -X POST 'http://<vmstorage>:8482/internal/force_merge?partition_prefix=2025_'
 ```
 
 Use `-forceMergeAuthKey` for protecting the `/internal/force_merge` endpoint.
@@ -1124,13 +1124,13 @@ Additional information:
 Single-node VictoriaMetrics:
 
 ```sh
-curl 'http://<vmsingle>:8428/snapshot/create'
+curl -X POST 'http://<vmsingle>:8428/snapshot/create'
 ```
 
 Cluster version of VictoriaMetrics:
 
 ```sh
-curl 'http://<vmstorage>:8482/snapshot/create'
+curl -X POST 'http://<vmstorage>:8482/snapshot/create'
 ```
 
 Use `-snapshotAuthKey` for protecting the `/snapshot*` endpoints.
@@ -1175,13 +1175,13 @@ Additional information:
 Single-node VictoriaMetrics:
 
 ```sh
-curl 'http://<vmsingle>:8428/snapshot/delete?snapshot=<snapshot-name>'
+curl -X POST 'http://<vmsingle>:8428/snapshot/delete?snapshot=<snapshot-name>'
 ```
 
 Cluster version of VictoriaMetrics:
 
 ```sh
-curl 'http://<vmstorage>:8482/snapshot/delete?snapshot=<snapshot-name>'
+curl -X POST 'http://<vmstorage>:8482/snapshot/delete?snapshot=<snapshot-name>'
 ```
 
 Use `-snapshotAuthKey` for protecting the `/snapshot*` endpoints.
@@ -1200,13 +1200,13 @@ Additional information:
 Single-node VictoriaMetrics:
 
 ```sh
-curl 'http://<vmsingle>:8428/snapshot/delete_all'
+curl -X POST 'http://<vmsingle>:8428/snapshot/delete_all'
 ```
 
 Cluster version of VictoriaMetrics:
 
 ```sh
-curl 'http://<vmstorage>:8482/snapshot/delete_all'
+curl -X POST 'http://<vmstorage>:8482/snapshot/delete_all'
 ```
 
 Use `-snapshotAuthKey` for protecting the `/snapshot*` endpoints.

@@ -145,11 +145,16 @@ func NewClient(ctx context.Context, cfg Config) (*Client, error) {
 // Push returns and error if client is stopped or if queue is full.
 func (c *Client) Push(s prompb.TimeSeries) error {
 	rwTotal.Inc()
+	// check doneCh separately, since select below picks a random ready case,
+	// and sending to the closed input would panic.
 	select {
 	case <-c.doneCh:
 		rwErrors.Inc()
 		droppedRows.Add(len(s.Samples))
 		return fmt.Errorf("client is closed")
+	default:
+	}
+	select {
 	case c.input <- s:
 		return nil
 	default:
@@ -165,13 +170,19 @@ func (c *Client) Push(s prompb.TimeSeries) error {
 // to exit.
 func (c *Client) Close() error {
 	if c.doneCh == nil {
-		return fmt.Errorf("client is already closed")
+		return fmt.Errorf("client isn't initialized")
 	}
+	select {
+	case <-c.doneCh:
+		return fmt.Errorf("client is already closed")
+	default:
+	}
+	// close doneCh before input, so Push called after Close returns an error instead of sending to the closed input.
+	close(c.doneCh)
 	close(c.input)
 
 	start := time.Now()
 	logger.Infof("shutting down remote write client: flushing remained series")
-	close(c.doneCh)
 	c.wg.Wait()
 	logger.Infof("shutting down remote write client: finished in %v", time.Since(start))
 

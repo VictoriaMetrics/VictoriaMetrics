@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -48,6 +49,9 @@ var (
 	minResponseSizeForStreamParse = flagutil.NewBytes("promscrape.minResponseSizeForStreamParse", 1e6, "The minimum target response size for automatic switching to stream parsing mode, which can reduce memory usage. See https://docs.victoriametrics.com/victoriametrics/vmagent/#stream-parsing-mode")
 	maxParseErrorsPerScrape       = flag.Int("promscrape.maxParseErrorsPerScrape", 20, "The maximum number of parse errors to log per each scrape of a target. "+
 		"The number of suppressed parse errors is logged after the scrape. Zero or negative value disables the limit. See also -promscrape.suppressScrapeErrors")
+	normalizeLeAndQuantileLabels = flag.Bool("promscrape.normalizeLeAndQuantileLabels", false, "Whether to normalize values of 'le' and 'quantile' labels in scraped metrics "+
+		"to the float format used by Prometheus 3. For example, le=\"1\" becomes le=\"1.0\". "+
+		"See https://docs.victoriametrics.com/victoriametrics/vmagent/#normalizing-le-and-quantile-label-values")
 )
 
 // ScrapeWork represents a unit of work for scraping Prometheus metrics.
@@ -324,6 +328,7 @@ func (sw *scrapeWork) run(stopCh <-chan struct{}, globalStopCh <-chan struct{}) 
 	timer := timerpool.Get(time.Duration(randSleep))
 	var timestamp int64
 	var ticker *time.Ticker
+	var prevTick time.Time
 	select {
 	case <-stopCh:
 		timerpool.Put(timer)
@@ -331,7 +336,8 @@ func (sw *scrapeWork) run(stopCh <-chan struct{}, globalStopCh <-chan struct{}) 
 	case <-timer.C:
 		timerpool.Put(timer)
 		ticker = time.NewTicker(scrapeInterval)
-		timestamp = time.Now().UnixMilli()
+		prevTick = time.Now()
+		timestamp = prevTick.UnixMilli()
 		sw.scrapeAndLogError(timestamp, timestamp)
 	}
 	defer ticker.Stop()
@@ -369,6 +375,11 @@ func (sw *scrapeWork) run(stopCh <-chan struct{}, globalStopCh <-chan struct{}) 
 			}
 			return
 		case tt := <-ticker.C:
+			elapsedIntervals := int64(math.Round(float64(tt.Sub(prevTick)) / float64(scrapeInterval)))
+			if elapsedIntervals > 1 {
+				scrapesMissed.AddInt64(elapsedIntervals - 1)
+			}
+			prevTick = tt
 			t := tt.UnixMilli()
 			if d := math.Abs(float64(t - timestamp)); d > 0 && d/float64(scrapeInterval.Milliseconds()) > 0.1 {
 				// Too big jitter. Adjust timestamp
@@ -443,6 +454,7 @@ var (
 	scrapesSkippedBySampleLimit = metrics.NewCounter("vm_promscrape_scrapes_skipped_by_sample_limit_total")
 	scrapesSkippedByLabelLimit  = metrics.NewCounter("vm_promscrape_scrapes_skipped_by_label_limit_total")
 	scrapesFailed               = metrics.NewCounter("vm_promscrape_scrapes_failed_total")
+	scrapesMissed               = metrics.NewCounter("vm_promscrape_scrapes_missed_total")
 	pushDataDuration            = metrics.NewHistogram("vm_promscrape_push_data_duration_seconds")
 )
 
@@ -1179,6 +1191,9 @@ func (wc *writeRequestCtx) addRow(cfg *ScrapeWork, r *parser.Row, timestamp int6
 	labelsLen := len(wc.labels)
 	targetLabels := cfg.Labels.GetLabels()
 	wc.labels = appendLabels(wc.labels, metric, r.Tags, targetLabels, cfg.HonorLabels)
+	if *normalizeLeAndQuantileLabels {
+		normalizeLeAndQuantileLabelValues(wc.labels[labelsLen:])
+	}
 	if needRelabel {
 		wc.labels = cfg.MetricRelabelConfigs.Apply(wc.labels, labelsLen)
 	}
@@ -1214,6 +1229,42 @@ func (wc *writeRequestCtx) addRow(cfg *ScrapeWork, r *parser.Row, timestamp int6
 }
 
 var bbPool bytesutil.ByteBufferPool
+
+func normalizeLeAndQuantileLabelValues(labels []prompb.Label) {
+	for i := range labels {
+		label := &labels[i]
+		if label.Name == "le" || label.Name == "quantile" {
+			label.Value = floatLabelValueNormalizer.Transform(label.Value)
+		}
+	}
+}
+
+var floatLabelValueNormalizer = bytesutil.NewFastStringTransformer(func(s string) string {
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return s
+	}
+	// normalization follows prometheus logic https://github.com/prometheus/prometheus/blob/d25543251b45d1a877eefca4ffe6152f192ee271/model/labels/float.go#L61.
+	switch {
+	case f == 1:
+		return "1.0"
+	case f == 0:
+		return "0.0"
+	case f == -1:
+		return "-1.0"
+	case math.IsNaN(f):
+		return "NaN"
+	case math.IsInf(f, +1):
+		return "+Inf"
+	case math.IsInf(f, -1):
+		return "-Inf"
+	}
+	b := strconv.AppendFloat(nil, f, 'g', -1, 64)
+	if !bytes.ContainsAny(b, "e.") {
+		b = append(b, ".0"...)
+	}
+	return string(b)
+})
 
 func appendLabels(dst []prompb.Label, metric string, src []parser.Tag, extraLabels []prompb.Label, honorLabels bool) []prompb.Label {
 	dstLen := len(dst)

@@ -77,7 +77,7 @@ Where:
 * `vm_access` - required, dict with claim info, minimum form: `{"vm_access": {"tenant_id": {}}`
 * `tenant_id` - optional, for cluster mode, routes requests to the corresponding tenant.
 * `extra_labels` - optional, key-value pairs for label filters added to the ingested or selected metrics. Multiple filters are added with the `and` operation. If defined, `extra_label` from the original request is removed.
-* `extra_filters` - optional, [series selectors](https://prometheus.io/docs/prometheus/latest/querying/basics/#time-series-selectors) added to the select query requests. Multiple selectors are added with the `or` operation. If defined, `extra_filter` from the original request is removed.
+* `extra_filters` - optional, [series selectors](https://prometheus.io/docs/prometheus/latest/querying/basics/#time-series-selectors) added to the select query requests. Multiple selectors are merged with `and` logic {{% available_from "v1.158.0" %}} (previously `or`), so a time series is selected only if it matches all of them. To select time series matching any of several filters, put them into a single selector separated by [`or`](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering-by-multiple-or-filters), e.g. `{team="a" or team="b"}`. If defined, `extra_filter` from the original request is removed.
 * `mode` - optional, access mode for api - read, write, or full. Supported values: 0 - full (default value), 1 - read, 2 - write.
 
 ## QuickStart

@@ -17,7 +17,7 @@ EXTRA_GO_BUILD_TAGS ?=
 GO_BUILDINFO = -X '$(PKG_PREFIX)/lib/buildinfo.Version=$(APP_NAME)-$(DATEINFO_TAG)-$(BUILDINFO_TAG)'
 TAR_OWNERSHIP ?= --owner=1000 --group=1000
 
-GOLANGCI_LINT_VERSION := 2.14.0
+GOLANGCI_LINT_VERSION := 2.15.0
 
 .PHONY: $(MAKECMDGOALS)
 
@@ -514,8 +514,12 @@ apptest:
 	$(MAKE) victoria-metrics-race vmagent-race vmalert-race vmauth-race vmctl-race vmbackup-race vmrestore-race
 	GORACE="halt_on_error=1" go test ./apptest/... -skip="^Test(Cluster|Mixed|Legacy).*"
 
-# App tests for legacy indexDB
-apptest-legacy: victoria-metrics-race vmbackup-race vmrestore-race
+# apptest-legacy132 runs apptests that check the compatibility of v1.132.0 with
+# later versions.
+#
+# v1.132.0 is the last version that writes legacy index, i.e. one that is stored
+# in -storageDataPath/indexdb.
+apptest-legacy132: victoria-metrics-race vmbackup-race vmrestore-race
 	OS=$$(uname | tr '[:upper:]' '[:lower:]'); \
 	ARCH=$$(uname -m | tr '[:upper:]' '[:lower:]' | sed 's/x86_64/amd64/'); \
 	VERSION=v1.132.0; \
@@ -529,9 +533,31 @@ apptest-legacy: victoria-metrics-race vmbackup-race vmrestore-race
 	); \
 	VMSINGLE_V1_132_0_PATH=$${DIR}/victoria-metrics-prod \
 	VMSTORAGE_V1_132_0_PATH=$${DIR}/vmstorage-prod \
-	GORACE="halt_on_error=1" go test ./apptest/tests -run="^TestLegacySingle.*"
+	GORACE="halt_on_error=1" go test ./apptest/tests -run="^TestLegacy132Single.*"
 
-# App tests for mixed setups where vmsingle and vmcluster coexist.
+# apptest-legacy157 runs apptests that check the compatibility of v1.157.0 with
+# later versions.
+#
+# v1.157.0 is the last version that writes and reads both global and per-day
+# indexes when -disablePerDayIndex is false.
+apptest-legacy157: victoria-metrics-race
+	OS=$$(uname | tr '[:upper:]' '[:lower:]'); \
+	ARCH=$$(uname -m | tr '[:upper:]' '[:lower:]' | sed 's/x86_64/amd64/'); \
+	VERSION=v1.157.0; \
+	VMSINGLE=victoria-metrics-$${OS}-$${ARCH}-$${VERSION}.tar.gz; \
+	VMCLUSTER=victoria-metrics-$${OS}-$${ARCH}-$${VERSION}-cluster.tar.gz; \
+	URL=https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/$${VERSION}; \
+	DIR=/tmp/$${VERSION}; \
+	test -d $${DIR} || (mkdir $${DIR} && \
+		curl --output-dir /tmp -LO $${URL}/$${VMSINGLE} && tar xzf /tmp/$${VMSINGLE} -C $${DIR} && \
+		curl --output-dir /tmp -LO $${URL}/$${VMCLUSTER} && tar xzf /tmp/$${VMCLUSTER} -C $${DIR} \
+	); \
+	VMSINGLE_V1_157_0_PATH=$${DIR}/victoria-metrics-prod \
+	VMSTORAGE_V1_157_0_PATH=$${DIR}/vmstorage-prod \
+	GORACE="halt_on_error=1" go test ./apptest/tests -run="^TestLegacy157Single.*"
+
+# apptest-mixed runs apptests that verify mixed setups where vmsingle and
+# vmcluster coexist.
 apptest-mixed: victoria-metrics-race
 	OS=$$(uname | tr '[:upper:]' '[:lower:]'); \
 	ARCH=$$(uname -m | tr '[:upper:]' '[:lower:]' | sed 's/x86_64/amd64/'); \
@@ -591,7 +617,10 @@ remove-golangci-lint:
 	rm -rf `which golangci-lint`
 
 govulncheck: install-govulncheck
-	govulncheck ./...
+	@# Pin the toolchain to the Go version from go.mod, so standard library vulnerabilities
+	@# are checked against the version used for building releases instead of the locally installed Go.
+	GO_VERSION=$$(go list -m -f '{{.GoVersion}}'); \
+	GOTOOLCHAIN=go$$GO_VERSION govulncheck ./...
 
 govulncheck-docker:
 	docker run -w $(PWD) -v $(PWD):$(PWD) \

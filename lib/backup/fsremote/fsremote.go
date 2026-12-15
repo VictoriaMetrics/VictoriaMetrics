@@ -95,6 +95,10 @@ func (fs *FS) CopyPart(srcFS common.OriginFS, p common.Part) error {
 	if !ok {
 		return fmt.Errorf("cannot perform server-side copying from %s to %s: both of them must be fsremote", srcFS, fs)
 	}
+	if !p.IsLocalPathInsideDir(fs.Dir) {
+		logger.Fatalf("BUG: part file %s would be written outside storage directory %s", p.Path, fs.Dir)
+	}
+
 	srcPath := src.path(p)
 	dstPath := fs.path(p)
 	if err := fs.mkdirAll(dstPath); err != nil {
@@ -159,6 +163,9 @@ func (fs *FS) DownloadPart(p common.Part, w io.Writer) error {
 
 // UploadPart uploads p from r to fs.
 func (fs *FS) UploadPart(p common.Part, r io.Reader) error {
+	if !p.IsLocalPathInsideDir(fs.Dir) {
+		logger.Fatalf("BUG: part file %s would be written outside storage directory %s", p.Path, fs.Dir)
+	}
 	path := fs.path(p)
 	if err := fs.mkdirAll(path); err != nil {
 		return err

@@ -3,7 +3,7 @@
 .vm-timezones {
 
   &-item {
-    display: flex;
+    display: flex!important;
     align-items: center;
     justify-content: space-between;
     gap: $padding-small;

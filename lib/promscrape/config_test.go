@@ -1780,3 +1780,40 @@ scrape_configs:
 	})
 
 }
+
+func TestScrapeTimeoutLimit(t *testing.T) {
+	f := func(jobConfig string, timeoutExpected time.Duration) {
+		t.Helper()
+
+		data := `
+global:
+  scrape_interval: 1m
+  scrape_timeout: 1m
+scrape_configs:
+- job_name: example
+  static_configs:
+  - targets: [localhost:8428]
+` + jobConfig
+		sws, err := getStaticScrapeWork([]byte(data), "scrape.yml")
+		if err != nil {
+			t.Fatalf("cannot get static scrape work: %s", err)
+		}
+		if len(sws) != 1 {
+			t.Fatalf("unexpected number of scrape targets; got %d; want 1", len(sws))
+		}
+		if got := sws[0].ScrapeTimeout; got != timeoutExpected {
+			t.Fatalf("unexpected scrape timeout; got %s; want %s", got, timeoutExpected)
+		}
+	}
+
+	f(`  scrape_timeout: 2m
+`, time.Minute)
+
+	f(`  scrape_interval: 30s
+`, 30*time.Second)
+
+	f(`  relabel_configs:
+  - target_label: __scrape_timeout__
+    replacement: 5m
+`, time.Minute)
+}

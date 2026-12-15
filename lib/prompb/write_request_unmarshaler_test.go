@@ -434,3 +434,50 @@ func appendVmrangeHelper(lower float64, upper float64) string {
 	var fb fmtBuffer
 	return fb.formatVmrange(lower, upper)
 }
+
+func TestWriteRequestUnmarshalerResetAfterError(t *testing.T) {
+	wru := GetWriteRequestUnmarshaler()
+	defer PutWriteRequestUnmarshaler(wru)
+
+	// Decode a valid request
+	var good []byte
+	good = pbAppendBytes(good, 3, pbAppendVarint(nil, 1, uint64(MetricTypeGauge)))
+	good = pbAppendBytes(good, 1, encodeTimeSeries(
+		[]Label{{Name: "job", Value: "a"}},
+		[]Sample{{Value: 1, Timestamp: 1}},
+		nil))
+	if _, err := wru.UnmarshalProtobuf(good); err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+
+	// Bad request: includes samples and a native histogram
+	var bad []byte
+	bad = pbAppendBytes(bad, 3, pbAppendVarint(nil, 1, uint64(MetricTypeCounter)))
+	bad = pbAppendBytes(bad, 1, encodeTimeSeries(
+		[]Label{{Name: "__name__", Value: "stale"}},
+		[]Sample{{Value: 42, Timestamp: 1000}},
+		[][]byte{encodeHistogram(nativeHistogramContext{})},
+	))
+	if _, err := wru.UnmarshalProtobuf(bad); err == nil {
+		t.Fatalf("expecting non-nil error")
+	}
+
+	// Good request: omitted proto3 fields must decode as zero values
+	var next []byte
+	next = pbAppendBytes(next, 3, nil)
+	next = pbAppendBytes(next, 1, pbAppendBytes(pbAppendBytes(nil, 1, pbAppendBytes(nil, 2, []byte("v"))), 2, nil))
+	wr, err := wru.UnmarshalProtobuf(next)
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	want := &WriteRequest{
+		Timeseries: []TimeSeries{{
+			Labels:  []Label{{Value: "v"}},
+			Samples: []Sample{{}},
+		}},
+		Metadata: []MetricMetadata{{}},
+	}
+	if diff := cmp.Diff(want, wr); len(diff) > 0 {
+		t.Fatalf("unexpected WriteRequest (-want, +got):\n%s", diff)
+	}
+}

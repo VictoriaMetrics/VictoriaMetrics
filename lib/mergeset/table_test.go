@@ -115,10 +115,14 @@ func TestTableCreateSnapshotAt(t *testing.T) {
 
 	// Create multiple snapshots.
 	snapshot1 := path + "-test-snapshot1"
-	tb.MustCreateSnapshotAt(snapshot1)
+	if err := tb.CreateSnapshotAt(t.Context(), snapshot1); err != nil {
+		t.Fatalf("cannot create snapshot %q: %v", snapshot1, err)
+	}
 
 	snapshot2 := path + "-test-snapshot2"
-	tb.MustCreateSnapshotAt(snapshot2)
+	if err := tb.CreateSnapshotAt(t.Context(), snapshot2); err != nil {
+		t.Fatalf("cannot create snapshot %q: %v", snapshot2, err)
+	}
 
 	// Verify snapshots contain all the data.
 	tb1 := MustOpenTable(snapshot1, 0, nil, 0, nil, &isReadOnly)

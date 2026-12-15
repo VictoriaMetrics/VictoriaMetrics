@@ -256,3 +256,24 @@ func (bc *batchCntRWServer) handler(w http.ResponseWriter, r *http.Request) {
 func (bc *batchCntRWServer) acceptedBatches() int {
 	return int(bc.batchCnt.Load())
 }
+
+func TestClient_DoubleClose(t *testing.T) {
+	srv := newRWServer()
+	defer srv.Close()
+
+	client, err := NewClient(context.Background(), Config{Addr: srv.URL})
+	if err != nil {
+		t.Fatalf("failed to create client: %s", err)
+	}
+	if err := client.Close(); err != nil {
+		t.Fatalf("failed to close client: %s", err)
+	}
+	// Push after Close must return an error
+	if err := client.Push(prompb.TimeSeries{}); err == nil {
+		t.Fatalf("expected error on Push after Close")
+	}
+	// the second Close must return an error instead of panic
+	if err := client.Close(); err == nil {
+		t.Fatalf("expected error on double Close")
+	}
+}

@@ -1150,6 +1150,50 @@ func TestGetFirstAvailableBackend(t *testing.T) {
 
 }
 
+func TestDiscoverBackendIPsLookupFailure(t *testing.T) {
+	f := func(up *URLPrefix, want []string) {
+		t.Helper()
+
+		up.discoverBackendIPs = true
+		up.discoverBackendAddrsIfNeeded()
+
+		backends := up.bus.Load().bus
+		if len(backends) != len(want) {
+			t.Fatalf("unexpected backend count: got %d; want %d", len(backends), len(want))
+		}
+		for i, backend := range backends {
+			if got := backend.url.String(); got != want[i] {
+				t.Fatalf("unexpected backend URL: got %q; want %q", got, want[i])
+			}
+		}
+	}
+
+	origResolver := netutil.Resolver
+	t.Cleanup(func() {
+		netutil.Resolver = origResolver
+	})
+	netutil.Resolver = newFakeResolver(nil, map[string][]net.IPAddr{
+		"backend.valid": {{IP: net.ParseIP("192.0.2.10")}},
+	})
+
+	f(mustParseURL("http://backend.invalid:9428/"), []string{"http://backend.invalid:9428/"})
+	f(mustParseURL("https://backend.invalid/"), []string{"https://backend.invalid/"})
+	f(mustParseURLs([]string{
+		"http://backend.invalid:9428/",
+		"http://backend.valid:9428/",
+	}), []string{
+		"http://backend.invalid:9428/",
+		"http://192.0.2.10:9428/",
+	})
+	f(mustParseURLs([]string{
+		"http://backend.valid:9428/",
+		"http://backend.valid:8481/select",
+	}), []string{
+		"http://192.0.2.10:9428/",
+		"http://192.0.2.10:8481/select",
+	})
+}
+
 func getRegexs(paths []string) []*Regex {
 	var sps []*Regex
 	for _, path := range paths {
