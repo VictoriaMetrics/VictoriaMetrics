@@ -137,7 +137,7 @@ type nativeStateParams struct {
 	InterCluster      bool     `json:"interCluster"`
 	SrcExtraLabels    []string `json:"srcExtraLabels"`
 	DstExtraLabels    []string `json:"dstExtraLabels"`
-	// SrcHeadersHash and DstHeadersHash are hashes of the headers, since headers may contain sensetive info.
+	// SrcHeadersHash and DstHeadersHash are hashes of the headers, since headers may contain sensitive info.
 	SrcHeadersHash string `json:"srcHeadersHash"`
 	DstHeadersHash string `json:"dstHeadersHash"`
 }

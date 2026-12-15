@@ -931,14 +931,14 @@ func TestTokenMatchClaims(t *testing.T) {
 	}
 	f(&tokenWithStrFields, claims, true)
 
-	// multiple fileds with array and nested maps
+	// multiple fields with array and nested maps
 	claims = map[string]string{
 		"name":                         "Zakhar",
 		"security.permissions.1.write": "true",
 	}
 	f(&tokenWithStrFields, claims, true)
 
-	// multiple fileds with float and escaped dot
+	// multiple fields with float and escaped dot
 	claims = map[string]string{
 		"name":                           "Zakhar",
 		"key\\.with\\.dot":               "issuer",
