@@ -970,6 +970,9 @@ func (tb *Table) inmemoryPartsMerger() {
 // If dropItem callback is not nil, the merge operation will examine every item
 // during the merge and exclude it from the resulting part if the callback
 // returns true.
+//
+// TODO(@rtm0): Return early in case of available disk space is not sufficient.
+// Also log a warning message.
 func (tb *Table) ForceMerge(dropItem DropItemCallback) {
 	tb.partsLock.Lock()
 	pws := getAllPartsToMerge(tb.fileParts)
