@@ -1,4 +1,5 @@
 import { FC } from "react";
+import { useEffect, useState } from "preact/compat";
 import { useFetchQuery } from "./hooks/useCardinalityFetch";
 import { queryUpdater } from "./helpers";
 import { Data } from "./Table/types";
@@ -31,6 +32,22 @@ const CardinalityPanel: FC = () => {
   const showTips = searchParams.get("tips") || "";
   const match = searchParams.get("match") || "";
   const focusLabel = searchParams.get("focusLabel") || "";
+  const topN = searchParams.get("topN") || "";
+  const date = searchParams.get("date") || "";
+
+  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    setCollapsedSections(new Set());
+  }, [match, focusLabel, topN, date]);
+
+  const handleToggleCollapse = (key: string) => () => {
+    setCollapsedSections(prev => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  };
 
   const { isLoading, appConfigurator, error, isCluster } = useFetchQuery();
   const { tsdbStatusData, metricNameStatsData, getDefaultState, tablesHeaders, sectionsTips } = appConfigurator;
@@ -96,6 +113,8 @@ const CardinalityPanel: FC = () => {
           totalSeries={appConfigurator.totalSeries(keyName)}
           tableHeaderCells={tablesHeaders[keyName]}
           isPrometheus={appConfigurator.isPrometheusData}
+          isCollapsed={collapsedSections.has(keyName)}
+          onToggleCollapse={handleToggleCollapse(keyName)}
         />;
       })}
     </div>

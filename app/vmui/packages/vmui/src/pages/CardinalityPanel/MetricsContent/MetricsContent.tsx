@@ -5,13 +5,14 @@ import { Data, HeadCell } from "../Table/types";
 import { MutableRef } from "preact/hooks";
 import Tabs from "../../../components/Main/Tabs/Tabs";
 import { useMemo, useState } from "preact/compat";
-import { ChartIcon, InfoIcon, InfoOutlinedIcon, TableIcon } from "../../../components/Main/Icons";
+import { ArrowDownIcon, ChartIcon, InfoIcon, InfoOutlinedIcon, TableIcon } from "../../../components/Main/Icons";
 import "./style.scss";
 import classNames from "classnames";
 import useDeviceDetect from "../../../hooks/useDeviceDetect";
 import Tooltip from "../../../components/Main/Tooltip/Tooltip";
 import SimpleBarChart from "../../../components/Chart/SimpleBarChart/SimpleBarChart";
 import SafeHtml from "../../../components/Main/SafeHtml/SafeHtml";
+import Button from "../../../components/Main/Button/Button";
 
 interface MetricsProperties {
   rows: Data[];
@@ -24,6 +25,8 @@ interface MetricsProperties {
   tip?: string;
   tableHeaderCells: HeadCell[];
   isPrometheus: boolean;
+  isCollapsed: boolean;
+  onToggleCollapse: () => void;
 }
 
 const MetricsContent: FC<MetricsProperties> = ({
@@ -37,6 +40,8 @@ const MetricsContent: FC<MetricsProperties> = ({
   tip,
   tableHeaderCells,
   isPrometheus,
+  isCollapsed,
+  onToggleCollapse,
 }) => {
   const { isMobile } = useDeviceDetect();
   const [activeTab, setActiveTab] = useState("table");
@@ -66,6 +71,7 @@ const MetricsContent: FC<MetricsProperties> = ({
         "vm-metrics-content_mobile": isMobile,
         "vm-block": true,
         "vm-block_mobile": isMobile,
+        "vm-metrics-content_collapsed": isCollapsed,
       })}
     >
       <div className="vm-metrics-content-header vm-section-header">
@@ -76,6 +82,18 @@ const MetricsContent: FC<MetricsProperties> = ({
             "vm-section-header__title_mobile": isMobile,
           })}
         >
+          <Button
+            className={classNames({
+              "vm-metrics-content-header__collapse": true,
+              "vm-metrics-content-header__collapse_collapsed": isCollapsed,
+            })}
+            variant="text"
+            color="gray"
+            size="small"
+            startIcon={<ArrowDownIcon/>}
+            ariaLabel={isCollapsed ? "Expand section" : "Collapse section"}
+            onClick={onToggleCollapse}
+          />
           {!isMobile && tip && (
             <Tooltip
               title={(
@@ -93,15 +111,17 @@ const MetricsContent: FC<MetricsProperties> = ({
           )}
           {sectionTitle}
         </h5>
-        <div className="vm-section-header__tabs">
-          <Tabs
-            activeItem={activeTab}
-            items={tabs}
-            onChange={setActiveTab}
-          />
-        </div>
+        {!isCollapsed && (
+          <div className="vm-section-header__tabs">
+            <Tabs
+              activeItem={activeTab}
+              items={tabs}
+              onChange={setActiveTab}
+            />
+          </div>
+        )}
       </div>
-      {noDataPrometheus && (
+      {!isCollapsed && noDataPrometheus && (
         <div className="vm-metrics-content-prom-data">
           <div className="vm-metrics-content-prom-data__icon"><InfoIcon/></div>
           <h3 className="vm-metrics-content-prom-data__title">
@@ -113,7 +133,7 @@ const MetricsContent: FC<MetricsProperties> = ({
           </p>
         </div>
       )}
-      {!noDataPrometheus && activeTab === "table" && (
+      {!isCollapsed && !noDataPrometheus && activeTab === "table" && (
         <div
           ref={chartContainer}
           className={classNames({
@@ -129,7 +149,7 @@ const MetricsContent: FC<MetricsProperties> = ({
           />
         </div>
       )}
-      {!noDataPrometheus && activeTab === "graph" && (
+      {!isCollapsed && !noDataPrometheus && activeTab === "graph" && (
         <div className="vm-metrics-content__chart">
           <SimpleBarChart data={rows.map(({ name, value }) => ({ name, value }))}/>
         </div>

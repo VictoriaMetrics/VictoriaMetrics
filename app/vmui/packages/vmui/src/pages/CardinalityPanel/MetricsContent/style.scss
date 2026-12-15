@@ -23,6 +23,18 @@
       }
     }
 
+    &__collapse {
+      margin-right: 4px;
+
+      svg {
+        transition: transform 200ms ease-in-out;
+      }
+
+      &_collapsed svg {
+        transform: rotate(-90deg);
+      }
+    }
+
     &__tip-icon {
       width: 15px;
       display: flex;
@@ -35,6 +47,16 @@
 
   &_mobile &-header {
     margin: -$padding-global 0-$padding-global 0;
+  }
+
+  &_collapsed &-header {
+    margin-bottom: -$padding-medium;
+    border-bottom: none;
+    border-radius: $border-radius-medium;
+  }
+
+  &_collapsed#{&}_mobile &-header {
+    margin-bottom: -$padding-global;
   }
 
   &__table {
