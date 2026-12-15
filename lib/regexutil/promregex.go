@@ -1,6 +1,7 @@
 package regexutil
 
 import (
+	"fmt"
 	"regexp"
 	"regexp/syntax"
 	"slices"
@@ -63,10 +64,12 @@ func NewPromRegex(expr string) (*PromRegex, error) {
 	isSuffixDotPlus := isDotOp(sre, syntax.OpPlus)
 	substrDotStar := getSubstringLiteral(sre, syntax.OpStar)
 	substrDotPlus := getSubstringLiteral(sre, syntax.OpPlus)
-	// It is expected that Optimize returns valid regexp in suffix, so use MustCompile here.
-	// Anchor suffix to the beginning and the end of the matching string.
+	// Anchoring may produce an invalid regexp, e.g. when it exceeds the parser nesting limit.
 	suffixExpr := "^(?:" + suffix + ")$"
-	reSuffix := regexp.MustCompile(suffixExpr)
+	reSuffix, err := regexp.Compile(suffixExpr)
+	if err != nil {
+		return nil, fmt.Errorf("cannot compile regexp %q after anchoring: %w", expr, err)
+	}
 	reSuffixMatcher := bytesutil.NewFastStringMatcher(reSuffix.MatchString)
 	pr := &PromRegex{
 		exprStr:         expr,
