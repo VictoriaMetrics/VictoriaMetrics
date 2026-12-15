@@ -754,14 +754,16 @@ The following solutions can help reduce memory usage and CPU usage during stream
 ### Cleaning up unused labels
 
 Stream aggregation and deduplication store every unique label `name=value` pair in memory (see `vm_streamaggr_labels_compressor_size_bytes` and `vm_streamaggr_labels_compressor_items_count` metrics).
-Labels with high churn rate, such as request IDs, trace IDs or random UUIDs, make this memory grow infinitely until restart.
+Labels with high churn rate, such as request IDs, trace IDs or random UUIDs, make this memory grow without limit until restart.
 
 It is recommended to drop such labels before the aggregation via [input_relabel_configs](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#relabeling)
 or [dropInputLabels](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#dropping-unneeded-labels) if they aren't needed for correct results.
 If they are needed, then set `-streamAggr.labelsCleanupWindow` to clean up labels from memory if they haven't been seen during this window.
-Then the memory usage for labels is proportional to the number of label values seen during the last one to two windows.
+The cleanup is disabled by default. When it is enabled, labels are removed from memory one to two windows after their last use.
 
-The window must be bigger than `staleness_interval` + 3 * `interval` of every [aggregation rule](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/configuration/#stream-aggregation-config), otherwise series without samples for longer than the window may lose their aggregation state.
+The window cannot be smaller than `staleness_interval` + 3 * `interval` of every [aggregation rule](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/configuration/#stream-aggregation-config)
+(including rules at `-remoteWrite.streamAggr.config`) and 3 * `-streamAggr.dedupInterval` or `-remoteWrite.streamAggr.dedupInterval` of [deduplication](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#deduplication).
+Otherwise the config is rejected. This ensures that a label is removed only after no aggregation or deduplication state uses it anymore.
 A smaller window cleans up labels faster at the cost of more frequent cleanups.
 For example, `-streamAggr.labelsCleanupWindow=10m` fits rules with `interval: 1m` and the default `staleness_interval`.
 

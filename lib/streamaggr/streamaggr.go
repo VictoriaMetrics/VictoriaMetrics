@@ -52,7 +52,7 @@ var supportedOutputs = []string{
 var labelsCleanupWindow = flag.Duration("streamAggr.labelsCleanupWindow", 0, "Clean up labels from memory if they haven't been seen by stream aggregation "+
 	"and deduplication during this window. By default, labels are kept in memory until restart. "+
 	"Set it if memory usage grows over time because of high churn of label values. "+
-	"The window cannot be smaller than staleness_interval+3*interval of every aggregation rule. "+
+	"The window cannot be smaller than staleness_interval+3*interval of every aggregation rule and 3*dedupInterval of deduplication. "+
 	"See https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#cleaning-up-unused-labels")
 
 var (

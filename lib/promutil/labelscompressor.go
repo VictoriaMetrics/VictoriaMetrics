@@ -82,6 +82,12 @@ func (lc *LabelsCompressor) ItemsCount() uint64 {
 // Cleanup drops labels that haven't been used since the previous Cleanup call and frees their idxs.
 // So a label is dropped at the second Cleanup call after its last use.
 //
+// The caller must stop using a compressed key before the second Cleanup call after the Compress call that created it,
+// since the labels of the key may be dropped at that call.
+//
+// Stream aggregation ensures this by calling Cleanup once per -streamAggr.labelsCleanupWindow,
+// which cannot be smaller than the lifetime of keys in aggregation and deduplication state.
+//
 // It is safe calling Cleanup concurrently with Compress and Decompress.
 func (lc *LabelsCompressor) Cleanup() {
 	lc.cleanupLock.Lock()
