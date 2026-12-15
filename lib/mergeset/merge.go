@@ -188,13 +188,14 @@ again:
 		if compareEveryItem && string(item) > nextItem {
 			break
 		}
+
+		// TODO(@rtm0): dropItem() can be called twice for the same item if it
+		// returns false (means the item must not be dropped) and the
+		// inmemoryBlock could not accept the item (see below)
 		if bsm.dropItem != nil && bsm.dropItem(item) {
 			localItemsDropped++
 			localItemsDroppedSizeBytes += uint64(len(item))
-			bsr.currItemIdx++
-			continue
-		}
-		if !bsm.ib.Add(item) {
+		} else if !bsm.ib.Add(item) {
 			// The bsm.ib is full. Flush it to bsw and continue.
 			bsm.flushIB(bsw, ph, &localItemsMerged)
 			continue
