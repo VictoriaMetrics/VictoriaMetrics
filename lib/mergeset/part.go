@@ -3,7 +3,6 @@ package mergeset
 import (
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"unsafe"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/blockcache"
@@ -55,28 +54,13 @@ func SetDataBlocksSparseCacheSize(size int) {
 	maxInmemorySparseMergeCacheSize = size
 }
 
-// AcquireSparseCache must be called before starting searches with sparse=true.
+// ResetSparseCache removes all the blocks from indexdb/dataBlocksSparse cache.
 //
-// Call ReleaseSparseCache when the searches are finished.
-func AcquireSparseCache() {
-	sparseCacheUsers.Add(1)
+// The sparse cache is used only by rare forced merges, so it should be reset
+// after they finish in order to free up memory occupied by it.
+func ResetSparseCache() {
+	ibSparseCache.Reset()
 }
-
-// ReleaseSparseCache must be called when the searches started after AcquireSparseCache are finished.
-//
-// The sparse cache is used only by rare forced merges, so it is reset when it has no users
-// in order to free up memory occupied by it.
-func ReleaseSparseCache() {
-	n := sparseCacheUsers.Add(-1)
-	if n < 0 {
-		logger.Panicf("BUG: ReleaseSparseCache called more times than AcquireSparseCache")
-	}
-	if n == 0 {
-		ibSparseCache.Reset()
-	}
-}
-
-var sparseCacheUsers atomic.Int64
 
 func getMaxInmemoryBlocksSparseCacheSize() int {
 	maxInmemoryBlockSparseCacheSizeOnce.Do(func() {
