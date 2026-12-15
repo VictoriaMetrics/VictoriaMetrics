@@ -38,6 +38,16 @@ func TestAggregatorsFailure(t *testing.T) {
   foobar: baz
 `)
 
+	// null config
+	f(`
+- null
+`)
+	f(`
+- interval: 1m
+  outputs: [total]
+- null
+`)
+
 	// missing interval
 	f(`
 - outputs: [total]
