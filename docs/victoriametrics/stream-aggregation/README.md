@@ -756,15 +756,18 @@ The following solutions can help reduce memory usage and CPU usage during stream
 Stream aggregation and deduplication store every unique label `name=value` pair in memory (see `vm_streamaggr_labels_compressor_size_bytes` and `vm_streamaggr_labels_compressor_items_count` metrics).
 Labels with high churn rate, such as request IDs, trace IDs or random UUIDs, make this memory grow without limit until restart.
 
-It is recommended to drop such labels before the aggregation via [input_relabel_configs](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#relabeling)
-or [dropInputLabels](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#dropping-unneeded-labels) if they aren't needed for correct results.
-If they are needed, then set `-streamAggr.labelsCleanupWindow` to clean up labels from memory if they haven't been seen during this window.
-The cleanup is disabled by default. When it is enabled, labels are removed from memory one to two windows after their last use.
+The best option is to get rid of such labels before the aggregation if they aren't needed for correct results: either stop generating them at the source,
+or drop them via [input_relabel_configs](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#relabeling)
+or [dropInputLabels](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#dropping-unneeded-labels).
+This reduces the number of series the aggregation has to track, and no cleanup is needed.
+
+If such labels are needed, then enable the cleanup by setting `-streamAggr.labelsCleanupWindow` to the needed duration.
+All the labels in memory are scanned once per window, and labels that haven't been seen since the previous scan are removed.
 
 The window cannot be smaller than `staleness_interval` + 3 * `interval` of every [aggregation rule](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/configuration/#stream-aggregation-config)
 (including rules at `-remoteWrite.streamAggr.config`) and 3 * `-streamAggr.dedupInterval` or `-remoteWrite.streamAggr.dedupInterval` of [deduplication](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#deduplication).
-Otherwise the config is rejected. This ensures that a label is removed only after no aggregation or deduplication state uses it anymore.
-A smaller window cleans up labels faster at the cost of more frequent cleanups.
+This ensures that a label is removed only after no aggregation or deduplication state uses it anymore.
+The window is verified at startup and on config reload.
 For example, `-streamAggr.labelsCleanupWindow=10m` fits rules with `interval: 1m` and the default `staleness_interval`.
 
 ## Cluster mode
