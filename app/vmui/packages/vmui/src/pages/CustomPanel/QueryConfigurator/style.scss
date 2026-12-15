@@ -6,15 +6,23 @@
 
   &-list {
     display: grid;
+    gap: $padding-global;
 
     &-row {
       display: grid;
-      grid-template-columns: 1fr auto auto auto;
+      grid-template-columns: 1fr auto;
       align-items: center;
       gap: $padding-small;
 
       &_mobile {
         gap: 4px;
+        grid-template-columns: 1fr;
+      }
+
+      &_mobile &-controls {
+        justify-content: space-between;
+        border-bottom: $border-divider;
+        border-style: dashed;
       }
 
       &_disabled {
@@ -22,11 +30,14 @@
         opacity: 0.5;
       }
 
-      &__button {
-        display: grid;
-        align-items: start;
-        width: 36px;
-        min-height: 36px;
+      &-controls {
+        display: flex;
+
+        &__button {
+          display: grid;
+          align-items: start;
+          min-height: 36px;
+        }
       }
     }
   }

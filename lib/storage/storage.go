@@ -433,13 +433,13 @@ func (s *Storage) DebugFlush() {
 	s.updateCurrHourMetricIDs(hour)
 }
 
-// MustCreateSnapshot creates snapshot for s and returns the snapshot name.
+// CreateSnapshot creates a snapshot for s and returns the snapshot name.
 //
-// The method panics in case of any error since it does not accept any user
-// input and therefore the error is not recoverable.
-func (s *Storage) MustCreateSnapshot() string {
-	logger.Infof("creating Storage snapshot for %q...", s.path)
+// On cancellation it removes the partial snapshot and returns an empty name and the context error.
+// Unrecoverable filesystem errors cause a panic.
+func (s *Storage) CreateSnapshot(ctx context.Context) (_ string, err error) {
 	startTime := time.Now()
+	logger.Infof("creating Storage snapshot for %q...", s.path)
 
 	s.snapshotLock.Lock()
 	defer s.snapshotLock.Unlock()
@@ -449,7 +449,20 @@ func (s *Storage) MustCreateSnapshot() string {
 	dstDir := filepath.Join(srcDir, snapshotsDirname, snapshotName)
 	fs.MustMkdirFailIfExist(dstDir)
 
-	smallDir, bigDir, indexDBDir := s.tb.MustCreateSnapshot(snapshotName)
+	defer func() {
+		if err == nil {
+			return
+		}
+		logger.Errorf("creating Storage snapshot for %q at %q failed after %.3f seconds: %s", srcDir, dstDir, time.Since(startTime).Seconds(), err)
+		if err := s.DeleteSnapshot(snapshotName); err != nil {
+			logger.Errorf("cannot delete snapshot %q: %s", snapshotName, err)
+		}
+	}()
+
+	smallDir, bigDir, indexDBDir, err := s.tb.CreateSnapshot(ctx, snapshotName)
+	if err != nil {
+		return "", err
+	}
 
 	dstDataDir := filepath.Join(dstDir, dataDirname)
 	fs.MustMkdirFailIfExist(dstDataDir)
@@ -469,12 +482,13 @@ func (s *Storage) MustCreateSnapshot() string {
 	dstMetadataDir := filepath.Join(dstDir, metadataDirname)
 	fs.MustCopyDirectory(srcMetadataDir, dstMetadataDir)
 
-	s.legacyCreateSnapshot(snapshotName, srcDir, dstDir)
-
+	if err := s.legacyCreateSnapshot(ctx, snapshotName, srcDir, dstDir); err != nil {
+		return "", err
+	}
 	fs.MustSyncPathAndParentDir(dstDir)
 
 	logger.Infof("created Storage snapshot for %q at %q in %.3f seconds", srcDir, dstDir, time.Since(startTime).Seconds())
-	return snapshotName
+	return snapshotName, nil
 }
 
 func (s *Storage) mustGetSnapshotsCount() int {
@@ -1897,7 +1911,7 @@ func (s *Storage) RegisterMetricNames(qt *querytracer.Tracer, mrs []MetricRow) {
 			// re-register time series. Eventually, the deleted TSID will be
 			// removed from the cache.
 
-			if !is.hasMetricID(lTSID.TSID.MetricID, lTSID.TSID.AccountID, lTSID.TSID.ProjectID) {
+			if s.disablePerDayIndex && !is.hasMetricID(lTSID.TSID.MetricID, lTSID.TSID.AccountID, lTSID.TSID.ProjectID) {
 				if err := mn.UnmarshalRaw(mr.MetricNameRaw); err != nil {
 					if firstWarn == nil {
 						firstWarn = fmt.Errorf("cannot unmarshal MetricNameRaw %q: %w", mr.MetricNameRaw, err)
@@ -1909,7 +1923,7 @@ func (s *Storage) RegisterMetricNames(qt *querytracer.Tracer, mrs []MetricRow) {
 				idb.createGlobalIndexes(&lTSID.TSID, mn)
 				seriesRepopulated++
 			}
-			if !is.hasDateMetricID(date, lTSID.TSID.MetricID, lTSID.TSID.AccountID, lTSID.TSID.ProjectID) {
+			if !s.disablePerDayIndex && !is.hasDateMetricID(date, lTSID.TSID.MetricID, lTSID.TSID.AccountID, lTSID.TSID.ProjectID) {
 				if err := mn.UnmarshalRaw(mr.MetricNameRaw); err != nil {
 					if firstWarn == nil {
 						firstWarn = fmt.Errorf("cannot unmarshal MetricNameRaw %q: %w", mr.MetricNameRaw, err)
@@ -1919,6 +1933,7 @@ func (s *Storage) RegisterMetricNames(qt *querytracer.Tracer, mrs []MetricRow) {
 				}
 				mn.sortTags()
 				idb.createPerDayIndexes(date, &lTSID.TSID, mn)
+				seriesRepopulated++
 			}
 
 			continue
@@ -2070,7 +2085,7 @@ func (s *Storage) add(rows []rawRow, dstMrs []*MetricRow, mrs []MetricRow, preci
 			// Fast path - the current mr contains the same metric name as the previous mr, so it contains the same TSID.
 			// This path should trigger on bulk imports when many rows contain the same MetricNameRaw.
 
-			if !is.hasMetricID(prevTSID.MetricID, prevTSID.AccountID, prevTSID.ProjectID) {
+			if s.disablePerDayIndex && !is.hasMetricID(prevTSID.MetricID, prevTSID.AccountID, prevTSID.ProjectID) {
 				// The found TSID is not present in the current indexDB (one
 				// that corresponds to the timestamp of the current sample).
 				// Create it in the current indexdb.
@@ -2105,7 +2120,7 @@ func (s *Storage) add(rows []rawRow, dstMrs []*MetricRow, mrs []MetricRow, preci
 			prevTSID = r.TSID
 			prevMetricNameRaw = mr.MetricNameRaw
 
-			if !is.hasMetricID(lTSID.TSID.MetricID, lTSID.TSID.AccountID, lTSID.TSID.ProjectID) {
+			if s.disablePerDayIndex && !is.hasMetricID(lTSID.TSID.MetricID, lTSID.TSID.AccountID, lTSID.TSID.ProjectID) {
 				// The found TSID is from the another partition indexdb. Create it in the current partition indexdb.
 				if err := mn.UnmarshalRaw(mr.MetricNameRaw); err != nil {
 					if firstWarn == nil {
@@ -2336,8 +2351,14 @@ func (s *Storage) prefillNextIndexDB(rows []rawRow, mrs []*MetricRow) error {
 
 		// Check whether the given metricID is already present in idbNext.
 		metricID := r.TSID.MetricID
-		if isNext.hasMetricID(metricID, r.TSID.AccountID, r.TSID.ProjectID) {
-			continue
+		if s.disablePerDayIndex {
+			if isNext.hasMetricID(metricID, r.TSID.AccountID, r.TSID.ProjectID) {
+				continue
+			}
+		} else {
+			if isNext.hasDateMetricID(date, metricID, r.TSID.AccountID, r.TSID.ProjectID) {
+				continue
+			}
 		}
 
 		// Slow path: pre-fill indexes in idbNext.
@@ -2377,6 +2398,7 @@ func (s *Storage) updatePerDateData(rows []rawRow, mrs []*MetricRow, hmPrev, hmC
 		prevDate     uint64
 		prevMetricID uint64
 	)
+	var seriesRepopulated uint64
 	var ptw *partitionWrapper
 	var idb *indexDB
 
@@ -2549,6 +2571,7 @@ func (s *Storage) updatePerDateData(rows []rawRow, mrs []*MetricRow, hmPrev, hmC
 			}
 			mn.sortTags()
 			idb.createPerDayIndexes(date, dmid.tsid, mn)
+			seriesRepopulated++
 		}
 	}
 	if ptw != nil {
@@ -2558,6 +2581,8 @@ func (s *Storage) updatePerDateData(rows []rawRow, mrs []*MetricRow, hmPrev, hmC
 		idb = nil
 		s.tb.PutPartition(ptw)
 	}
+
+	s.timeseriesRepopulated.Add(seriesRepopulated)
 
 	PutMetricName(mn)
 	return firstError

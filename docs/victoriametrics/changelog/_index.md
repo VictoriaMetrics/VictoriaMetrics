@@ -9,7 +9,7 @@ menu:
     weight: 100
 tags:
   - metrics
-canonical: /victoriametrics/changelog/changelog_2025/
+canonical: /victoriametrics/changelog/changelog_2026/
 aliases:
   - /CHANGELOG.html
   - /changelog/index.html

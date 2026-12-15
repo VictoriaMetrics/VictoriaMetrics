@@ -298,7 +298,7 @@ VictoriaMetrics is able to handle data from hundreds of millions of IoT sensors 
 It supports [high cardinality data](https://medium.com/@valyala/high-cardinality-tsdb-benchmarks-victoriametrics-vs-timescaledb-vs-influxdb-13e6ee64dd6b),
 perfectly [scales up on a single node](https://medium.com/@valyala/measuring-vertical-scalability-for-time-series-databases-in-google-cloud-92550d78d8ae)
 and scales horizontally to multiple nodes in [cluster setup](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/).
-It also supports an option for reducing the index size for IoT data - see [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#index-tuning-for-low-churn-rate).
+It also supports an option for reducing the index size for IoT data - see [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#indexdb).
 
 ## What is the difference between single-node and cluster versions of VictoriaMetrics?
 
@@ -590,10 +590,10 @@ There are the following workarounds, which can reduce the growth rate of the `in
   or via [streaming aggregation](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/) according
   to [these docs](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#reducing-the-number-of-stored-series).
 
-VictoriaMetrics also adds per-day entries into `indexdb` for time series seen during the particular day, in order to speed up searches for time series seen at that day.
+By default, VictoriaMetrics writes per-day entries into `indexdb` for time series seen during the particular day, in order to speed up searches for time series seen at that day.
 This gradually increases `indexdb` size over time even if time series remain the same over multiple days. If the set of monitored time series
-in your case is constant over many days, then it is a good idea to disable the per-day index and rely only on global index during queries.
-This reduces `indexdb` growth rate. See [how to disable per-day index](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#index-tuning-for-low-churn-rate).
+in your case is constant over many days, then it is a good idea to use the global index instead. This reduces `indexdb` growth rate.
+The index type can be chosen only for a new deployment. See [IndexDB](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#indexdb) for more info.
 
 Note that the [deduplication](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#deduplication)
 and [downsampling](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#downsampling)

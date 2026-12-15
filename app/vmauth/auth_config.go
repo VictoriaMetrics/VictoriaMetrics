@@ -172,12 +172,35 @@ func (ui *UserInfo) hasAnyURLs() bool {
 	return ui.URLPrefix != nil || len(ui.URLMaps) > 0 || ui.DefaultURL != nil
 }
 
+// validate checks that ui doesn't contain null entries, which may be set via yaml.
+func (ui *UserInfo) validate() error {
+	if err := ui.HeadersConf.validate(); err != nil {
+		return err
+	}
+	for i := range ui.URLMaps {
+		if err := ui.URLMaps[i].validate(); err != nil {
+			return fmt.Errorf("url_map.%d: %w", i, err)
+		}
+	}
+	return nil
+}
+
 // HeadersConf represents config for request and response headers.
 type HeadersConf struct {
 	RequestHeaders     []*Header `yaml:"headers,omitempty"`
 	ResponseHeaders    []*Header `yaml:"response_headers,omitempty"`
 	KeepOriginalHost   *bool     `yaml:"keep_original_host,omitempty"`
 	hasAnyPlaceHolders bool
+}
+
+func (hc *HeadersConf) validate() error {
+	if slices.Contains(hc.RequestHeaders, nil) {
+		return fmt.Errorf("`headers` must not contain null entries")
+	}
+	if slices.Contains(hc.ResponseHeaders, nil) {
+		return fmt.Errorf("`response_headers` must not contain null entries")
+	}
+	return nil
 }
 
 func (ui *UserInfo) beginConcurrencyLimit(ctx context.Context) error {
@@ -319,6 +342,25 @@ type URLMap struct {
 	DropSrcPathPrefixParts *int `yaml:"drop_src_path_prefix_parts,omitempty"`
 }
 
+func (um *URLMap) validate() error {
+	if slices.Contains(um.SrcPaths, nil) {
+		return fmt.Errorf("`src_paths` must not contain null entries")
+	}
+	if slices.Contains(um.DenyPaths, nil) {
+		return fmt.Errorf("`deny_paths` must not contain null entries")
+	}
+	if slices.Contains(um.SrcHosts, nil) {
+		return fmt.Errorf("`src_hosts` must not contain null entries")
+	}
+	if slices.Contains(um.SrcQueryArgs, nil) {
+		return fmt.Errorf("`src_query_args` must not contain null entries")
+	}
+	if slices.Contains(um.SrcHeaders, nil) {
+		return fmt.Errorf("`src_headers` must not contain null entries")
+	}
+	return um.HeadersConf.validate()
+}
+
 // QueryArg represents HTTP query arg
 type QueryArg struct {
 	Name  string
@@ -337,7 +379,7 @@ func (qa *QueryArg) UnmarshalYAML(f func(any) error) error {
 
 	n := strings.IndexByte(s, '=')
 	if n < 0 {
-		return nil
+		return fmt.Errorf("missing separator char '=' between Name and Value in the query arg %q; expected format - 'name=value' or 'name=~regex'", s)
 	}
 
 	qa.Name = s[:n]
@@ -579,12 +621,12 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 
 	// Discover ips for all the backendURLs
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second*time.Duration(intervalSec))
-	hostToAddrs := make(map[string][]string)
+	backendHostToAddrs := make(map[string][]string)
 	for _, bu := range up.busOriginal {
 		host := bu.Hostname()
 		port := bu.Port()
-		if hostToAddrs[host] != nil {
-			// ips for the given host have been already discovered
+		if _, ok := backendHostToAddrs[bu.Host]; ok {
+			// ips for the given host and port have been already discovered
 			continue
 		}
 
@@ -595,7 +637,6 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 			_, addrs, err := netutil.Resolver.LookupSRV(ctx, "", "", srvHost)
 			if err != nil {
 				logger.Warnf("cannot discover backend SRV records for %s: %s; use it literally", bu, err)
-				resolvedAddrs = []string{host}
 			} else {
 				resolvedAddrs = make([]string, len(addrs))
 				for i, addr := range addrs {
@@ -610,7 +651,6 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 			addrs, err := netutil.Resolver.LookupIPAddr(ctx, host)
 			if err != nil {
 				logger.Warnf("cannot discover backend IPs for %s: %s; use it literally", bu, err)
-				resolvedAddrs = []string{host}
 			} else {
 				resolvedAddrs = make([]string, 0, len(addrs))
 				for _, addr := range addrs {
@@ -630,15 +670,19 @@ func (up *URLPrefix) discoverBackendAddrsIfNeeded() {
 		}
 		// sort resolvedAddrs, so they could be compared below in areEqualBackendURLs()
 		sort.Strings(resolvedAddrs)
-		hostToAddrs[host] = resolvedAddrs
+		backendHostToAddrs[bu.Host] = resolvedAddrs
 	}
 	cancel()
 
 	// generate new backendURLs for the resolved IPs
 	busNew := newBackendURLs()
 	for _, bu := range up.busOriginal {
-		host := bu.Hostname()
-		for _, addr := range hostToAddrs[host] {
+		addrs := backendHostToAddrs[bu.Host]
+		if addrs == nil {
+			busNew.add(bu)
+			continue
+		}
+		for _, addr := range addrs {
 			buCopy := *bu
 			buCopy.Host = addr
 			busNew.add(&buCopy)
@@ -1046,6 +1090,9 @@ func parseAuthConfig(data []byte) (*AuthConfig, error) {
 		if ui.Name != "" {
 			return nil, fmt.Errorf("field name can't be specified for unauthorized_user section")
 		}
+		if err := ui.validate(); err != nil {
+			return nil, err
+		}
 		if err := parseJWTPlaceholdersForUserInfo(ui, false); err != nil {
 			return nil, err
 		}
@@ -1110,6 +1157,9 @@ func parseAuthConfigUsers(ac *AuthConfig) (map[string]*UserInfo, error) {
 			}
 		}
 
+		if err := ui.validate(); err != nil {
+			return nil, err
+		}
 		if err := parseJWTPlaceholdersForUserInfo(ui, false); err != nil {
 			return nil, err
 		}

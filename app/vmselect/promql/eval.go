@@ -62,8 +62,14 @@ const minTimeseriesPointsForTimeRounding = 50
 
 // ValidateMaxPointsPerSeries validates that the number of points for the given start, end and step do not exceed maxPoints.
 func ValidateMaxPointsPerSeries(start, end, step int64, maxPoints int) error {
-	if step == 0 {
-		return fmt.Errorf("step can't be equal to zero")
+	if step <= 0 {
+		return fmt.Errorf("step must be positive; got %d", step)
+	}
+	if start > end {
+		return fmt.Errorf("start=%d cannot exceed end=%d", start, end)
+	}
+	if start < 0 && end > math.MaxInt64+start {
+		return fmt.Errorf("the time range [%d...%d] exceeds the supported int64 range; reduce the lookbehind window or step in subqueries", start, end)
 	}
 	points := (end-start)/step + 1
 	if points > int64(maxPoints) {
@@ -297,7 +303,14 @@ func evalExpr(qt *querytracer.Tracer, ec *EvalConfig, e metricsql.Expr) ([]*time
 	return rv, nil
 }
 
-func evalExprInternal(qt *querytracer.Tracer, ec *EvalConfig, e metricsql.Expr) ([]*timeseries, error) {
+func evalExprInternal(qt *querytracer.Tracer, ec *EvalConfig, e metricsql.Expr) (rv []*timeseries, err error) {
+	defer func() {
+		// query execution is always recursive,
+		// so we have to check for the context error only after function return.
+		if ec.Context.Err() != nil {
+			err = searchutil.AnnotateContextError(ec.Context)
+		}
+	}()
 	if me, ok := e.(*metricsql.MetricExpr); ok {
 		re := &metricsql.RollupExpr{
 			Expr: me,
@@ -950,6 +963,13 @@ func evalRollupFunc(qt *querytracer.Tracer, ec *EvalConfig, funcName string, rf 
 			Err: fmt.Errorf("`@` modifier must return a non-NaN value"),
 		}
 	}
+	// float64(math.MaxInt64) is rounded up to 2^63, hence >= is used for the upper bound.
+	if atMsecs := atValue * 1000; atMsecs >= math.MaxInt64 || atMsecs < math.MinInt64 {
+		return nil, &httpserver.UserReadableError{
+			Err: fmt.Errorf("`@` modifier value=%v must be in the range [%d...%d]; it must be a unix timestamp in seconds, e.g. `@ 1700000000`",
+				atValue, int64(math.MinInt64/1000), int64(math.MaxInt64/1000)),
+		}
+	}
 	atTimestamp := int64(atValue * 1000)
 	ecNew := copyEvalConfig(ec)
 	ecNew.Start = atTimestamp
@@ -980,6 +1000,11 @@ func evalRollupFuncWithoutAt(qt *querytracer.Tracer, ec *EvalConfig, funcName st
 	var offset int64
 	if re.Offset != nil {
 		offset = re.Offset.Duration(ec.Step)
+		if offset > 0 && ec.Start < math.MinInt64+offset || offset < 0 && ec.End > math.MaxInt64+offset {
+			return nil, &httpserver.UserReadableError{
+				Err: fmt.Errorf("offset=%dms at %s moves evaluation timestamps out of int64 range", offset, re.AppendString(nil)),
+			}
+		}
 		ecNew = copyEvalConfig(ecNew)
 		ecNew.Start -= offset
 		ecNew.End -= offset
@@ -993,6 +1018,11 @@ func evalRollupFuncWithoutAt(qt *querytracer.Tracer, ec *EvalConfig, funcName st
 		// in order to obtain expected OHLC results.
 		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/309#issuecomment-582113462
 		step := ecNew.Step
+		if ecNew.End > math.MaxInt64-step || offset < math.MinInt64+step {
+			return nil, &httpserver.UserReadableError{
+				Err: fmt.Errorf("step=%dms and offset=%dms move evaluation timestamps out of int64 range for %s", step, offset, expr.AppendString(nil)),
+			}
+		}
 		ecNew = copyEvalConfig(ecNew)
 		ecNew.Start += step
 		ecNew.End += step
@@ -1068,13 +1098,22 @@ func evalRollupFuncWithSubquery(qt *querytracer.Tracer, ec *EvalConfig, funcName
 		return nil, fmt.Errorf("cannot parse lookbehind window in square brackets at %s: %w", expr.AppendString(nil), err)
 	}
 
+	msi := maxSilenceInterval()
+	if window > math.MaxInt64-step-msi || ec.Start < math.MinInt64+window+step+msi || ec.End > math.MaxInt64-step {
+		return nil, fmt.Errorf("window=%dms and step=%dms in square brackets at %s move evaluation timestamps out of int64 range", window, step, expr.AppendString(nil))
+	}
+
 	ecSQ := copyEvalConfig(ec)
-	ecSQ.Start -= window + step + maxSilenceInterval()
+	ecSQ.Start -= window + step + msi
 	ecSQ.End += step
 	ecSQ.Step = step
 	ecSQ.MaxPointsPerSeries = *maxPointsSubqueryPerTimeseries
+	end := ecSQ.End
 	// unconditionally align start and end args to step for subquery as Prometheus does.
 	ecSQ.Start, ecSQ.End = alignStartEnd(ecSQ.Start, ecSQ.End, ecSQ.Step)
+	if ecSQ.End < end {
+		return nil, fmt.Errorf("step=%dms in square brackets at %s moves evaluation end out of int64 range", step, expr.AppendString(nil))
+	}
 
 	if err := ValidateMaxPointsPerSeries(ecSQ.Start, ecSQ.End, ecSQ.Step, ecSQ.MaxPointsPerSeries); err != nil {
 		return nil, fmt.Errorf("%w; (see -search.maxPointsSubqueryPerTimeseries command-line flag)", err)
@@ -1098,7 +1137,7 @@ func evalRollupFuncWithSubquery(qt *querytracer.Tracer, ec *EvalConfig, funcName
 	tsw := getTimeseriesByWorkerID()
 	defer putTimeseriesByWorkerID(tsw)
 	seriesByWorkerID := tsw.byWorkerID
-	doParallel(tssSQ, func(tsSQ *timeseries, values []float64, timestamps []int64, workerID uint) ([]float64, []int64) {
+	doParallel(ec.Context, tssSQ, func(tsSQ *timeseries, values []float64, timestamps []int64, workerID uint) ([]float64, []int64) {
 		values, timestamps = removeNanValues(values[:0], timestamps[:0], tsSQ.Values, tsSQ.Timestamps)
 		preFunc(values, timestamps)
 		for _, rc := range rcs {
@@ -1115,6 +1154,9 @@ func evalRollupFuncWithSubquery(qt *querytracer.Tracer, ec *EvalConfig, funcName
 		}
 		return values, timestamps
 	})
+	if err := ec.Context.Err(); err != nil {
+		return nil, err
+	}
 	tss := make([]*timeseries, 0, len(tssSQ)*len(rcs))
 	for i := range seriesByWorkerID {
 		tss = append(tss, seriesByWorkerID[i].tss...)
@@ -1143,7 +1185,7 @@ func getKeepMetricNames(expr metricsql.Expr) bool {
 	return false
 }
 
-func doParallel(tss []*timeseries, f func(ts *timeseries, values []float64, timestamps []int64, workerID uint) ([]float64, []int64)) {
+func doParallel(ctx context.Context, tss []*timeseries, f func(ts *timeseries, values []float64, timestamps []int64, workerID uint) ([]float64, []int64)) {
 	workers := min(netstorage.MaxWorkers(), len(tss))
 	seriesPerWorker := (len(tss) + workers - 1) / workers
 	workChs := make([]chan *timeseries, workers)
@@ -1164,6 +1206,9 @@ func doParallel(tss []*timeseries, f func(ts *timeseries, values []float64, time
 			var tmpValues []float64
 			var tmpTimestamps []int64
 			for ts := range workChs[workerID] {
+				if ctx.Err() != nil {
+					return
+				}
 				tmpValues, tmpTimestamps = f(ts, tmpValues, tmpTimestamps, uint(workerID))
 			}
 		})
@@ -1753,6 +1798,11 @@ func evalRollupFuncWithMetricExpr(qt *querytracer.Tracer, ec *EvalConfig, funcNa
 	}
 	if me.IsEmpty() {
 		return evalNumber(ec, nan), nil
+	}
+	if ec.Start < math.MinInt64+max(window, ec.Step)+maxSilenceInterval() {
+		return nil, &httpserver.UserReadableError{
+			Err: fmt.Errorf("window=%dms in square brackets at %s moves evaluation timestamps out of int64 range", window, expr.AppendString(nil)),
+		}
 	}
 
 	if ec.Start == ec.End {

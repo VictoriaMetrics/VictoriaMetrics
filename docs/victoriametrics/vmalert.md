@@ -83,7 +83,7 @@ Then run `vmalert`:
     -external.label=replica=a                # Multiple external labels may be set
 ```
 
-> _To validate the syntax of configured rules simply run vmalert with `-rule` and `-dryRun` cmd-line flags._
+> _To validate configured rules, including expressions and templates, run vmalert with `-rule` and `-dryRun` cmd-line flags._
 
 Note there's a separate `-remoteWrite.url` command-line flag to allow writing results of
 alerting/recording rules into a different storage than the initial data that's

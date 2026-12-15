@@ -28,6 +28,7 @@ aliases:
 
 ## Non-goals
 
+1. Replacing your brain with AI. See [our AI policy](https://docs.victoriametrics.com/victoriametrics/contributing/#ai-policy).
 1. Convincing people to use VictoriaMetrics products when there are better suited solutions exist for their tasks,
    since users will become angry at VictoriaMetrics after they discover better solutions.
 1. Breaking links to [VictoriaMetrics docs](https://docs.victoriametrics.com/victoriametrics/), since users will be unhappy seeing 404 page

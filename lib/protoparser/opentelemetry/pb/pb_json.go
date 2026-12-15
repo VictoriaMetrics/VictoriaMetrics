@@ -95,6 +95,10 @@ func decodeAnyValueToJSON(src []byte, a *fastjson.Arena, fb *fmtBuffer) (*fastjs
 			if !ok {
 				return nil, fmt.Errorf("cannot read DoubleValue")
 			}
+			// json doesn't support NaN and Inf float values.
+			if math.IsNaN(doubleValue) || math.IsInf(doubleValue, 0) {
+				return a.NewString(fb.formatFloat(doubleValue)), nil
+			}
 			return a.NewNumberFloat64(doubleValue), nil
 		case 5:
 			data, ok := fc.MessageData()

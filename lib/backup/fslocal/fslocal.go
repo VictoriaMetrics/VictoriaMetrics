@@ -1,6 +1,7 @@
 package fslocal
 
 import (
+	"crypto/md5"
 	"fmt"
 	"io"
 	"os"
@@ -93,17 +94,37 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 		offset := uint64(0)
 		for offset < size {
 			n := min(size-offset, common.MaxPartSize)
-			parts = append(parts, common.Part{
+			p := common.Part{
 				Path:       path,
 				FileSize:   size,
 				Offset:     offset,
 				Size:       n,
 				ActualSize: n,
-			})
+			}
+			if p.IsMutable() {
+				p.MD5, err = calcMD5(file)
+				if err != nil {
+					return nil, err
+				}
+			}
+			parts = append(parts, p)
 			offset += n
 		}
 	}
 	return parts, nil
+}
+
+func calcMD5(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open %q for hashing: %w", path, err)
+	}
+	defer f.Close()
+	h := md5.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return nil, fmt.Errorf("cannot read %q for hashing: %w", path, err)
+	}
+	return h.Sum(nil), nil
 }
 
 // NewReadCloser returns io.ReadCloser for the given part p located in fs.

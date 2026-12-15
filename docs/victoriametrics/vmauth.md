@@ -573,7 +573,7 @@ The following placeholders are supported:
 | `{{.LogsExtraFilters}}`       | `logs_extra_filters` string array                       |
 | `{{.LogsExtraStreamFilters}}` | `logs_extra_stream_filters` string array                |
 
-Multiple `metrics_extra_filters` items are merged with `and` logic {{% available_from "#" %}} (previously `or`), so a time series is selected only if it matches all of them.
+Multiple `metrics_extra_filters` items are merged with `and` logic {{% available_from "v1.158.0" %}} (previously `or`), so a time series is selected only if it matches all of them.
 To select time series matching any of several filters, put them into a single item separated by [`or`](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering-by-multiple-or-filters),
 e.g. `["{team=\"a\" or team=\"b\"}"]`.
 
@@ -1784,7 +1784,7 @@ To enable TLS on the public listener while keeping the internal listener non-TLS
       url_prefix: "http://127.0.0.1:9999/"
     ```
 
-1. When `vmauth` routes [multitenant](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#multitenant-reads) requests to older `vmselect` versions, you must explicitly set both `extra_filters` and `extra_filters[]` in `url_prefix`. Otherwise, a client can supply its own `extra_filters` or `extra_filters[]` values and bypass the tenant restriction, because these versions merge the filters with `OR` logic. Starting from {{% available_from "#" %}}, `vmselect` merges the filters with `AND` logic, so client-supplied `extra_filters` can only narrow down the tenant restriction.
+1. When `vmauth` routes [multitenant](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#multitenant-reads) requests to older `vmselect` versions, you must explicitly set both `extra_filters` and `extra_filters[]` in `url_prefix`. Otherwise, a client can supply its own `extra_filters` or `extra_filters[]` values and bypass the tenant restriction, because these versions merge the filters with `OR` logic. Starting from {{% available_from "v1.158.0" %}}, `vmselect` merges the filters with `AND` logic, so client-supplied `extra_filters` can only narrow down the tenant restriction.
 
     ```yaml
     unauthorized_user:
