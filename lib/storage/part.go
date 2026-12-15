@@ -1,15 +1,18 @@
 package storage
 
 import (
+	"path"
 	"path/filepath"
 	"sync"
 	"unsafe"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/blockcache"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/filestream"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 )
 
 var ibCache = blockcache.NewCache(getMaxIndexBlocksCacheSize)
@@ -82,6 +85,54 @@ func mustOpenFilePart(path string) *part {
 
 	size := timestampsSize + valuesSize + indexSize + metaindexSize
 	return newPart(&ph, path, size, metaindexFile, timestampsFile, valuesFile, indexFile)
+}
+
+// mustOpenRemotePart opens the part stored at partPath in objFS.
+//
+// files must contain sizes of the files in the parent directory of partPath.
+func mustOpenRemotePart(objFS objectstorage.FS, partsFile string, partPath string, files map[string]uint64) *part {
+	partName := filepath.Base(partPath)
+	for _, filename := range []string{metadataFilename, metaindexFilename, timestampsFilename, valuesFilename, indexFilename} {
+		if _, ok := files[path.Join(partName, filename)]; !ok {
+			logger.Panicf("FATAL: part %q is listed in %q, but its file %q is missing in object storage; "+
+				"ensure the object storage contents isn't corrupted; remove %q from %q in order to restore access to the remaining data; "+
+				"then remove the -offload.cache.path directory (default is <-storageDataPath>/cache/objectstorage), since it may contain the previous copy of the edited file",
+				objFS.GetPath(partPath), objFS.GetPath(partsFile), filename, partName, objFS.GetPath(partsFile))
+		}
+	}
+
+	var ph partHeader
+	metadataPath := path.Join(partPath, metadataFilename)
+	metadataFile, err := objFS.ReadFile(metadataPath)
+	if err != nil {
+		logger.Panicf("FATAL: cannot open metadata file %q: %s", objFS.GetPath(metadataPath), err)
+	}
+	ph.mustUnmarshalJSON(metadataFile, objFS.GetPath(partPath))
+
+	metaindexPath := path.Join(partPath, metaindexFilename)
+	metaindexFile, err := objFS.ReadFile(metaindexPath)
+	if err != nil {
+		logger.Panicf("FATAL: cannot open metaindex file %q: %s", objFS.GetPath(metaindexPath), err)
+	}
+	metaindexSize := uint64(len(metaindexFile))
+	bb := &bytesutil.ByteBuffer{B: metaindexFile}
+	metaindexReader := bb.NewReader()
+
+	timestampsPath := path.Join(partPath, timestampsFilename)
+	valuesPath := path.Join(partPath, valuesFilename)
+	indexPath := path.Join(partPath, indexFilename)
+
+	timestampsReader := objectstorage.NewReaderAt(objFS, timestampsPath)
+	valuesReader := objectstorage.NewReaderAt(objFS, valuesPath)
+	indexReader := objectstorage.NewReaderAt(objFS, indexPath)
+
+	timestampsSize := files[path.Join(partName, timestampsFilename)]
+	valuesSize := files[path.Join(partName, valuesFilename)]
+	indexSize := files[path.Join(partName, indexFilename)]
+	size := timestampsSize + valuesSize + indexSize + metaindexSize
+
+	p := newPart(&ph, partPath, size, metaindexReader, timestampsReader, valuesReader, indexReader)
+	return p
 }
 
 // newPart returns new part initialized with the given arguments.
