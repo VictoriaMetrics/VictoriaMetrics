@@ -15,6 +15,11 @@ aliases:
 - /quick-start/index.html
 - /quick-start/
 ---
+
+This page helps you get started with VictoriaMetrics to collect and query time series data.
+If you are new to VictoriaMetrics, we recommend reading the [Key Concepts](https://docs.victoriametrics.com/victoriametrics/keyconcepts/) section first. If you're new to Observability, we recommend going through the interactive course [Observability 101: Metrics
+](https://labs.iximiuz.com/courses/observability-101) at [Iximiuz Labs](https://docs.victoriametrics.com/playgrounds/#iximiuz-labs-playgrounds).
+
 There are two ways to get started with VictoriaMetrics:
 
 * [Try it locally](https://docs.victoriametrics.com/victoriametrics/quick-start/#try-it-locally) - if you just want to see how VictoriaMetrics works,

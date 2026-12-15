@@ -893,7 +893,7 @@ func TestGroup_Restore(t *testing.T) {
 		}, 0)
 
 	// one active alert with state restore
-	ts := time.Now().Truncate(time.Hour)
+	ts := time.Now().Add(-2 * time.Minute).Truncate(time.Second)
 	fqr.Set("foo", metricWithValueAndLabels(t, 0, "__name__", "foo"))
 	fqr.Set(`ALERTS_FOR_STATE{alertgroup="TestRestore",alertname="foo"}`,
 		stateMetric("foo", ts))
@@ -908,7 +908,6 @@ func TestGroup_Restore(t *testing.T) {
 		}, 1)
 
 	// one rule, two active alerts, one with state restored
-	ts = time.Now().Truncate(time.Hour)
 	fqr.Set("foo",
 		metricWithValueAndLabels(t, 0, "__name__", "foo", "env", "prod"),
 		metricWithValueAndLabels(t, 0, "__name__", "foo", "env", "dev"))
@@ -933,7 +932,6 @@ func TestGroup_Restore(t *testing.T) {
 		}, 1)
 
 	// two rules, two active alerts, one with state restored
-	ts = time.Now().Truncate(time.Hour)
 	fqr.Set("foo", metricWithValueAndLabels(t, 0, "__name__", "foo"))
 	fqr.Set("bar", metricWithValueAndLabels(t, 0, "__name__", "bar"))
 	fqr.Set(`ALERTS_FOR_STATE{alertgroup="TestRestore",alertname="bar"}`,
@@ -957,7 +955,6 @@ func TestGroup_Restore(t *testing.T) {
 		}, 1)
 
 	// two rules, two active alerts, two with state restored
-	ts = time.Now().Truncate(time.Hour)
 	fqr.Set("foo", metricWithValueAndLabels(t, 0, "__name__", "foo"))
 	fqr.Set("bar", metricWithValueAndLabels(t, 0, "__name__", "bar"))
 	fqr.Set(`ALERTS_FOR_STATE{alertgroup="TestRestore",alertname="foo"}`,
@@ -983,7 +980,6 @@ func TestGroup_Restore(t *testing.T) {
 		}, 1)
 
 	// one active alert but wrong state restore
-	ts = time.Now().Truncate(time.Hour)
 	fqr.Set("foo", metricWithValueAndLabels(t, 0, "__name__", "foo"))
 	fqr.Set(`ALERTS_FOR_STATE{alertname="bar",alertgroup="TestRestore"}`,
 		stateMetric("wrong alert", ts))
@@ -998,7 +994,6 @@ func TestGroup_Restore(t *testing.T) {
 		}, 0)
 
 	// one active alert with labels
-	ts = time.Now().Truncate(time.Hour)
 	fqr.Set("foo", metricWithValueAndLabels(t, 0, "__name__", "foo"))
 	fqr.Set(`ALERTS_FOR_STATE{alertgroup="TestRestore",alertname="foo",env="dev"}`,
 		stateMetric("foo", ts, "env", "dev"))
@@ -1013,7 +1008,6 @@ func TestGroup_Restore(t *testing.T) {
 		}, 1)
 
 	// one active alert with restore labels mismatch
-	ts = time.Now().Truncate(time.Hour)
 	fqr.Set("foo", metricWithValueAndLabels(t, 0, "__name__", "foo"))
 	fqr.Set(`ALERTS_FOR_STATE{alertgroup="TestRestore",alertname="foo",env="dev"}`,
 		stateMetric("foo", ts, "env", "dev", "team", "foo"))
@@ -1028,7 +1022,6 @@ func TestGroup_Restore(t *testing.T) {
 		}, 0)
 
 	// two active alerts with dynamic labels and restore
-	ts = time.Now().Truncate(time.Hour)
 	fqr.Set(`ALERTS_FOR_STATE{alertgroup="TestRestore",alertname="foo"}`,
 		stateMetric("foo", ts, "env", "dev"),
 		stateMetric("foo", ts.Add(time.Second), "env", "prod"))

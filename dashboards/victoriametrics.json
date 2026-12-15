@@ -189,7 +189,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -261,7 +261,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -333,7 +333,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -405,7 +405,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -475,7 +475,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -547,7 +547,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -619,7 +619,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -691,7 +691,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -791,7 +791,7 @@
           }
         ]
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -807,6 +807,7 @@
           "refId": "A"
         }
       ],
+      "title": "",
       "type": "table"
     },
     {
@@ -898,7 +899,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -1019,7 +1020,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -1128,7 +1129,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -1244,7 +1245,7 @@
           "sort": "none"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -1354,7 +1355,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -1461,7 +1462,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.3.0",
       "targets": [
         {
           "datasource": {
@@ -1577,7 +1578,7 @@
           "sort": "none"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.3.0",
       "targets": [
         {
           "datasource": {
@@ -1685,7 +1686,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 180
+            "y": 31
           },
           "id": 112,
           "options": {
@@ -1800,7 +1801,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 180
+            "y": 31
           },
           "id": 114,
           "options": {
@@ -1918,7 +1919,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 188
+            "y": 39
           },
           "id": 123,
           "options": {
@@ -2025,7 +2026,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 188
+            "y": 39
           },
           "id": 134,
           "options": {
@@ -2168,7 +2169,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 196
+            "y": 47
           },
           "id": 44,
           "options": {
@@ -2349,7 +2350,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 196
+            "y": 47
           },
           "id": 57,
           "options": {
@@ -2472,7 +2473,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 204
+            "y": 55
           },
           "id": 135,
           "options": {
@@ -2609,7 +2610,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 204
+            "y": 55
           },
           "id": 76,
           "options": {
@@ -2751,7 +2752,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 212
+            "y": 63
           },
           "id": 142,
           "options": {
@@ -2875,7 +2876,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 212
+            "y": 63
           },
           "id": 124,
           "options": {
@@ -3000,7 +3001,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 220
+            "y": 71
           },
           "id": 47,
           "options": {
@@ -3107,7 +3108,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 220
+            "y": 71
           },
           "id": 136,
           "options": {
@@ -3232,7 +3233,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 228
+            "y": 79
           },
           "id": 143,
           "options": {
@@ -3343,7 +3344,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 228
+            "y": 79
           },
           "id": 37,
           "options": {
@@ -3453,7 +3454,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 236
+            "y": 87
           },
           "id": 125,
           "options": {
@@ -3561,7 +3562,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 236
+            "y": 87
           },
           "id": 49,
           "options": {
@@ -3668,7 +3669,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 244
+            "y": 95
           },
           "id": 133,
           "options": {
@@ -3778,7 +3779,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 244
+            "y": 95
           },
           "id": 128,
           "options": {
@@ -3899,7 +3900,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 252
+            "y": 103
           },
           "id": 127,
           "options": {
@@ -4036,7 +4037,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 96
+            "y": 32
           },
           "id": 66,
           "options": {
@@ -4158,7 +4159,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 96
+            "y": 32
           },
           "id": 68,
           "options": {
@@ -4269,7 +4270,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 104
+            "y": 40
           },
           "id": 116,
           "options": {
@@ -4379,7 +4380,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 104
+            "y": 40
           },
           "id": 60,
           "options": {
@@ -4418,194 +4419,6 @@
             }
           ],
           "title": "Slow queries rate",
-          "type": "timeseries"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "$ds"
-          },
-          "description": "Shows the percentage of missed cache requests by cache type\n\nThe lower the better.\n\nRed color means that cache's memory usage is at least 95% of its limit. Green means it is below 95%. Gray means usage is unavailable.\n\nIf misses remain high for long time period and the cache is near its limit (colored red), then it is likely more memory is required for this level of workload. Cache's memory limit depends on memory available to VictoriaMetrics component, so increasing the memory limit will automatically increase cache capacity. \n\nIf misses remain high for long time period and cache hasn't reached its limit (colored green), then it could be that workload is changing too frequently (high churn rate, unique read queries) or is inconsistent enough for caches to expire.\n\nSee more about [caches in VictoriaMetrics](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#cache-tuning).",
-          "fieldConfig": {
-            "defaults": {
-              "color": {
-                "mode": "palette-classic"
-              },
-              "custom": {
-                "axisBorderShow": false,
-                "axisCenteredZero": false,
-                "axisColorMode": "text",
-                "axisLabel": "",
-                "axisPlacement": "auto",
-                "barAlignment": 0,
-                "barWidthFactor": 0.6,
-                "drawStyle": "line",
-                "fillOpacity": 0,
-                "gradientMode": "none",
-                "hideFrom": {
-                  "legend": false,
-                  "tooltip": false,
-                  "viz": false
-                },
-                "insertNulls": false,
-                "lineInterpolation": "linear",
-                "lineWidth": 1,
-                "pointSize": 5,
-                "scaleDistribution": {
-                  "type": "linear"
-                },
-                "showPoints": "never",
-                "showValues": false,
-                "spanNulls": false,
-                "stacking": {
-                  "group": "A",
-                  "mode": "none"
-                },
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
-              },
-              "links": [],
-              "mappings": [],
-              "max": 1,
-              "min": 0,
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": 0
-                  }
-                ]
-              },
-              "unit": "percentunit"
-            },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byFrameRefID",
-                  "options": "A"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "red",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byFrameRefID",
-                  "options": "B"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "green",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              },
-              {
-                "matcher": {
-                  "id": "byFrameRefID",
-                  "options": "C"
-                },
-                "properties": [
-                  {
-                    "id": "color",
-                    "value": {
-                      "fixedColor": "gray",
-                      "mode": "fixed"
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          "gridPos": {
-            "h": 9,
-            "w": 12,
-            "x": 0,
-            "y": 112
-          },
-          "id": 160,
-          "options": {
-            "legend": {
-              "calcs": [
-                "mean",
-                "lastNotNull",
-                "max"
-              ],
-              "displayMode": "table",
-              "placement": "bottom",
-              "showLegend": true,
-              "sortBy": "Last *",
-              "sortDesc": true
-            },
-            "tooltip": {
-              "hideZeros": false,
-              "mode": "multi",
-              "sort": "desc"
-            }
-          },
-          "pluginVersion": "12.2.0",
-          "targets": [
-            {
-              "datasource": {
-                "type": "prometheus",
-                "uid": "$ds"
-              },
-              "editorMode": "code",
-              "exemplar": true,
-              "expr": "max(\n    (\n        rate(vm_cache_misses_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])\n        /\n        rate(vm_cache_requests_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])\n    )\n    and\n    (\n        vm_cache_size_bytes{job=~\"$job\", instance=~\"$instance\"}\n        /\n        (vm_cache_size_max_bytes{job=~\"$job\", instance=~\"$instance\"} > 0)\n        >= 0.95\n    )\n) by(type)",
-              "format": "time_series",
-              "hide": false,
-              "interval": "",
-              "intervalFactor": 1,
-              "legendFormat": "{{type}}",
-              "range": true,
-              "refId": "A"
-            },
-            {
-              "datasource": {
-                "type": "prometheus",
-                "uid": "$ds"
-              },
-              "editorMode": "code",
-              "exemplar": true,
-              "expr": "max(\n    (\n        rate(vm_cache_misses_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])\n        /\n        rate(vm_cache_requests_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])\n    )\n    and\n    (\n        vm_cache_size_bytes{job=~\"$job\", instance=~\"$instance\"}\n        /\n        (vm_cache_size_max_bytes{job=~\"$job\", instance=~\"$instance\"} > 0)\n        < 0.95\n    )\n) by(type)",
-              "format": "time_series",
-              "hide": false,
-              "interval": "",
-              "intervalFactor": 1,
-              "legendFormat": "{{type}}",
-              "range": true,
-              "refId": "B"
-            },
-            {
-              "datasource": {
-                "type": "prometheus",
-                "uid": "$ds"
-              },
-              "editorMode": "code",
-              "exemplar": true,
-              "expr": "max(\n    (\n        rate(vm_cache_misses_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])\n        /\n        rate(vm_cache_requests_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])\n    )\n    unless\n    (\n        vm_cache_size_bytes{job=~\"$job\", instance=~\"$instance\"}\n        /\n        (vm_cache_size_max_bytes{job=~\"$job\", instance=~\"$instance\"} > 0)\n    )\n) by(type)",
-              "format": "time_series",
-              "hide": false,
-              "interval": "",
-              "intervalFactor": 1,
-              "legendFormat": "{{type}} (capacity unknown)",
-              "range": true,
-              "refId": "C"
-            }
-          ],
-          "title": "Cache miss ratio ($instance)",
           "type": "timeseries"
         },
         {
@@ -4674,8 +4487,8 @@
           "gridPos": {
             "h": 9,
             "w": 12,
-            "x": 12,
-            "y": 112
+            "x": 0,
+            "y": 48
           },
           "id": 90,
           "options": {
@@ -4714,6 +4527,119 @@
             }
           ],
           "title": "Cache usage % by type",
+          "type": "timeseries"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$ds"
+          },
+          "description": "Shows cache miss ratio.\n\n**Lower is better.**",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "axisBorderShow": false,
+                "axisCenteredZero": false,
+                "axisColorMode": "text",
+                "axisLabel": "",
+                "axisPlacement": "auto",
+                "barAlignment": 0,
+                "barWidthFactor": 0.6,
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "insertNulls": false,
+                "lineInterpolation": "linear",
+                "lineWidth": 1,
+                "pointSize": 5,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "showPoints": "never",
+                "showValues": false,
+                "spanNulls": false,
+                "stacking": {
+                  "group": "A",
+                  "mode": "none"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "links": [],
+              "mappings": [],
+              "max": 1,
+              "min": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": 0
+                  },
+                  {
+                    "color": "red",
+                    "value": 80
+                  }
+                ]
+              },
+              "unit": "percentunit"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 9,
+            "w": 12,
+            "x": 12,
+            "y": 48
+          },
+          "id": 118,
+          "options": {
+            "legend": {
+              "calcs": [
+                "mean",
+                "lastNotNull",
+                "max"
+              ],
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": true,
+              "sortBy": "Last *",
+              "sortDesc": true
+            },
+            "tooltip": {
+              "hideZeros": false,
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "pluginVersion": "12.2.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "$ds"
+              },
+              "editorMode": "code",
+              "exemplar": false,
+              "expr": "max(\n    rate(vm_cache_misses_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])\n    /\n    rate(vm_cache_requests_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])\n) by (type)",
+              "format": "time_series",
+              "interval": "",
+              "intervalFactor": 1,
+              "legendFormat": "__auto",
+              "range": true,
+              "refId": "A"
+            }
+          ],
+          "title": "Cache miss ratio ($instance)",
           "type": "timeseries"
         },
         {
@@ -4783,7 +4709,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 121
+            "y": 57
           },
           "id": 131,
           "options": {
@@ -4905,7 +4831,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 121
+            "y": 57
           },
           "id": 132,
           "links": [
@@ -5033,7 +4959,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 129
+            "y": 65
           },
           "id": 126,
           "options": {
@@ -5132,7 +5058,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 129
+            "y": 65
           },
           "id": 129,
           "options": {
@@ -5243,7 +5169,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 137
+            "y": 73
           },
           "id": 137,
           "options": {
@@ -5268,7 +5194,7 @@
             {
               "datasource": {
                 "type": "prometheus",
-                "uid": "$ds"
+                "uid": "${ds}"
               },
               "editorMode": "code",
               "expr": "sum(rate(process_major_pagefaults_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])) by (job) > 0",
@@ -5345,7 +5271,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 137
+            "y": 81
           },
           "id": 159,
           "options": {
@@ -5467,7 +5393,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 182
+            "y": 33
           },
           "id": 10,
           "options": {
@@ -5583,7 +5509,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 182
+            "y": 33
           },
           "id": 73,
           "options": {
@@ -5708,7 +5634,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 190
+            "y": 41
           },
           "id": 144,
           "links": [
@@ -5855,7 +5781,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 190
+            "y": 41
           },
           "id": 34,
           "options": {
@@ -5979,7 +5905,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 198
+            "y": 49
           },
           "id": 62,
           "options": {
@@ -6086,7 +6012,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 198
+            "y": 49
           },
           "id": 64,
           "options": {
@@ -6200,7 +6126,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 206
+            "y": 57
           },
           "id": 145,
           "options": {
@@ -6335,7 +6261,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 206
+            "y": 57
           },
           "id": 36,
           "options": {
@@ -6460,7 +6386,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 214
+            "y": 65
           },
           "id": 146,
           "options": {
@@ -6583,7 +6509,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 214
+            "y": 65
           },
           "id": 53,
           "options": {
@@ -6739,7 +6665,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 222
+            "y": 73
           },
           "id": 30,
           "options": {
@@ -6881,7 +6807,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 222
+            "y": 73
           },
           "id": 147,
           "options": {
@@ -7004,7 +6930,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 230
+            "y": 81
           },
           "id": 58,
           "options": {
@@ -7115,7 +7041,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 230
+            "y": 81
           },
           "id": 103,
           "options": {
@@ -7243,7 +7169,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 238
+            "y": 89
           },
           "id": 59,
           "options": {
@@ -7365,7 +7291,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 238
+            "y": 89
           },
           "id": 105,
           "options": {
@@ -7477,7 +7403,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 246
+            "y": 97
           },
           "id": 99,
           "options": {
@@ -7589,7 +7515,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 246
+            "y": 97
           },
           "id": 122,
           "options": {
@@ -7698,7 +7624,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 254
+            "y": 105
           },
           "id": 130,
           "options": {
@@ -7756,7 +7682,7 @@
             "h": 2,
             "w": 17,
             "x": 0,
-            "y": 576
+            "y": 427
           },
           "id": 139,
           "options": {
@@ -7776,7 +7702,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "$ds"
+            "uid": "${ds}"
           },
           "description": "Major page faults occur when required data is not in physical memory and must be loaded from disk (storage or swap). It usually happens with:\n- insufficient physical memory\n- active use of swap space\n- file mapping access\n\nIt may cause significant performance slowdown if sustained high.\n\nPossible workaround:\n- Extend RAM to scale up\n- Reduce swap usage by adjusting vm.swappiness",
           "fieldConfig": {
@@ -7840,7 +7766,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 578
+            "y": 429
           },
           "id": 140,
           "options": {
@@ -7880,7 +7806,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "$ds"
+            "uid": "${ds}"
           },
           "description": "This panel breaks down memory usage by type. It’s intended for inspecting a single instance.\n\nHow to use:\n- Start from the high-level RSS panel.\n- Identify an instance with unexpected or abnormal memory growth.\n- Filter to that instance to inspect the detailed breakdown.\n\nInterpretation\n- A steadily rising Go Heap usually indicates a memory leak. Collect pprof memory profile.\n- A growing Go Stack commonly points to a goroutine leak.",
           "fieldConfig": {
@@ -7945,7 +7871,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 578
+            "y": 429
           },
           "id": 141,
           "options": {
@@ -8107,7 +8033,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 586
+            "y": 437
           },
           "id": 148,
           "options": {
@@ -8213,7 +8139,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 586
+            "y": 437
           },
           "id": 149,
           "options": {
@@ -8323,7 +8249,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 594
+            "y": 445
           },
           "id": 150,
           "options": {
@@ -8429,7 +8355,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 594
+            "y": 445
           },
           "id": 151,
           "options": {
@@ -8536,7 +8462,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 602
+            "y": 453
           },
           "id": 152,
           "options": {
@@ -8655,7 +8581,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 602
+            "y": 453
           },
           "id": 153,
           "options": {
@@ -8771,7 +8697,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 610
+            "y": 461
           },
           "id": 154,
           "options": {
@@ -8819,6 +8745,7 @@
       "type": "row"
     }
   ],
+  "preload": false,
   "refresh": "",
   "schemaVersion": 42,
   "tags": [
@@ -8827,7 +8754,10 @@
   "templating": {
     "list": [
       {
-        "current": {},
+        "current": {
+          "text": "prometheus",
+          "value": "P1809F7CD0C75ACF3"
+        },
         "includeAll": false,
         "name": "ds",
         "options": [],
@@ -8837,7 +8767,10 @@
         "type": "datasource"
       },
       {
-        "current": {},
+        "current": {
+          "text": "vmsingle-homelab",
+          "value": "vmsingle-homelab"
+        },
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -8852,10 +8785,14 @@
         },
         "refresh": 1,
         "regex": "",
+        "regexApplyTo": "value",
         "type": "query"
       },
       {
-        "current": {},
+        "current": {
+          "text": "v1.132.0",
+          "value": "v1.132.0"
+        },
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -8871,12 +8808,16 @@
         },
         "refresh": 1,
         "regex": "/.*-(?:tags|heads)-(.*)-(?:0|dirty)-.*/",
+        "regexApplyTo": "value",
         "sort": 2,
         "type": "query"
       },
       {
         "allValue": ".*",
-        "current": {},
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -8892,6 +8833,7 @@
         },
         "refresh": 1,
         "regex": "",
+        "regexApplyTo": "value",
         "type": "query"
       },
       {

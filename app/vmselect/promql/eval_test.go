@@ -1,6 +1,7 @@
 package promql
 
 import (
+	"math"
 	"reflect"
 	"testing"
 
@@ -65,6 +66,12 @@ func TestValidateMaxPointsPerSeriesFailure(t *testing.T) {
 	f(0, 1, 1, 0)
 	f(0, 1, 1, 1)
 	f(1659962171908, 1659966077742, 5000, 700)
+	// negative step
+	f(0, 1, -1, 10)
+	// end-start overflows int64
+	f(math.MinInt64, math.MaxInt64, 1000, 10)
+	// start exceeds end
+	f(1, 0, 1, 10)
 }
 
 func TestValidateMaxPointsPerSeriesSuccess(t *testing.T) {

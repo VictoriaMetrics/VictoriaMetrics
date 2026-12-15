@@ -574,13 +574,15 @@ func aggrFuncCountValues(afa *aggrFuncArg) ([]*timeseries, error) {
 	}
 
 	// Remove dstLabel from grouping like Prometheus does.
-	modifier := &afa.ae.Modifier
+	// Make a copy of Modifier to prevent modify of cached expr at parsePromQLWithCache.
+	modifier := metricsql.ModifierExpr{Op: afa.ae.Modifier.Op}
 	switch strings.ToLower(modifier.Op) {
 	case "without":
+		modifier.Args = append([]string{}, afa.ae.Modifier.Args...)
 		modifier.Args = append(modifier.Args, dstLabel)
 	case "by":
-		dstArgs := modifier.Args[:0]
-		for _, arg := range modifier.Args {
+		dstArgs := make([]string, 0, len(afa.ae.Modifier.Args))
+		for _, arg := range afa.ae.Modifier.Args {
 			if arg == dstLabel {
 				continue
 			}
@@ -588,7 +590,7 @@ func aggrFuncCountValues(afa *aggrFuncArg) ([]*timeseries, error) {
 		}
 		modifier.Args = dstArgs
 	default:
-		// Do nothing
+		modifier.Args = afa.ae.Modifier.Args
 	}
 
 	afe := func(tss []*timeseries, _ *metricsql.ModifierExpr) ([]*timeseries, error) {
@@ -628,10 +630,10 @@ func aggrFuncCountValues(afa *aggrFuncArg) ([]*timeseries, error) {
 		return rvs, nil
 	}
 
-	m := aggrPrepareSeries(args[1], &afa.ae.Modifier, afa.ae.Limit, false)
+	m := aggrPrepareSeries(args[1], &modifier, afa.ae.Limit, false)
 	rvs := make([]*timeseries, 0, len(m))
 	for _, tssl := range m {
-		rv, err := afe(tssl.tss, modifier)
+		rv, err := afe(tssl.tss, &modifier)
 		if err != nil {
 			return nil, err
 		}

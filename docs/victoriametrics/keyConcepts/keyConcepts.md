@@ -7,6 +7,13 @@ sitemap:
   disable: true
 ---
 
+This page describes the concepts of VictoriaMetrics [data model](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#data-model), [metric types](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#types-of-metrics), [querying](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#query-data) and [ingesting data](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#write-data).
+
+If you want to learn more about Observability concepts, go through the interactive course [Observability 101: Metrics
+](https://labs.iximiuz.com/courses/observability-101) at [Iximiuz Labs](https://docs.victoriametrics.com/playgrounds/#iximiuz-labs-playgrounds). They also have interactive [learning-by-doing resources for VictoriaMetrics](https://labs.iximiuz.com/v/victoriametrics).
+
+To quick-start with VictoriaMetrics, follow the [Quick Start](https://docs.victoriametrics.com/victoriametrics/quick-start/) guide or check other how-to guides [here](https://docs.victoriametrics.com/guides/).
+
 ## Data model
 
 ### What is a metric

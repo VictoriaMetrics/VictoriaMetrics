@@ -1,6 +1,7 @@
 package regexutil
 
 import (
+	"fmt"
 	"regexp"
 	"regexp/syntax"
 	"strings"
@@ -64,10 +65,11 @@ func NewRegex(expr string) (*Regex, error) {
 	if len(prefix) > 0 {
 		suffixAnchored = "^(?:" + suffix + ")"
 	}
-	// The suffixAnchored must be properly compiled, since it has been already checked above.
-	// Otherwise it is a bug, which must be fixed.
-	suffixRe := regexp.MustCompile(suffixAnchored)
-
+	// Anchoring may produce an invalid regexp, e.g. when it exceeds the parser nesting limit.
+	suffixRe, err := regexp.Compile(suffixAnchored)
+	if err != nil {
+		return nil, fmt.Errorf("cannot compile regexp %q after anchoring: %w", expr, err)
+	}
 	r := &Regex{
 		exprStr:         expr,
 		prefix:          prefix,

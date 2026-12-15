@@ -65,12 +65,24 @@ func TestExecSuccess(t *testing.T) {
 			MaxSeries:          1000,
 			RoundDigits:        100,
 		}
+		parsedExpr, err := parsePromQLWithCache(q)
+		if err != nil {
+			t.Fatalf("cannot parse query: %s", err)
+		}
+		originExprStr := string(parsedExpr.AppendString(nil))
+
 		for range 5 {
 			result, err := Exec(nil, ec, q, false)
 			if err != nil {
 				t.Fatalf(`unexpected error when executing %q: %s`, q, err)
 			}
 			testResultsEqual(t, result, resultExpected)
+
+			// make sure that Exec doesn't modify originally parsed Expr.
+			afterExprStr := string(parsedExpr.AppendString(nil))
+			if originExprStr != afterExprStr {
+				t.Fatalf("unexpected modified metricsql.Expr after Exec, \nwant:\n%s\ngot:\n%s", originExprStr, afterExprStr)
+			}
 		}
 	}
 
@@ -1771,6 +1783,84 @@ func TestExecSuccess(t *testing.T) {
 		resultExpected := []netstorage.Result{r}
 		f(q, resultExpected)
 	})
+	t.Run(`label_uppercase(missing_label_after_label_del)`, func(t *testing.T) {
+		t.Parallel()
+		q := `label_uppercase(
+			label_del(label_set(time(), "a", "x", "b", "yy"), "a"),
+			"c"
+		)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1000, 1200, 1400, 1600, 1800, 2000},
+			Timestamps: timestampsExpected,
+		}
+		r.MetricName.Tags = []storage.Tag{{
+			Key:   []byte("b"),
+			Value: []byte("yy"),
+		}}
+		resultExpected := []netstorage.Result{r}
+		f(q, resultExpected)
+	})
+	t.Run(`label_lowercase(missing_label_after_aggr)`, func(t *testing.T) {
+		t.Parallel()
+		q := `label_lowercase(
+			sum(label_set(time(), "instance", "host1", "job", "Node")) by (job),
+			"env"
+		)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1000, 1200, 1400, 1600, 1800, 2000},
+			Timestamps: timestampsExpected,
+		}
+		r.MetricName.Tags = []storage.Tag{{
+			Key:   []byte("job"),
+			Value: []byte("Node"),
+		}}
+		resultExpected := []netstorage.Result{r}
+		f(q, resultExpected)
+	})
+	t.Run(`label_map(missing_label_after_label_del)`, func(t *testing.T) {
+		t.Parallel()
+		q := `label_map(
+			label_del(label_set(time(), "a", "x", "b", "yy"), "a"),
+			"c", "foo", "bar"
+		)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1000, 1200, 1400, 1600, 1800, 2000},
+			Timestamps: timestampsExpected,
+		}
+		r.MetricName.Tags = []storage.Tag{{
+			Key:   []byte("b"),
+			Value: []byte("yy"),
+		}}
+		resultExpected := []netstorage.Result{r}
+		f(q, resultExpected)
+	})
+	t.Run(`label_map(missing_label_after_aggr)`, func(t *testing.T) {
+		t.Parallel()
+		q := `label_map(
+			sum(label_set(time(), "instance", "host1", "job", "node")) by (job),
+			"env", "", "unknown"
+		)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1000, 1200, 1400, 1600, 1800, 2000},
+			Timestamps: timestampsExpected,
+		}
+		r.MetricName.Tags = []storage.Tag{
+			{
+				Key:   []byte("env"),
+				Value: []byte("unknown"),
+			},
+			{
+				Key:   []byte("job"),
+				Value: []byte("node"),
+			},
+		}
+		resultExpected := []netstorage.Result{r}
+		f(q, resultExpected)
+	})
 	t.Run(`label_copy(new_tag)`, func(t *testing.T) {
 		t.Parallel()
 		q := `label_copy(
@@ -2540,6 +2630,43 @@ func TestExecSuccess(t *testing.T) {
 			Value: []byte("rty"),
 		}}
 		resultExpected := []netstorage.Result{r1, r2, r3}
+		f(q, resultExpected)
+	})
+	t.Run(`label_graphite_group(reordered_groups)`, func(t *testing.T) {
+		t.Parallel()
+		q := `sort(label_graphite_group((
+			alias(1, "foo.bar.baz"),
+			label_set(alias(2, "a.bcdef"), "qwe", "rty"),
+		), 1, 0))`
+		r1 := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1, 1, 1, 1, 1, 1},
+			Timestamps: timestampsExpected,
+		}
+		r1.MetricName.MetricGroup = []byte("bar.foo")
+		r2 := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{2, 2, 2, 2, 2, 2},
+			Timestamps: timestampsExpected,
+		}
+		r2.MetricName.MetricGroup = []byte("bcdef.a")
+		r2.MetricName.Tags = []storage.Tag{{
+			Key:   []byte("qwe"),
+			Value: []byte("rty"),
+		}}
+		resultExpected := []netstorage.Result{r1, r2}
+		f(q, resultExpected)
+	})
+	t.Run(`label_graphite_group(repeated_groups)`, func(t *testing.T) {
+		t.Parallel()
+		q := `label_graphite_group(alias(1, "a.b"), 0, 0, 1)`
+		r := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1, 1, 1, 1, 1, 1},
+			Timestamps: timestampsExpected,
+		}
+		r.MetricName.MetricGroup = []byte("a.a.b")
+		resultExpected := []netstorage.Result{r}
 		f(q, resultExpected)
 	})
 	t.Run(`limit_offset`, func(t *testing.T) {
@@ -10484,7 +10611,6 @@ func TestExecSuccess(t *testing.T) {
 		resultExpected := []netstorage.Result{r1, r2}
 		f(q, resultExpected)
 	})
-
 }
 
 func TestExecError(t *testing.T) {
@@ -10775,6 +10901,25 @@ func TestExecError(t *testing.T) {
 
 	// check ValidateMaxPointsPerSeries after start/end aligment at alignStartEnd.
 	f(`count_over_time(time()[398984ms:7ms])`)
+
+	// Subquery window, step or offset must not move evaluation timestamps out of int64 range.
+	f(`sum_over_time(time()[700000000y:])`)
+	f(`sum_over_time(time()[5m:700000000y])`)
+	f(`sum_over_time(time()[5m:1s] offset 700000000y)`)
+	f(`sum_over_time(time()[1h:1000000s] @ 9223372035354776)`)
+	f(`sum_over_time(time()[700000000y:4611686018427386880ms])`)
+	f(`sum_over_time(time()[9223372036854474752ms:1s])`)
+	f(`sum_over_time(time()[5m:1s] offset -9223372036854774784ms)`)
+	f(`rollup_candlestick(time()[5m:1s] offset -9223372036854773760ms)`)
+	f(`m offset -9223372036854774784ms`)
+	f(`rollup_candlestick(m offset -9223372036854773760ms)`)
+	f(`sum_over_time(rollup_candlestick(m offset -700000000y)[5m:1s] offset 1000000y)`)
+	f(`sum_over_time(time()[5m:-1s])`)
+	f(`m @ 1e300`)
+	f(`m @ -1e300`)
+	f(`time() @ 9223372036 offset -9223372036854774s`)
+	f(`sum_over_time(m[700000000y] offset 1000y)`)
+	f(`sum_over_time(m[700000000y] @ 0)`)
 }
 
 func testResultsEqual(t *testing.T, result, resultExpected []netstorage.Result) {
