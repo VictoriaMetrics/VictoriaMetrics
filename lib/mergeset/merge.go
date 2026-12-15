@@ -185,14 +185,14 @@ again:
 	}
 	for bsr.currItemIdx < len(items) {
 		item := items[bsr.currItemIdx].Bytes(data)
+		if compareEveryItem && string(item) > nextItem {
+			break
+		}
 		if bsm.dropItem != nil && bsm.dropItem(item) {
 			localItemsDropped++
 			localItemsDroppedSizeBytes += uint64(len(item))
 			bsr.currItemIdx++
 			continue
-		}
-		if compareEveryItem && string(item) > nextItem {
-			break
 		}
 		if !bsm.ib.Add(item) {
 			// The bsm.ib is full. Flush it to bsw and continue.
