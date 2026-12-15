@@ -36,47 +36,36 @@ func BenchmarkRestore(b *testing.B) {
 		addFile(fmt.Sprintf("data/small/2026_11/18A1B2C3D4E5F6%02X/values.bin", i), 1)
 	}
 
-	f := func(b *testing.B, skipPreallocation bool) {
-		b.Helper()
-
-		// Every download is limited to 128MiB/s, like a single connection to object storage.
-		src := &throttledRemoteFS{
-			parts:          parts,
-			bytesPerSecond: 128 << 20,
-		}
-		b.SetBytes(int64(getPartsSize(parts)))
-		for b.Loop() {
-			dst := &fslocal.FS{Dir: b.TempDir()}
-			if err := dst.Init(); err != nil {
-				b.Fatalf("cannot init dst: %s", err)
-			}
-			r := &Restore{
-				Concurrency:             8,
-				Src:                     src,
-				Dst:                     dst,
-				SkipBackupCompleteCheck: true,
-				SkipPreallocation:       skipPreallocation,
-			}
-			if err := r.Run(context.Background()); err != nil {
-				b.Fatalf("cannot restore: %s", err)
-			}
-			dst.MustStop()
-			// Free the space for the next iteration; b.TempDir is removed only at the end.
-			if err := os.RemoveAll(dst.Dir); err != nil {
-				b.Fatalf("cannot remove dst: %s", err)
-			}
-		}
+	// Every download is limited to 128MiB/s, like a single connection to object storage.
+	src := &throttledRemoteFS{
+		parts:          parts,
+		bytesPerSecond: 128 << 20,
 	}
 
 	logger.SetOutputForTests(io.Discard)
 	defer logger.ResetOutputForTest()
 
-	b.Run("preallocation", func(b *testing.B) {
-		f(b, false)
-	})
-	b.Run("skipPreallocation", func(b *testing.B) {
-		f(b, true)
-	})
+	b.SetBytes(int64(getPartsSize(parts)))
+	for b.Loop() {
+		dst := &fslocal.FS{Dir: b.TempDir()}
+		if err := dst.Init(); err != nil {
+			b.Fatalf("cannot init dst: %s", err)
+		}
+		r := &Restore{
+			Concurrency:             8,
+			Src:                     src,
+			Dst:                     dst,
+			SkipBackupCompleteCheck: true,
+		}
+		if err := r.Run(context.Background()); err != nil {
+			b.Fatalf("cannot restore: %s", err)
+		}
+		dst.MustStop()
+		// Free the space for the next iteration; b.TempDir is removed only at the end.
+		if err := os.RemoveAll(dst.Dir); err != nil {
+			b.Fatalf("cannot remove dst: %s", err)
+		}
+	}
 }
 
 type throttledRemoteFS struct {

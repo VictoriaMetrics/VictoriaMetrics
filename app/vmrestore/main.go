@@ -33,6 +33,7 @@ var (
 	maxBytesPerSecond       = flagutil.NewBytes("maxBytesPerSecond", 0, "The maximum download speed. There is no limit if it is set to 0")
 	skipBackupCompleteCheck = flag.Bool("skipBackupCompleteCheck", false, "Whether to skip checking for 'backup complete' file in -src. This may be useful for restoring from old backups, which were created without 'backup complete' file")
 	SkipPreallocation       = flag.Bool("skipFilePreallocation", false, "Whether to skip pre-allocated files. This will likely be slower in most cases, but allows restores to resume mid file on failure")
+	windowedFileParts       = flag.Bool("windowedFileParts", false, "Temporary flag for comparing download orders: download up to -concurrency files at once, one part of each in turn, instead of all parts of a file in a row")
 	restoreSince            = flagutil.NewRetentionDuration("restoreSince", "", "If set, restores every monthly partition that overlaps the last restoreSince. Partitions are restored whole, so they may contain data older than restoreSince. "+
 		"For example, -restoreSince=5d run on 2026-11-03 restores two partitions: 2026_10 and 2026_11. "+
 		"This reduces the download size when only recent data is needed and helps avoid over-provisioning disk space. "+
@@ -92,6 +93,7 @@ func main() {
 		Dst:                                   dstFS,
 		SkipBackupCompleteCheck:               *skipBackupCompleteCheck,
 		SkipPreallocation:                     *SkipPreallocation,
+		WindowedFileParts:                     *windowedFileParts,
 		RestoreSince:                          restoreSince.Duration(),
 		RestorePartitions:                     restorePartitionsRe,
 		AllowPartialRestoreWithoutLegacyIndex: *allowPartialRestoreWithoutLegacyIndex,

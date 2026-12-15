@@ -51,6 +51,11 @@ type Restore struct {
 	// This will likely be slower in most cases, but allows restores to resume mid file
 	SkipPreallocation bool
 
+	// WindowedFileParts downloads up to Concurrency files at once, one part of each in turn, instead of all parts of a file in a row.
+	//
+	// Temporary option for comparing download orders.
+	WindowedFileParts bool
+
 	// RestoreSince, if non-zero, restores every monthly partition that overlaps the last RestoreSince.
 	// Partitions are restored whole, so they may contain data older than RestoreSince.
 	//
@@ -232,6 +237,9 @@ func (r *Restore) Run(ctx context.Context) error {
 			} else {
 				groups[len(groups)-1] = append(groups[len(groups)-1], p)
 			}
+		}
+		if parallel && r.WindowedFileParts {
+			groups = windowedFileParts(groups, concurrency)
 		}
 		err = runParallelPerGroup(ctx, concurrency, groups, func(parts []common.Part) error {
 			fS := fState[parts[0].Path]
@@ -455,4 +463,43 @@ func createRestoreLock(dstDir string) error {
 func removeRestoreLock(dstDir string) {
 	lockF := path.Join(dstDir, backupnames.RestoreInProgressFilename)
 	fs.MustRemovePath(lockF)
+}
+
+// windowedFileParts reorders single-part groups so that up to window files are downloaded at once, one part of each in turn.
+//
+// For example, with window=2, A1 A2 B1 B2 B3 C1 C2 becomes A1 B1 A2 B2 C1 B3 C2.
+func windowedFileParts(groups [][]common.Part, window int) [][]common.Part {
+	var paths []string
+	byPath := make(map[string][][]common.Part)
+	for _, g := range groups {
+		path := g[0].Path
+		if _, ok := byPath[path]; !ok {
+			paths = append(paths, path)
+		}
+		byPath[path] = append(byPath[path], g)
+	}
+	result := make([][]common.Part, 0, len(groups))
+	var active [][][]common.Part
+	next := 0
+	for len(active) < window && next < len(paths) {
+		active = append(active, byPath[paths[next]])
+		next++
+	}
+	for len(active) > 0 {
+		for i := 0; i < len(active); {
+			result = append(result, active[i][0])
+			active[i] = active[i][1:]
+			switch {
+			case len(active[i]) > 0:
+				i++
+			case next < len(paths):
+				active[i] = byPath[paths[next]]
+				next++
+				i++
+			default:
+				active = append(active[:i], active[i+1:]...)
+			}
+		}
+	}
+	return result
 }
