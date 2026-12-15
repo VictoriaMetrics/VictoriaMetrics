@@ -25,14 +25,9 @@ type DropItemCallback func(item []byte) bool
 // The callback can reuse data and items for storing the result.
 type PrepareBlockCallback func(data []byte, items []Item) ([]byte, []Item)
 
-// mergeBlockStreams merges bsrs and writes result to bsw. If the set of bsrs is
-// empty or all bsrs are empty (created from empty parts) the resulting part
-// will be an empty part.
-//
-// TODO(@rtm0): Disallow empty slice of bsrs? Creating an empty part out of one
-// or more empty bsrs is logical - empty parts produce empty part. But producing
-// an empty part out of 0 bsrs does not seem to make sense - an empty part is
-// still something, i.e. we are producing something out of nothing.
+// mergeBlockStreams merges bsrs and writes result to bsw. If all bsrs are empty
+// (i.e. initialized from an empty part) the resulting part will be an empty
+// part. The bsrs list cannot be empty though.
 //
 // It also fills ph.
 //
@@ -104,6 +99,10 @@ func (bsm *blockStreamMerger) Init(bsrs []*blockStreamReader, dropItem DropItemC
 	bsm.reset()
 	bsm.dropItem = dropItem
 	bsm.prepareBlock = prepareBlock
+
+	if len(bsrs) == 0 {
+		return fmt.Errorf("the list of blockStreamReaders cannot be empty")
+	}
 	for _, bsr := range bsrs {
 		if bsr.Next() {
 			bsm.bsrHeap = append(bsm.bsrHeap, bsr)
@@ -114,8 +113,8 @@ func (bsm *blockStreamMerger) Init(bsrs []*blockStreamReader, dropItem DropItemC
 		}
 	}
 	heap.Init(&bsm.bsrHeap)
-
-	// It is ok for bsm.bsrHeap to be empty.
+	// It is ok for bsm.bsrHeap to be empty. This can happen if all bsrs are
+	// empty (i.e. initialized from empty parts).
 
 	return nil
 }
