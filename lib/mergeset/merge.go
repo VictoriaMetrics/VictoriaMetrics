@@ -25,19 +25,29 @@ type DropItemCallback func(item []byte) bool
 // The callback can reuse data and items for storing the result.
 type PrepareBlockCallback func(data []byte, items []Item) ([]byte, []Item)
 
-// mergeBlockStreams merges bsrs and writes result to bsw.
+// mergeBlockStreams merges bsrs and writes result to bsw. If the set of bsrs is
+// empty or all bsrs are empty (created from empty parts) the resulting part
+// will be an empty part.
+//
+// TODO(@rtm0): Disallow empty slice of bsrs? Creating an empty part out of one
+// or more empty bsrs is logical - empty parts produce empty part. But producing
+// an empty part out of 0 bsrs does not seem to make sense - an empty part is
+// still something, i.e. we are producing something out of nothing.
 //
 // It also fills ph.
 //
 // dropItem and prepareBlock callbacks are optional.
-// If dropItem callback is not nil, it will be called on every item during the
+//
+// If dropItem callback is provided, it will be called on every item during the
 // merge and if the callback returns true the item will be dropped from the
-// merge result and itemsDropped and itemsDroppedSizeBytes counters will be
-// incremented.
+// merge result. The number and the total size of dropped items is added to
+// itemsDropped and itemsDroppedSizeBytes. If all items are dropped during the
+// merge, the resulting part will be empty.
 //
 // The function immediately returns when stopCh is closed.
 //
-// It also atomically adds the number of items merged to itemsMerged.
+// The function atomically adds the number of items merged to itemsMerged.
+// itemsMerged does not include dropped items.
 func mergeBlockStreams(ph *partHeader, bsw *blockStreamWriter, bsrs []*blockStreamReader, dropItem DropItemCallback, prepareBlock PrepareBlockCallback, stopCh <-chan struct{},
 	itemsMerged, itemsDropped, itemsDroppedSizeBytes *atomic.Uint64) error {
 	bsm := bsmPool.Get().(*blockStreamMerger)
@@ -105,9 +115,7 @@ func (bsm *blockStreamMerger) Init(bsrs []*blockStreamReader, dropItem DropItemC
 	}
 	heap.Init(&bsm.bsrHeap)
 
-	if len(bsm.bsrHeap) == 0 {
-		return fmt.Errorf("bsrHeap cannot be empty")
-	}
+	// It is ok for bsm.bsrHeap to be empty.
 
 	return nil
 }
