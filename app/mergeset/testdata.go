@@ -104,9 +104,9 @@ var nsPrefixes = func() []byte {
 }()
 
 func items2(itemSizeBytes int, date uint64) [][]byte {
-	var items [][]byte
-	for _, prefix := range nsPrefixes {
-		items = append(items, item2(itemSizeBytes, prefix, date))
+	items := make([][]byte, len(nsPrefixes))
+	for i, prefix := range nsPrefixes {
+		items[i] = item2(itemSizeBytes, prefix, date)
 	}
 	return items
 }
