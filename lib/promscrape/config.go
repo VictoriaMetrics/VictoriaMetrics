@@ -1298,6 +1298,9 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 		if err != nil {
 			return nil, fmt.Errorf("cannot parse __scrape_interval__=%q: %w", finalScrapeInterval, err)
 		}
+		if d <= 0 {
+			return nil, fmt.Errorf("__scrape_interval__=%q must be positive", finalScrapeInterval)
+		}
 		scrapeInterval = d
 	}
 	scrapeTimeout := swc.scrapeTimeout
