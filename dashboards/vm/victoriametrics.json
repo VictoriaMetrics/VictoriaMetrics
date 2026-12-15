@@ -51,7 +51,7 @@
           "uid": "$ds"
         },
         "enable": true,
-        "expr": "sum((changes(vm_app_start_timestamp{job=~\"$job\", instance=~\"$instance\"}[$__interval]) > 0) unless on(job, instance) (vm_app_prev_shutdown_unclean{job=~\"$job\", instance=~\"$instance\"} == 1)) by(job)",
+        "expr": "sum(changes(vm_app_start_timestamp{job=~\"$job\", instance=~\"$instance\", prev_shutdown_unclean=\"\"}[$__interval]) > 0) by(job)",
         "hide": false,
         "iconColor": "dark-yellow",
         "name": "restarts",
@@ -63,7 +63,7 @@
           "uid": "$ds"
         },
         "enable": true,
-        "expr": "sum((changes(vm_app_start_timestamp{job=~\"$job\", instance=~\"$instance\"}[$__interval]) > 0) and on(job, instance) (vm_app_prev_shutdown_unclean{job=~\"$job\", instance=~\"$instance\"} == 1)) by(job)",
+        "expr": "sum(changes(vm_app_start_timestamp{job=~\"$job\", instance=~\"$instance\", prev_shutdown_unclean=\"true\"}[$__interval]) > 0) by(job)",
         "hide": false,
         "iconColor": "red",
         "name": "unclean restarts",
@@ -190,7 +190,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -262,7 +262,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -334,7 +334,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -406,7 +406,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -476,7 +476,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -548,7 +548,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -620,7 +620,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -692,7 +692,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -792,7 +792,7 @@
           }
         ]
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -808,6 +808,7 @@
           "refId": "A"
         }
       ],
+      "title": "",
       "type": "table"
     },
     {
@@ -899,7 +900,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -1020,7 +1021,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -1129,7 +1130,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -1245,7 +1246,7 @@
           "sort": "none"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -1355,7 +1356,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.4.0-20418128491",
       "targets": [
         {
           "datasource": {
@@ -1462,7 +1463,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.3.0",
       "targets": [
         {
           "datasource": {
@@ -1578,7 +1579,7 @@
           "sort": "none"
         }
       },
-      "pluginVersion": "12.2.0",
+      "pluginVersion": "12.3.0",
       "targets": [
         {
           "datasource": {
@@ -8745,6 +8746,7 @@
       "type": "row"
     }
   ],
+  "preload": false,
   "refresh": "",
   "schemaVersion": 42,
   "tags": [
@@ -8753,7 +8755,10 @@
   "templating": {
     "list": [
       {
-        "current": {},
+        "current": {
+          "text": "victoriametrics-metrics-datasource",
+          "value": "P1809F7CD0C75ACF3"
+        },
         "includeAll": false,
         "name": "ds",
         "options": [],
@@ -8763,7 +8768,10 @@
         "type": "datasource"
       },
       {
-        "current": {},
+        "current": {
+          "text": "vmsingle-homelab",
+          "value": "vmsingle-homelab"
+        },
         "datasource": {
           "type": "victoriametrics-metrics-datasource",
           "uid": "$ds"
@@ -8778,10 +8786,14 @@
         },
         "refresh": 1,
         "regex": "",
+        "regexApplyTo": "value",
         "type": "query"
       },
       {
-        "current": {},
+        "current": {
+          "text": "v1.132.0",
+          "value": "v1.132.0"
+        },
         "datasource": {
           "type": "victoriametrics-metrics-datasource",
           "uid": "$ds"
@@ -8797,12 +8809,16 @@
         },
         "refresh": 1,
         "regex": "/.*-(?:tags|heads)-(.*)-(?:0|dirty)-.*/",
+        "regexApplyTo": "value",
         "sort": 2,
         "type": "query"
       },
       {
         "allValue": ".*",
-        "current": {},
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
         "datasource": {
           "type": "victoriametrics-metrics-datasource",
           "uid": "$ds"
@@ -8818,6 +8834,7 @@
         },
         "refresh": 1,
         "regex": "",
+        "regexApplyTo": "value",
         "type": "query"
       },
       {
