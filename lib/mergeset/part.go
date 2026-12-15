@@ -43,7 +43,7 @@ func SetDataBlocksCacheSize(size int) {
 func getMaxInmemoryBlocksCacheSize() int {
 	maxInmemoryBlockCacheSizeOnce.Do(func() {
 		if maxInmemoryBlockCacheSize <= 0 {
-			maxInmemoryBlockCacheSize = int(0.12 * float64(memory.Allowed()))
+			maxInmemoryBlockCacheSize = int(0.10 * float64(memory.Allowed()))
 		}
 	})
 	return maxInmemoryBlockCacheSize
