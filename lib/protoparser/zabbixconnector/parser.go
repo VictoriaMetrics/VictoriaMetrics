@@ -165,7 +165,7 @@ func (r *Row) unmarshal(o *fastjson.Value) error {
 			}
 		}
 	} else { // Merge Tags
-		mapTags := make(map[string]*Tag, len(itemTags))
+		mapTags := make(map[string]int, len(itemTags))
 		for _, t := range itemTags {
 			k := t.GetStringBytes("tag")
 			if len(k) == 0 {
@@ -177,13 +177,17 @@ func (r *Row) unmarshal(o *fastjson.Value) error {
 				continue
 			}
 			sk := bytesutil.ToUnsafeString(k)
-			tag, ok := mapTags[sk]
+			idx, ok := mapTags[sk]
 			if !ok {
+				// r.addTag() may re-allocate r.Tags, so remember the index of the added tag.
+				// A pointer to the tag would refer to the previous r.Tags copy after such a re-allocation.
 				tag = r.addTag()
-				tag.Key = append(tag.Key, []byte("tag_")...)
+				tag.Key = append(tag.Key[:0], []byte("tag_")...)
 				tag.Key = append(tag.Key, k...)
-				mapTags[sk] = tag
+				idx = len(r.Tags) - 1
+				mapTags[sk] = idx
 			}
+			tag = &r.Tags[idx]
 			if len(tag.Value) > 0 {
 				tag.Value = append(tag.Value, duplicateTagsSeparator...)
 			}
