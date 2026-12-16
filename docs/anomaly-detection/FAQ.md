@@ -134,7 +134,7 @@ For a visual example of how an offset shifts a recovered periodic window, see th
 
 `vmanomaly` supports timezone-aware anomaly detection {{% available_from "v1.18.0" anomaly %}} through a `tz` argument, available both at the [reader level](https://docs.victoriametrics.com/anomaly-detection/components/reader/#vm-reader) and at the [query level](https://docs.victoriametrics.com/anomaly-detection/components/reader/#per-query-parameters).
 
-For models that depend on seasonality, such as [`TemporalEnvelopeModel`](https://docs.victoriametrics.com/anomaly-detection/components/models/#temporal-envelope) and [`OnlineQuantileModel`](https://docs.victoriametrics.com/anomaly-detection/components/models/#online-seasonal-quantile), handling timezone shifts is crucial. Changes like Daylight Saving Time (DST) can disrupt seasonality patterns learned by models, resulting in inaccurate anomaly predictions as the periodic patterns shift with time. Proper timezone configuration ensures that seasonal cycles align with expected intervals, even as DST changes occur.
+For models that depend on seasonality, such as [`TemporalEnvelopeModel`](https://docs.victoriametrics.com/anomaly-detection/components/models/#temporal-envelope), [`OnlineQuantileModel`](https://docs.victoriametrics.com/anomaly-detection/components/models/#online-seasonal-quantile) and [`ProphetModel`](https://docs.victoriametrics.com/anomaly-detection/components/models/#prophet), handling timezone shifts is crucial. Changes like Daylight Saving Time (DST) can disrupt seasonality patterns learned by models, resulting in inaccurate anomaly predictions as the periodic patterns shift with time. Proper timezone configuration ensures that seasonal cycles align with expected intervals, even as DST changes occur.
 
 To enable timezone handling:
 1. **Reader-level**: Set `tz` in the [`reader`](https://docs.victoriametrics.com/anomaly-detection/components/reader/#vm-reader) section to a specific timezone (e.g., `Europe/Berlin`) to apply this setting to all queries.
@@ -156,6 +156,29 @@ models:
     queries: ['your_query']
     seasonalities: ['hod_smooth', 'dow_smooth']
 ```
+
+`tz` only changes how models interpret timestamps. Written results keep their original timestamps.
+
+### Choosing a timezone
+
+Use the timezone of the local clock that drives the pattern, not the timezone of servers or dashboards:
+
+- **Activity of people in one region**, such as logins, orders or requests: use that region's timezone, e.g. `Europe/Berlin`. Daily peaks and weekend dips then stay in place across DST changes.
+- **Machine schedules defined in UTC**, such as batch jobs or backups: keep the default `UTC`.
+- **Models without daily or weekly seasonality**, such as [`zscore_online`](https://docs.victoriametrics.com/anomaly-detection/components/models/#online-z-score) or [`mad_online`](https://docs.victoriametrics.com/anomaly-detection/components/models/#online-mad), are not affected by `tz`.
+
+### Series that mix several regions
+
+One series can combine local-time patterns from several regions, for example total traffic from Europe and North America with a bump at local midnight in each region. These bumps move relative to each other when DST starts or ends, so no single timezone keeps all of them in place:
+
+1. **Split the series by region** when labels allow it, for example one query per region or a [multivariate model](#multivariate-models-and-timezones) per region, and set `tz` for each. This keeps every pattern in place.
+2. Otherwise, **use the timezone of the region that dominates the pattern**. Its pattern stays in place all year. The other regions shift by an hour only while their DST state differs from it: for Europe and North America, that is about 3 to 4 weeks a year (March, and late October to early November). In `UTC`, each region's pattern is shifted for the 7 to 8 months of its DST period.
+
+Expect some extra deviations around DST changes of the other regions in the second case.
+
+### Multivariate models and timezones
+
+A [multivariate model](https://docs.victoriametrics.com/anomaly-detection/components/models/#multivariate-models) learns from all of its queries on one clock, so these queries should use the same timezone. If the queries of one multivariate model resolve to different `tz` values, the model joins them and learns daily and weekly patterns in `UTC`. {{% available_from "v1.34.1" anomaly %}} vmanomaly logs a warning for such a configuration. Earlier versions did this silently. To learn local-time patterns, set one `tz` for all of the model's queries, or only the reader-level `tz`. To combine regions with different timezones, use a separate multivariate model per region, at the cost of the dependencies between regions.
 
 ## Incorporating domain knowledge
 
@@ -472,7 +495,7 @@ services:
   # ...
   vmanomaly:
     container_name: vmanomaly
-    image: victoriametrics/vmanomaly:v1.34.0
+    image: victoriametrics/vmanomaly:v1.34.1
     # ...
     restart: always
     volumes:
@@ -693,7 +716,7 @@ For a side-by-side comparison of all split modes and their resulting sub-configu
 Here’s an example of using the config splitter to divide configurations based on the `extra_filters` argument from the reader section:
 
 ```sh
-docker pull victoriametrics/vmanomaly:v1.34.0 && docker image tag victoriametrics/vmanomaly:v1.34.0 vmanomaly
+docker pull victoriametrics/vmanomaly:v1.34.1 && docker image tag victoriametrics/vmanomaly:v1.34.1 vmanomaly
 ```
 
 ```sh
