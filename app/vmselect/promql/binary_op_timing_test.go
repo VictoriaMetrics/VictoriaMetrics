@@ -111,6 +111,20 @@ func BenchmarkBinaryOpOr(b *testing.B) {
 			}
 		})
 	})
+	b.Run("tss:100 or tss:100 points:1000", func(b *testing.B) {
+		benchmarkBinaryOpOr(b, func() *binaryOpFuncArg {
+			left, right := make([]*timeseries, 100), make([]*timeseries, 100)
+			for i := range left {
+				left[i] = tsWithPoints(fmt.Sprintf("a_%d", i), 1000)
+				right[i] = tsWithPoints(fmt.Sprintf("b_%d", i), 1000)
+			}
+			return &binaryOpFuncArg{
+				be:    mustParseMetricsQL("a or b"),
+				left:  left,
+				right: right,
+			}
+		})
+	})
 	b.Run("tss:1000 or on() vector(0)", func(b *testing.B) {
 		benchmarkBinaryOpOr(b, func() *binaryOpFuncArg {
 			left := make([]*timeseries, 1000)

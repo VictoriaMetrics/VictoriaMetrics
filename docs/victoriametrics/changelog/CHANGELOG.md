@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): further improve performance of the [MetricsQL](https://docs.victoriametrics.com/victoriametrics/metricsql/) `or` operator for queries like `a or on(job) b`, where many series share the same matching labels. Previously, such a query over 5000 series on each side could take a minute. See [#11929](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11929).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
