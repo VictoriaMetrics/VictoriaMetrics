@@ -102,12 +102,15 @@ func TestIncrementalAggr(t *testing.T) {
 func testIncrementalParallelAggr(iafc *incrementalAggrFuncContext, tssSrc, tssExpected []*timeseries) error {
 	workersCount := netstorage.MaxWorkers()
 	tsCh := make(chan *timeseries)
+	errs := make([]error, workersCount)
 	var wg sync.WaitGroup
 	for workerID := range workersCount {
 		wg.Go(func() {
 			for ts := range tsCh {
 				runtime.Gosched() // allow other goroutines performing the work
-				iafc.updateTimeseries(ts, uint(workerID))
+				if err := iafc.updateTimeseries(ts, uint(workerID)); err != nil {
+					errs[workerID] = err
+				}
 			}
 		})
 	}
@@ -116,7 +119,15 @@ func testIncrementalParallelAggr(iafc *incrementalAggrFuncContext, tssSrc, tssEx
 	}
 	close(tsCh)
 	wg.Wait()
-	tssActual := iafc.finalizeTimeseries()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	tssActual, err := iafc.finalizeTimeseries()
+	if err != nil {
+		return err
+	}
 	if err := expectTimeseriesEqual(tssActual, tssExpected); err != nil {
 		return fmt.Errorf("%w; tssActual=%v, tssExpected=%v", err, tssActual, tssExpected)
 	}
@@ -186,4 +197,59 @@ func compareValues(vs1, vs2 []float64) error {
 		}
 	}
 	return nil
+}
+
+func TestIncrementalAggrMaxGroups(t *testing.T) {
+	origMaxGroups := *maxGroupsPerAggrFunc
+	defer func() {
+		*maxGroupsPerAggrFunc = origMaxGroups
+	}()
+
+	f := func(maxGroups, limit int, podsByWorker [][]string, resultExpected int, errExpected bool) {
+		t.Helper()
+
+		*maxGroupsPerAggrFunc = maxGroups
+		ae := &metricsql.AggrFuncExpr{
+			Name: "sum",
+			Modifier: metricsql.ModifierExpr{
+				Op:   "by",
+				Args: []string{"pod"},
+			},
+			Limit: limit,
+		}
+		iafc := newIncrementalAggrFuncContext(ae, getIncrementalAggrFuncCallbacks("sum"))
+		iafc.byWorkerID = make([]incrementalAggrContextMap, len(podsByWorker))
+		var err error
+	update:
+		for workerID, pods := range podsByWorker {
+			for _, pod := range pods {
+				ts := &timeseries{
+					Timestamps: []int64{100e3},
+					Values:     []float64{1},
+				}
+				ts.MetricName.AddTag("pod", pod)
+				if err = iafc.updateTimeseries(ts, uint(workerID)); err != nil {
+					break update
+				}
+			}
+		}
+		var tss []*timeseries
+		if err == nil {
+			tss, err = iafc.finalizeTimeseries()
+		}
+		if (err != nil) != errExpected {
+			t.Fatalf("unexpected error; got %v; want error: %v", err, errExpected)
+		}
+		if len(tss) != resultExpected {
+			t.Fatalf("unexpected number of series; got %d; want %d", len(tss), resultExpected)
+		}
+	}
+
+	f(2, 0, [][]string{{"a", "b", "a"}}, 2, false)
+	f(2, 0, [][]string{{"a", "b", "c"}}, 0, true)
+	f(3, 0, [][]string{{"a", "b"}, {"c", "d"}}, 0, true)
+	f(3, 0, [][]string{{"a", "b"}, {"a", "c"}}, 3, false)
+	f(2, 3, [][]string{{"a", "b", "c", "d"}}, 0, true)
+	f(3, 2, [][]string{{"a", "b", "c", "d"}}, 2, false)
+	f(0, 0, [][]string{{"a", "b", "c", "d"}}, 4, false)
 }
