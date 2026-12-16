@@ -21,7 +21,6 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmselect/searchutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fasttime"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/flagutil"
@@ -1897,22 +1896,18 @@ func evalRollupFuncNoCache(qt *querytracer.Tracer, ec *EvalConfig, funcName stri
 	// Verify timeseries fit available memory during rollup calculations.
 	timeseriesLen := rssLen
 	if iafc != nil {
-		// Incremental aggregates require holding only GOMAXPROCS timeseries in memory.
-		timeseriesLen = cgroup.AvailableCPUs()
+		maxSeries := int64(len(iafc.byWorkerID))
 		if iafc.ae.Modifier.Op != "" {
-			if iafc.ae.Limit > 0 {
-				// There is an explicit limit on the number of output time series.
-				timeseriesLen *= iafc.ae.Limit
-			} else {
-				// Increase the number of timeseries for non-empty group list: `aggr() by (something)`,
-				// since each group can have own set of time series in memory.
-				timeseriesLen *= 1000
+			groups := int64(rssLen)
+			if maxGroups := *maxGroupsPerAggrFunc; maxGroups > 0 {
+				groups = int64(maxGroups)
 			}
+			if iafc.ae.Limit > 0 {
+				groups = min(groups, int64(iafc.ae.Limit))
+			}
+			maxSeries = mulNoOverflow(maxSeries, groups)
 		}
-		// The maximum number of output time series is limited by rssLen.
-		if timeseriesLen > rssLen {
-			timeseriesLen = rssLen
-		}
+		timeseriesLen = int(min(maxSeries, int64(rssLen)))
 	}
 	rollupPoints := mulNoOverflow(pointsPerSeries, int64(timeseriesLen*len(rcs)))
 	rollupMemorySize := sumNoOverflow(mulNoOverflow(int64(timeseriesLen), 1000), mulNoOverflow(rollupPoints, 16))
@@ -1992,7 +1987,9 @@ func evalRollupWithIncrementalAggregate(ctx context.Context, qt *querytracer.Tra
 			if tsm := newTimeseriesMap(funcName, keepMetricNames, sharedTimestamps, &rs.MetricName); tsm != nil {
 				samplesScanned := rc.DoTimeseriesMap(tsm, rs.Values, rs.Timestamps)
 				for _, ts := range tsm.m {
-					iafc.updateTimeseries(ts, workerID)
+					if err := iafc.updateTimeseries(ts, workerID); err != nil {
+						return err
+					}
 				}
 				samplesScannedTotal.Add(samplesScanned)
 				continue
@@ -2000,7 +1997,9 @@ func evalRollupWithIncrementalAggregate(ctx context.Context, qt *querytracer.Tra
 			ts.Reset()
 			samplesScanned := doRollupForTimeseries(funcName, keepMetricNames, rc, ts, &rs.MetricName, rs.Values, rs.Timestamps, sharedTimestamps)
 			samplesScannedTotal.Add(samplesScanned)
-			iafc.updateTimeseries(ts, workerID)
+			if err := iafc.updateTimeseries(ts, workerID); err != nil {
+				return err
+			}
 
 			// ts.Timestamps points to sharedTimestamps. Zero it, so it can be reused.
 			ts.Timestamps = nil
@@ -2011,7 +2010,10 @@ func evalRollupWithIncrementalAggregate(ctx context.Context, qt *querytracer.Tra
 	if err != nil {
 		return nil, err
 	}
-	tss := iafc.finalizeTimeseries()
+	tss, err := iafc.finalizeTimeseries()
+	if err != nil {
+		return nil, err
+	}
 	rowsScannedPerQuery.Update(float64(samplesScannedTotal.Load()))
 	qt.Printf("series after aggregation with %s(): %d; samplesScanned=%d", iafc.ae.Name, len(tss), samplesScannedTotal.Load())
 	return tss, nil
