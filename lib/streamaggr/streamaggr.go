@@ -2,6 +2,7 @@ package streamaggr
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"math"
 	"slices"
@@ -48,6 +49,12 @@ var supportedOutputs = []string{
 	"unique_samples",
 }
 
+var labelsCleanupWindow = flag.Duration("streamAggr.labelsCleanupWindow", 0, "Clean up labels from memory if they haven't been seen by stream aggregation "+
+	"and deduplication during this window. By default, labels are kept in memory until restart. "+
+	"Set it if memory usage grows over time because of high churn of label values. "+
+	"The window cannot be smaller than max(10m, staleness_interval+3*interval, 3*dedupInterval) across all the aggregation rules and deduplication intervals. "+
+	"See https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#cleaning-up-unused-labels")
+
 var (
 	// lc contains information about all compressed labels for streaming aggregation
 	lc promutil.LabelsCompressor
@@ -59,7 +66,54 @@ var (
 	_ = metrics.NewGauge(`vm_streamaggr_labels_compressor_items_count`, func() float64 {
 		return float64(lc.ItemsCount())
 	})
+
+	labelsCleanups        = metrics.NewCounter(`vm_streamaggr_labels_compressor_cleanups_total`)
+	labelsCleanupDuration = metrics.NewFloatCounter(`vm_streamaggr_labels_compressor_cleanup_duration_seconds_total`)
 )
+
+// minLabelsCleanupWindow is set to 10m to avoid removing labels that are still used by a slow or stuck flush,
+// since flushes and cleanups aren't synchronized.
+const minLabelsCleanupWindow = 10 * time.Minute
+
+// checkLabelsCleanupWindow verifies that -streamAggr.labelsCleanupWindow isn't smaller than minLabelsCleanupWindow and the given minWindow.
+func checkLabelsCleanupWindow(minWindow time.Duration, minWindowDesc string) error {
+	window := *labelsCleanupWindow
+	if window <= 0 {
+		return nil
+	}
+	if window < minLabelsCleanupWindow {
+		return fmt.Errorf("-streamAggr.labelsCleanupWindow=%s cannot be smaller than %s", window, minLabelsCleanupWindow)
+	}
+	if window < minWindow {
+		return fmt.Errorf("-streamAggr.labelsCleanupWindow=%s cannot be smaller than %s=%s", window, minWindowDesc, minWindow)
+	}
+	return nil
+}
+
+var labelsCleanerOnce sync.Once
+
+// startLabelsCleaner starts periodic cleanup of lc labels.
+func startLabelsCleaner() {
+	labelsCleanerOnce.Do(func() {
+		window := *labelsCleanupWindow
+		if window < 0 {
+			logger.Fatalf("-streamAggr.labelsCleanupWindow cannot be negative; got %s", window)
+		}
+		if window == 0 {
+			// The cleanup is disabled.
+			return
+		}
+		go func() {
+			for {
+				time.Sleep(window)
+				start := time.Now()
+				lc.Cleanup()
+				labelsCleanupDuration.Add(time.Since(start).Seconds())
+				labelsCleanups.Inc()
+			}
+		}()
+	})
+}
 
 // LoadFromFile loads Aggregators from the given path and uses the given pushFunc for pushing the aggregated data.
 //
@@ -568,6 +622,11 @@ func newAggregator(cfg *Config, path string, pushFunc PushFunc, opts *Options, a
 		}
 	}
 
+	// use 3*interval as the worst case margin since of dedup_interval and enable_windows can bring extra lag
+	if err := checkLabelsCleanupWindow(stalenessInterval+3*interval, "staleness_interval+3*interval"); err != nil {
+		return nil, err
+	}
+
 	// check cfg.IgnoreFirstSampleInterval
 	// by default, it equals to the staleness interval to have backward compatibility, see https://github.com/VictoriaMetrics/VictoriaMetrics/issues/7116
 	ignoreFirstSampleInterval := stalenessInterval
@@ -763,6 +822,8 @@ func newAggregator(cfg *Config, path string, pushFunc PushFunc, opts *Options, a
 	a.cs.Store(cs)
 
 	metrics.RegisterSet(ms)
+
+	startLabelsCleaner()
 
 	a.wg.Go(func() {
 		a.runFlusher(pushFunc, alignFlushToInterval, isIncompleteFirstInterval, skipFlushOnShutdown, ignoreFirstIntervals)
