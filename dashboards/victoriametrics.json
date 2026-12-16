@@ -189,7 +189,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -261,7 +261,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -333,7 +333,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -405,7 +405,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -475,7 +475,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -547,7 +547,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -619,7 +619,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -691,7 +691,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -791,7 +791,7 @@
           }
         ]
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -807,7 +807,6 @@
           "refId": "A"
         }
       ],
-      "title": "",
       "type": "table"
     },
     {
@@ -899,7 +898,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -1020,7 +1019,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -1129,7 +1128,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -1245,7 +1244,7 @@
           "sort": "none"
         }
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -1355,7 +1354,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.4.0-20418128491",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -1462,7 +1461,7 @@
           "sort": "desc"
         }
       },
-      "pluginVersion": "12.3.0",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -1578,7 +1577,7 @@
           "sort": "none"
         }
       },
-      "pluginVersion": "12.3.0",
+      "pluginVersion": "12.2.0",
       "targets": [
         {
           "datasource": {
@@ -8745,7 +8744,6 @@
       "type": "row"
     }
   ],
-  "preload": false,
   "refresh": "",
   "schemaVersion": 42,
   "tags": [
@@ -8754,10 +8752,7 @@
   "templating": {
     "list": [
       {
-        "current": {
-          "text": "prometheus",
-          "value": "P1809F7CD0C75ACF3"
-        },
+        "current": {},
         "includeAll": false,
         "name": "ds",
         "options": [],
@@ -8767,10 +8762,7 @@
         "type": "datasource"
       },
       {
-        "current": {
-          "text": "vmsingle-homelab",
-          "value": "vmsingle-homelab"
-        },
+        "current": {},
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -8785,14 +8777,10 @@
         },
         "refresh": 1,
         "regex": "",
-        "regexApplyTo": "value",
         "type": "query"
       },
       {
-        "current": {
-          "text": "v1.132.0",
-          "value": "v1.132.0"
-        },
+        "current": {},
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -8808,16 +8796,12 @@
         },
         "refresh": 1,
         "regex": "/.*-(?:tags|heads)-(.*)-(?:0|dirty)-.*/",
-        "regexApplyTo": "value",
         "sort": 2,
         "type": "query"
       },
       {
         "allValue": ".*",
-        "current": {
-          "text": "All",
-          "value": "$__all"
-        },
+        "current": {},
         "datasource": {
           "type": "prometheus",
           "uid": "$ds"
@@ -8833,7 +8817,6 @@
         },
         "refresh": 1,
         "regex": "",
-        "regexApplyTo": "value",
         "type": "query"
       },
       {

@@ -13,22 +13,116 @@ import (
 
 // LabelsCompressor compresses []prompb.Label into short binary strings
 type LabelsCompressor struct {
+	// labelToIdx maps prompb.Label to *labelEntry
 	labelToIdx sync.Map
+
+	// entries is the number of entries in labelToIdx
+	entries atomic.Uint64
+
+	// idxToLabel maps idx to prompb.Label
 	idxToLabel labelsMap
 
-	nextIdx atomic.Uint64
+	// labelsSizeBytes is the size of labels stored in idxToLabel
+	labelsSizeBytes atomic.Uint64
 
-	totalSizeBytes atomic.Uint64
+	// cleanupLock protects Cleanup call
+	cleanupLock sync.Mutex
 }
 
-// SizeBytes returns the size of lc data in bytes
+// label entry states.
+//
+// Cleanup changes labelUsed to labelIdle, and drops labelIdle entries;
+// Compress changes labelIdle back to labelUsed.
+const (
+	labelUsed uint32 = iota
+	labelIdle
+	labelDropped
+)
+
+type labelEntry struct {
+	idx   uint64
+	state atomic.Uint32
+}
+
+// use marks e as used and returns true, or returns false if e has been dropped
+func (e *labelEntry) use() bool {
+	for {
+		switch e.state.Load() {
+		case labelUsed:
+			return true
+		case labelIdle:
+			// the CAS fails only if Cleanup drops e or a concurrent Compress marks it as used, so check the state again.
+			if e.state.CompareAndSwap(labelIdle, labelUsed) {
+				return true
+			}
+		default:
+			return false
+		}
+	}
+}
+
+// labelToIdxEntrySizeBytes is the approximate size of a single labelToIdx entry
+const labelToIdxEntrySizeBytes = uint64(unsafe.Sizeof(prompb.Label{}) + unsafe.Sizeof(any(nil)) + unsafe.Sizeof(labelEntry{}))
+
+// labelSizeBytes returns the approximate size of the label stored in idxToLabel
+func labelSizeBytes(label prompb.Label) uint64 {
+	return uint64(len(label.Name)+len(label.Value)) + uint64(unsafe.Sizeof(label)+unsafe.Sizeof(&label))
+}
+
+// SizeBytes returns the size of lc
 func (lc *LabelsCompressor) SizeBytes() uint64 {
-	return uint64(unsafe.Sizeof(*lc)) + lc.totalSizeBytes.Load()
+	return uint64(unsafe.Sizeof(*lc)) + lc.labelsSizeBytes.Load() + lc.entries.Load()*labelToIdxEntrySizeBytes
 }
 
 // ItemsCount returns the number of items in lc
 func (lc *LabelsCompressor) ItemsCount() uint64 {
-	return lc.nextIdx.Load()
+	return lc.idxToLabel.itemsCount.Load()
+}
+
+// Cleanup drops labels that haven't been used since the previous Cleanup call and frees their idxs.
+// So a label is dropped at the second Cleanup call after its last use.
+//
+// The caller must stop using a compressed key before the second Cleanup call after the Compress call that created it,
+// since the labels of the key may be dropped at that call.
+//
+// Stream aggregation ensures this by calling Cleanup once per -streamAggr.labelsCleanupWindow,
+// which cannot be smaller than the lifetime of keys in aggregation and deduplication state.
+//
+// It is safe calling Cleanup concurrently with Compress and Decompress.
+func (lc *LabelsCompressor) Cleanup() {
+	lc.cleanupLock.Lock()
+	defer lc.cleanupLock.Unlock()
+
+	var idxs []uint64
+	var sizeBytes uint64
+	lc.labelToIdx.Range(func(k, v any) bool {
+		e := v.(*labelEntry)
+		if e.state.CompareAndSwap(labelUsed, labelIdle) {
+			return true
+		}
+		// clean the label that hasn't been used since the previous Cleanup call
+		if e.state.CompareAndSwap(labelIdle, labelDropped) {
+			lc.deleteEntry(k.(prompb.Label), e)
+			idxs = append(idxs, e.idx)
+			sizeBytes += labelSizeBytes(k.(prompb.Label))
+		}
+		return true
+	})
+
+	// free idxs in batches, so concurrent Compress calls don't wait for long
+	for len(idxs) > 0 {
+		n := min(len(idxs), 4096)
+		lc.idxToLabel.free(idxs[:n])
+		idxs = idxs[n:]
+	}
+	lc.labelsSizeBytes.Add(^(sizeBytes - 1))
+}
+
+// deleteEntry deletes the dropped e from labelToIdx, unless it has been already deleted.
+func (lc *LabelsCompressor) deleteEntry(label prompb.Label, e *labelEntry) {
+	if lc.labelToIdx.CompareAndDelete(label, e) {
+		lc.entries.Add(^uint64(0))
+	}
 }
 
 // Compress compresses labels, appends the compressed labels to dst and returns the result.
@@ -54,32 +148,47 @@ func (lc *LabelsCompressor) compress(dst []uint64, labels []prompb.Label) {
 	}
 	_ = dst[len(labels)-1]
 	for i, label := range labels {
+		dst[i] = lc.compressLabel(label)
+	}
+}
+
+func (lc *LabelsCompressor) compressLabel(label prompb.Label) uint64 {
+	for {
 		v, ok := lc.labelToIdx.Load(label)
 		if !ok {
-			idx := lc.nextIdx.Add(1)
-			v = idx
-			labelCopy := cloneLabel(label)
-
-			// Must store idxToLabel entry before labelToIdx,
-			// so it can be found by possible concurrent goroutines.
-			//
-			// We might store duplicated entries for single label with different indexes,
-			// and it's fine, see https://github.com/VictoriaMetrics/VictoriaMetrics/pull/7118.
-			lc.idxToLabel.Store(idx, labelCopy)
-			vNew, loaded := lc.labelToIdx.LoadOrStore(labelCopy, v)
-			if loaded {
-				// This label has been stored by a concurrent goroutine with different index,
-				// use it for key consistency in aggrState.
-				v = vNew
-			}
-
-			// Update lc.totalSizeBytes
-			labelSizeBytes := uint64(len(label.Name) + len(label.Value))
-			entrySizeBytes := labelSizeBytes + uint64(2*(unsafe.Sizeof(label)+unsafe.Sizeof(&label))+unsafe.Sizeof(v))
-			lc.totalSizeBytes.Add(entrySizeBytes)
+			v = lc.storeLabel(label)
 		}
-		dst[i] = v.(uint64)
+		e := v.(*labelEntry)
+		if e.use() {
+			return e.idx
+		}
+		// e has been dropped by concurrent Cleanup, since the label wasn't used for at least one cleanup window.
+		// Delete it and store a new entry for the label in the next loop.
+		lc.deleteEntry(label, e)
 	}
+}
+
+// storeLabel stores a new entry for the label and returns it.
+// If a concurrent goroutine has already stored an entry for the label, then the existing entry is returned.
+func (lc *LabelsCompressor) storeLabel(label prompb.Label) any {
+	labelCopy := cloneLabel(label)
+
+	// must store idxToLabel entry before labelToIdx,
+	// so it can be found by possible concurrent goroutines.
+	e := &labelEntry{
+		idx: lc.idxToLabel.Add(labelCopy),
+	}
+	v, loaded := lc.labelToIdx.LoadOrStore(labelCopy, e)
+	if loaded {
+		// label has been stored by a concurrent goroutine with different index,
+		// use it for key consistency in aggrState,
+		// and the e.idx is not needed and can be freed immediately
+		lc.idxToLabel.free([]uint64{e.idx})
+		return v
+	}
+	lc.entries.Add(1)
+	lc.labelsSizeBytes.Add(labelSizeBytes(labelCopy))
+	return v
 }
 
 func cloneLabel(label prompb.Label) prompb.Label {
@@ -144,23 +253,66 @@ func (lc *LabelsCompressor) decompress(dst []prompb.Label, src []uint64) []promp
 //
 // uint64 keys must be packed close to 0. Otherwise the labelsMap structure will consume too much memory.
 type labelsMap struct {
+	// readOnly is read without locks.
+	// It is replaced by moveMutableToReadOnlyLocked(), while free() clears items for unused idxs in place.
 	readOnly atomic.Pointer[[]*prompb.Label]
 
 	mutableLock sync.Mutex
 	mutable     map[uint64]*prompb.Label
 	misses      uint64
+
+	// nextIdx and freeIdxs are protected by mutableLock.
+	nextIdx  uint64
+	freeIdxs []uint64
+
+	// itemsCount is the number of labels in lm.
+	itemsCount atomic.Uint64
 }
 
-// Store stores label under the given idx.
+// Add stores label under a free idx and returns the idx.
 //
-// It is safe calling Store from concurrent goroutines.
-func (lm *labelsMap) Store(idx uint64, label prompb.Label) {
+// It is safe calling Add from concurrent goroutines.
+func (lm *labelsMap) Add(label prompb.Label) uint64 {
 	lm.mutableLock.Lock()
+	defer lm.mutableLock.Unlock()
+	var idx uint64
+	if n := len(lm.freeIdxs); n > 0 {
+		// Re-use the freed idx
+		idx = lm.freeIdxs[n-1]
+		lm.freeIdxs = lm.freeIdxs[:n-1]
+	} else {
+		lm.nextIdx++
+		idx = lm.nextIdx
+	}
 	if lm.mutable == nil {
 		lm.mutable = make(map[uint64]*prompb.Label)
 	}
 	lm.mutable[idx] = &label
-	lm.mutableLock.Unlock()
+	lm.itemsCount.Add(1)
+	return idx
+}
+
+// free removes labels for the given idxs, so the idxs can be returned by Add again.
+//
+// The caller must ensure that the idxs are no longer used.
+func (lm *labelsMap) free(idxs []uint64) {
+	lm.mutableLock.Lock()
+	defer lm.mutableLock.Unlock()
+
+	var readOnly []*prompb.Label
+	if p := lm.readOnly.Load(); p != nil {
+		readOnly = *p
+	}
+	for _, idx := range idxs {
+		// the label for idx is either in mutable or in readOnly, depending on whether it has been moved to readOnly.
+		// It is safe to update readOnly in place, since nobody uses those idxs.
+		delete(lm.mutable, idx)
+		if idx < uint64(len(readOnly)) {
+			readOnly[idx] = nil
+		}
+	}
+	lm.freeIdxs = append(lm.freeIdxs, idxs...)
+	lm.itemsCount.Add(^uint64(len(idxs) - 1))
 }
 
 // Load returns the label for the given idx.
