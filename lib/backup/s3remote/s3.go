@@ -419,18 +419,85 @@ func (fs *FS) DownloadPart(p common.Part, w io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("cannot open %q at %s (remote path %q): %w", p.Path, fs, path, err)
 	}
-	r := o.Body
-	n, err := io.Copy(w, r)
-	if err1 := r.Close(); err1 != nil && err == nil {
-		err = err1
-	}
+	n, err := fs.copyObjectBody(w, input, o, p.Size)
 	if err != nil {
 		return fmt.Errorf("cannot download %q from at %s (remote path %q): %w", p.Path, fs, path, err)
 	}
-	if uint64(n) != p.Size {
+	if n != p.Size {
 		return fmt.Errorf("wrong data size downloaded from %q at %s; got %d bytes; want %d bytes", p.Path, fs, n, p.Size)
 	}
 	return nil
+}
+
+// copyObjectBody copies o.Body to w and returns the number of bytes copied.
+// The SDK doesn't retry a body read that fails, so the download is resumed from the last received byte.
+// Every read error is retried, since the SDK retryer doesn't recognize many of them,
+// e.g. HTTP/2 stream resets or ECONNABORTED.
+func (fs *FS) copyObjectBody(w io.Writer, input *s3.GetObjectInput, o *s3.GetObjectOutput, size uint64) (uint64, error) {
+	retryer := fs.s3.Options().Retryer
+	etag := o.ETag
+	var written uint64
+	for attempt := 1; ; attempt++ {
+		br := &bodyReader{r: o.Body}
+		n, copyErr := io.Copy(w, br)
+		_ = o.Body.Close()
+		written += uint64(n)
+		if copyErr != nil && br.readErr == nil {
+			// Writing to w failed; downloading again won't help.
+			return written, copyErr
+		}
+		readErr := br.readErr
+		if readErr == nil {
+			if written >= size {
+				return written, nil
+			}
+			// The body ended early without an error, e.g. a response without Content-Length cut by a proxy.
+			readErr = io.ErrUnexpectedEOF
+		}
+		if attempt >= retryer.MaxAttempts() {
+			return written, fmt.Errorf("giving up after %d attempts: %w", attempt, readErr)
+		}
+		delay, err := retryer.RetryDelay(attempt, readErr)
+		if err != nil {
+			return written, readErr
+		}
+		logger.Warnf("error when reading %q at %s after %d of %d bytes: %s; resuming in %s", *input.Key, fs, written, size, readErr, delay)
+		select {
+		case <-fs.ctx.Done():
+			return written, fs.ctx.Err()
+		case <-time.After(delay):
+		}
+
+		rangeInput := *input
+		rangeInput.Range = aws.String(fmt.Sprintf("bytes=%d-", written))
+		// Make sure the object didn't change since the first request.
+		rangeInput.IfMatch = etag
+		o, err = fs.s3.GetObject(fs.ctx, &rangeInput)
+		if err != nil {
+			return written, fmt.Errorf("cannot resume the download at offset %d: %w", written, err)
+		}
+		// A server ignoring Range returns the whole object, which would corrupt the data written so far.
+		contentRange := aws.ToString(o.ContentRange)
+		contentRangePrefix := fmt.Sprintf("bytes %d-", written)
+		if !strings.HasPrefix(contentRange, contentRangePrefix) {
+			_ = o.Body.Close()
+			return written, fmt.Errorf("cannot resume the download at offset %d: unexpected Content-Range %q; want %q prefix", written, contentRange, contentRangePrefix)
+		}
+	}
+}
+
+// bodyReader remembers the read error, so it can be told apart from a write error in io.Copy.
+type bodyReader struct {
+	r       io.Reader
+	readErr error
+}
+
+func (br *bodyReader) Read(p []byte) (int, error) {
+	n, err := br.r.Read(p)
+	if err != nil && err != io.EOF {
+		br.readErr = err
+	}
+	return n, err
 }
 
 // UploadPart uploads part p from r to fs.
