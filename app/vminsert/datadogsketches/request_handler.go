@@ -53,6 +53,11 @@ func insertRows(sketches []*datadogsketches.Sketch, extraLabels []prompb.Label) 
 			}
 			for _, tag := range sketch.Tags {
 				name, value := datadogutil.SplitTag(tag)
+				if name == "" {
+					// Skip tags with empty name, since they override the metric name.
+					// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/4962
+					continue
+				}
 				ctx.AddLabel(name, value)
 			}
 			for j := range extraLabels {
