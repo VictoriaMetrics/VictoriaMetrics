@@ -200,13 +200,25 @@ func AppendFloatToDecimal(dst []int64, src []float64) ([]int64, int16) {
 
 	// Determine the minimum exponent across all src items.
 	minExp := int16(1<<15 - 1)
+	hasNonSpecialValues := false
 	for i, f := range src {
 		v, exp := FromFloat(f)
 		va[i] = v
 		ea[i] = exp
-		if exp < minExp && !isSpecialValue(v) {
+		if isSpecialValue(v) {
+			continue
+		}
+		hasNonSpecialValues = true
+		if exp < minExp {
 			minExp = exp
 		}
+	}
+	if !hasNonSpecialValues {
+		// All the values are special (for example, Prometheus staleness markers).
+		// They are never scaled, so use the zero scale for them. Otherwise the scale
+		// below may overflow int16 and result in an extreme scale, which in turn
+		// distorts other blocks on merge - see CalibrateScale.
+		minExp = 0
 	}
 
 	// Determine whether all the src items may be upscaled to minExp.

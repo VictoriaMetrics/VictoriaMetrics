@@ -273,6 +273,25 @@ func testCalibrateScale(t *testing.T, a, b []int64, ae, be int16, aExpected, bEx
 	}
 }
 
+func TestCalibrateScaleSpecialValuesOnly(t *testing.T) {
+	// A block that contains only special values (for example, Prometheus
+	// staleness markers) must not change the values stored in other blocks
+	// during the merge.
+	const fExpected = 6669038595
+
+	a, ae := AppendFloatToDecimal(nil, []float64{fExpected})
+	b, be := AppendFloatToDecimal(nil, []float64{StaleNaN})
+
+	e := CalibrateScale(a, ae, b, be)
+	f := AppendDecimalToFloat(nil, a, e)
+	if len(f) != 1 {
+		t.Fatalf("unexpected number of values; got %d; expecting 1", len(f))
+	}
+	if f[0] != fExpected {
+		t.Fatalf("unexpected value after merging a block with special values only; got %v; expecting %v", f[0], fExpected)
+	}
+}
+
 func TestMaxUpExponent(t *testing.T) {
 	f := func(v int64, eExpected int16) {
 		t.Helper()
@@ -373,6 +392,12 @@ func TestAppendFloatToDecimal(t *testing.T) {
 	testAppendFloatToDecimal(t, []float64{infPos, infNeg, 123, 1e-4, 1e32}, []int64{vInfPos, vInfNeg, 0, 0, 1000000000000000000}, 14)
 	testAppendFloatToDecimal(t, []float64{StaleNaN, infNeg, 123, 1e-4, 1e32}, []int64{vStaleNaN, vInfNeg, 0, 0, 1000000000000000000}, 14)
 	testAppendFloatToDecimal(t, []float64{0, -0, 1, -1, 12345678, -123456789}, []int64{0, 0, 1, -1, 12345678, -123456789}, 0)
+
+	// special values only; they are never scaled, so they must get the zero scale
+	testAppendFloatToDecimal(t, []float64{StaleNaN}, []int64{vStaleNaN}, 0)
+	testAppendFloatToDecimal(t, []float64{StaleNaN, StaleNaN}, []int64{vStaleNaN, vStaleNaN}, 0)
+	testAppendFloatToDecimal(t, []float64{infPos, infNeg}, []int64{vInfPos, vInfNeg}, 0)
+	testAppendFloatToDecimal(t, []float64{StaleNaN, infPos, infNeg}, []int64{vStaleNaN, vInfPos, vInfNeg}, 0)
 
 	// upExp
 	testAppendFloatToDecimal(t, []float64{-24, 0, 4.123, 0.3}, []int64{-24000, 0, 4123, 300}, -3)
