@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -167,8 +168,21 @@ func mustOpenIndexDB(id uint64, tr TimeRange, name, path string, s *Storage, isR
 		logger.Panicf("BUG: Storage must not be nil")
 	}
 
+	// dbPtr is set after the indexDB is fully initialized, since merge workers
+	// started by MustOpenTable may call prepareBlock concurrently.
+	var dbPtr atomic.Pointer[indexDB]
+	prepareBlock := func(data []byte, items []mergeset.Item) ([]byte, []mergeset.Item) {
+		// 1. Let VictoriaMetrics merge the rows and remove the native duplicates first.
+		data, items = mergeTagToMetricIDsRows(data, items)
+		// 2. Then remove the rows for the deleted metricIDs. The result stays sorted.
+		if db := dbPtr.Load(); db != nil {
+			data, items = filterDeletedMetricIDs(data, items, db.getDeletedMetricIDs())
+		}
+		return data, items
+	}
+
 	tfssCache := lrucache.NewCache(getTagFiltersCacheSize)
-	tb := mergeset.MustOpenTable(path, dataFlushInterval, tfssCache.Reset, 0, mergeTagToMetricIDsRows, isReadOnly)
+	tb := mergeset.MustOpenTable(path, dataFlushInterval, tfssCache.Reset, 0, prepareBlock, isReadOnly)
 	db := &indexDB{
 		legacyMinMissingTimestampByKey: make(map[TenantToken]int64),
 		id:                             id,
@@ -183,6 +197,7 @@ func mustOpenIndexDB(id uint64, tr TimeRange, name, path string, s *Storage, isR
 	}
 	db.noRegisterNewSeries.Store(noRegisterNewSeries)
 	db.mustLoadDeletedMetricIDs()
+	dbPtr.Store(db)
 	return db
 }
 
@@ -3883,3 +3898,166 @@ func putTagToMetricIDsRowsMerger(tmm *tagToMetricIDsRowsMerger) {
 }
 
 var tmmPool sync.Pool
+
+// filterDeletedMetricIDs removes the rows that belong to the metricIDs from dmis
+// from the given block of mergeset items.
+//
+// It is called from the mergeset prepareBlock callback, so the following must hold
+// for the returned items (see mergeset.blockStreamMerger.flushIB):
+//   - they must be sorted;
+//   - the first item must be >= the original first item;
+//   - the last item must be <= the original last item.
+//
+// In order to satisfy this, the first and the last items are always kept as is.
+// This means that rows for deleted metricIDs located at the block boundaries
+// are removed only by a later merge, when the boundaries change.
+//
+// The original data and items are returned if nothing has to be removed.
+func filterDeletedMetricIDs(data []byte, items []mergeset.Item, dmis *uint64set.Set) ([]byte, []mergeset.Item) {
+	if dmis == nil || dmis.Len() == 0 || len(items) <= 2 {
+		return data, items
+	}
+
+	firstItem := items[0].Bytes(data)
+	lastItem := items[len(items)-1].Bytes(data)
+
+	tmm := getTagToMetricIDsRowsMerger()
+	defer putTagToMetricIDsRowsMerger(tmm)
+	mp := &tmm.mp
+
+	// dstData and dstItems are allocated lazily on the first change in order
+	// to avoid copying blocks without deleted metricIDs.
+	var dstData []byte
+	var dstItems []mergeset.Item
+	startDst := func(n int) {
+		if dstItems != nil {
+			return
+		}
+		dstData = make([]byte, 0, len(data))
+		dstItems = make([]mergeset.Item, 0, len(items))
+		for _, it := range items[:n] {
+			dstData, dstItems = appendMergesetItem(dstData, dstItems, it.Bytes(data))
+		}
+	}
+
+	// repackData and repackItems are reused buffers for repacked rows.
+	var repackData []byte
+	var repackItems []mergeset.Item
+	// needSort is set when a row has been repacked, since this can change the row key.
+	needSort := false
+
+	for i := 1; i < len(items)-1; i++ {
+		itemBytes := items[i].Bytes(data)
+		if len(itemBytes) > 0 {
+			switch nsPrefix := itemBytes[0]; nsPrefix {
+			case nsPrefixTagToMetricIDs, nsPrefixDateTagToMetricIDs:
+				if err := mp.Init(itemBytes, nsPrefix); err != nil {
+					// Keep the row that cannot be parsed as is.
+					break
+				}
+				mp.ParseMetricIDs()
+				tmm.pendingMetricIDs = tmm.pendingMetricIDs[:0]
+				for _, metricID := range mp.MetricIDs {
+					if !dmis.Has(metricID) {
+						tmm.pendingMetricIDs = append(tmm.pendingMetricIDs, metricID)
+					}
+				}
+				if len(tmm.pendingMetricIDs) == len(mp.MetricIDs) {
+					// The row has no deleted metricIDs.
+					break
+				}
+				if len(tmm.pendingMetricIDs) == 0 {
+					// All the metricIDs in the row are deleted. Dropping the row
+					// cannot break the sort order or the block boundaries.
+					startDst(i)
+					continue
+				}
+				// Repack the row without deleted metricIDs. Removing the first metricID
+				// changes the row key, so the new row is accepted only if it stays within
+				// the block boundaries. Otherwise the row is kept as is.
+				repackData, repackItems = tmm.flushPendingMetricIDs(repackData[:0], repackItems[:0], mp)
+				newRow := repackItems[0].Bytes(repackData)
+				if bytes.Compare(newRow, firstItem) >= 0 && bytes.Compare(newRow, lastItem) <= 0 {
+					startDst(i)
+					dstData, dstItems = appendMergesetItem(dstData, dstItems, newRow)
+					needSort = true
+					continue
+				}
+			default:
+				if isDeletedMetricIDRow(itemBytes, nsPrefix, dmis) {
+					startDst(i)
+					continue
+				}
+			}
+		}
+
+		// Keep the row as is.
+		if dstItems != nil {
+			dstData, dstItems = appendMergesetItem(dstData, dstItems, itemBytes)
+		}
+	}
+
+	if dstItems == nil {
+		// Nothing has been changed.
+		return data, items
+	}
+	dstData, dstItems = appendMergesetItem(dstData, dstItems, lastItem)
+
+	if !needSort {
+		// Rows have only been removed, so dstItems are still sorted and dstData is contiguous.
+		return dstData, dstItems
+	}
+
+	// Repacked rows may have changed their position. Sort the items between the first
+	// and the last ones, which are guaranteed to be within [firstItem, lastItem],
+	// and make dstData contiguous in the new order.
+	inner := dstItems[1 : len(dstItems)-1]
+	slices.SortFunc(inner, func(a, b mergeset.Item) int {
+		return bytes.Compare(a.Bytes(dstData), b.Bytes(dstData))
+	})
+	orderedData := make([]byte, 0, len(dstData))
+	orderedItems := make([]mergeset.Item, 0, len(dstItems))
+	for _, it := range dstItems {
+		orderedData, orderedItems = appendMergesetItem(orderedData, orderedItems, it.Bytes(dstData))
+	}
+	return orderedData, orderedItems
+}
+
+// isDeletedMetricIDRow returns true if the given row with the given nsPrefix
+// belongs to a metricID from dmis.
+//
+// Rows with unknown prefixes and malformed rows are never treated as deleted.
+func isDeletedMetricIDRow(row []byte, nsPrefix byte, dmis *uint64set.Set) bool {
+	switch nsPrefix {
+	case nsPrefixMetricIDToMetricName:
+		// nsPrefix + metricID + metricName
+		return len(row) >= 1+8 && dmis.Has(encoding.UnmarshalUint64(row[1:]))
+	case nsPrefixDateToMetricID:
+		// nsPrefix + date + metricID
+		return len(row) >= 1+8+8 && dmis.Has(encoding.UnmarshalUint64(row[len(row)-8:]))
+	case nsPrefixDateMetricIDToMetricName:
+		// nsPrefix + date + metricID + metricName
+		return len(row) >= 1+8+8 && dmis.Has(encoding.UnmarshalUint64(row[1+8:]))
+	case nsPrefixMetricNameToTSID, nsPrefixDateMetricNameToTSID:
+		// nsPrefix + [date +] metricName + kvSeparatorChar + TSID
+		if len(row) < 1+marshaledTSIDSize {
+			return false
+		}
+		var tsid TSID
+		if _, err := tsid.Unmarshal(row[len(row)-marshaledTSIDSize:]); err != nil {
+			return false
+		}
+		return dmis.Has(tsid.MetricID)
+	}
+	return false
+}
+
+func appendMergesetItem(dstData []byte, dstItems []mergeset.Item, row []byte) ([]byte, []mergeset.Item) {
+	start := uint32(len(dstData))
+	dstData = append(dstData, row...)
+	dstItems = append(dstItems, mergeset.Item{
+		Start: start,
+		End:   uint32(len(dstData)),
+	})
+	return dstData, dstItems
+}

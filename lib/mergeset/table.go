@@ -1618,3 +1618,41 @@ func isSpecialDir(name string) bool {
 	// Keep them here for backwards compatibility.
 	return name == "tmp" || name == "txn" || name == "snapshots" || name == "cache"
 }
+
+// ForceMerge merges all the active parts in tb into a single part.
+func (tb *Table) ForceMerge() error {
+	tb.DebugFlush()
+
+	tb.partsLock.Lock()
+	var pws []*partWrapper
+	for _, pw := range tb.inmemoryParts {
+		if !pw.isInMerge {
+			pw.incRef()
+			pws = append(pws, pw)
+		}
+	}
+	for _, pw := range tb.fileParts {
+		if !pw.isInMerge {
+			pw.incRef()
+			pws = append(pws, pw)
+		}
+	}
+	for _, pw := range pws {
+		pw.isInMerge = true
+	}
+	tb.partsLock.Unlock()
+
+	logger.Infof("ForceMerge mergeset %q: parts=%d", tb.path, len(pws))
+	if len(pws) == 0 {
+		return nil
+	}
+
+	err := tb.mergeParts(pws, tb.stopCh, true)
+
+	// Release the extra reference, so refCount reaches 0 and the merged parts are removed from disk.
+	for _, pw := range pws {
+		pw.decRef()
+	}
+
+	return err
+}

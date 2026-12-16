@@ -1669,7 +1669,31 @@ func (mr *MetricRow) UnmarshalX(src []byte) ([]byte, error) {
 //
 // Partitions are merged sequentially in order to reduce load on the system.
 func (s *Storage) ForceMergePartitions(partitionNamePrefix string) error {
-	return s.tb.ForceMergePartitions(partitionNamePrefix)
+	if err := s.tb.ForceMergePartitions(partitionNamePrefix); err != nil {
+		return err
+	}
+
+	// Merge the legacy indexDBs (idbPrev and idbCurr) too, since they contain the migrated data.
+	legacyIDBs := s.getLegacyIndexDBs()
+	if legacyIDBs != nil {
+		defer s.putLegacyIndexDBs(legacyIDBs)
+		if idbPrev := legacyIDBs.getIDBPrev(); idbPrev != nil && idbPrev.tb != nil {
+			if err := idbPrev.tb.ForceMerge(); err != nil {
+				return fmt.Errorf("cannot force merge legacy idbPrev: %w", err)
+			}
+			idbPrev.tagFiltersToMetricIDsCache.Reset()
+			idbPrev.loopsPerDateTagFilterCache.Reset()
+		}
+		if idbCurr := legacyIDBs.getIDBCurr(); idbCurr != nil && idbCurr.tb != nil {
+			if err := idbCurr.tb.ForceMerge(); err != nil {
+				return fmt.Errorf("cannot force merge legacy idbCurr: %w", err)
+			}
+			idbCurr.tagFiltersToMetricIDsCache.Reset()
+			idbCurr.loopsPerDateTagFilterCache.Reset()
+		}
+	}
+
+	return nil
 }
 
 // AddRows adds the given mrs to s.
