@@ -52,7 +52,7 @@ var supportedOutputs = []string{
 var labelsCleanupWindow = flag.Duration("streamAggr.labelsCleanupWindow", 0, "Clean up labels from memory if they haven't been seen by stream aggregation "+
 	"and deduplication during this window. By default, labels are kept in memory until restart. "+
 	"Set it if memory usage grows over time because of high churn of label values. "+
-	"The window cannot be smaller than staleness_interval+3*interval of every aggregation rule and 3*dedupInterval of deduplication. "+
+	"The window cannot be smaller than max(10m, staleness_interval+3*interval, 3*dedupInterval) across all the aggregation rules and deduplication intervals. "+
 	"See https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#cleaning-up-unused-labels")
 
 var (
@@ -71,9 +71,20 @@ var (
 	labelsCleanupDuration = metrics.NewFloatCounter(`vm_streamaggr_labels_compressor_cleanup_duration_seconds_total`)
 )
 
+// minLabelsCleanupWindow is set to 10m to avoid removing labels that are still used by a slow or stuck flush,
+// since flushes and cleanups aren't synchronized.
+const minLabelsCleanupWindow = 10 * time.Minute
+
+// checkLabelsCleanupWindow verifies that -streamAggr.labelsCleanupWindow isn't smaller than minLabelsCleanupWindow and the given minWindow.
 func checkLabelsCleanupWindow(minWindow time.Duration, minWindowDesc string) error {
 	window := *labelsCleanupWindow
-	if window > 0 && window < minWindow {
+	if window <= 0 {
+		return nil
+	}
+	if window < minLabelsCleanupWindow {
+		return fmt.Errorf("-streamAggr.labelsCleanupWindow=%s cannot be smaller than %s", window, minLabelsCleanupWindow)
+	}
+	if window < minWindow {
 		return fmt.Errorf("-streamAggr.labelsCleanupWindow=%s cannot be smaller than %s=%s", window, minWindowDesc, minWindow)
 	}
 	return nil

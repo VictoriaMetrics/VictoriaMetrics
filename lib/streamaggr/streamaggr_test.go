@@ -17,10 +17,10 @@ func TestAggregatorsLabelsCleanupWindow(t *testing.T) {
 	defer func(window time.Duration) {
 		*labelsCleanupWindow = window
 	}(*labelsCleanupWindow)
-	*labelsCleanupWindow = 5 * time.Minute
 
-	f := func(config string, isValid bool) {
+	f := func(window time.Duration, config string, isValid bool) {
 		t.Helper()
+		*labelsCleanupWindow = window
 		pushFunc := func(_ []prompb.TimeSeries) {}
 		a, err := LoadFromData([]byte(config), pushFunc, nil, "some_alias")
 		if isValid {
@@ -35,27 +35,39 @@ func TestAggregatorsLabelsCleanupWindow(t *testing.T) {
 		}
 	}
 
-	f(`
-- interval: 1m
+	// the cleanup is disabled
+	f(0, `
+- interval: 1h
   outputs: [total]
 `, true)
 
-	f(`
+	// the window is smaller than minLabelsCleanupWindow
+	f(minLabelsCleanupWindow-time.Second, `
 - interval: 1m
-  staleness_interval: 2m
-  outputs: [total]
-`, true)
-
-	f(`
-- interval: 1m
-  staleness_interval: 3m
   outputs: [total]
 `, false)
 
-	f(`
+	f(minLabelsCleanupWindow, `
 - interval: 1m
   outputs: [total]
-- interval: 2m
+`, true)
+
+	f(minLabelsCleanupWindow, `
+- interval: 1m
+  staleness_interval: 7m
+  outputs: [total]
+`, true)
+
+	f(minLabelsCleanupWindow, `
+- interval: 1m
+  staleness_interval: 8m
+  outputs: [total]
+`, false)
+
+	f(minLabelsCleanupWindow, `
+- interval: 1m
+  outputs: [total]
+- interval: 3m
   outputs: [total]
 `, false)
 }
