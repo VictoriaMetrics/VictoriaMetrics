@@ -23,6 +23,9 @@ func TestUncleanShutdownLifecycle(t *testing.T) {
 	if strings.Contains(bb.String(), "vm_app_prev_shutdown_unclean") {
 		t.Fatalf("unexpected unclean shutdown metric before starting the marker")
 	}
+	if strings.Contains(bb.String(), `prev_shutdown_unclean="true"`) {
+		t.Fatalf("unexpected prev_shutdown_unclean label before starting the marker")
+	}
 
 	// clean start, the metric must report 0
 	MustCreateUncleanShutdownMarker(dirPath)
@@ -56,5 +59,16 @@ func mustContainUncleanShutdownMetric(t *testing.T, value uint64) {
 	want := "vm_app_prev_shutdown_unclean " + strconv.FormatUint(value, 10) + "\n"
 	if !strings.Contains(bb.String(), want) {
 		t.Fatalf("missing %q in the exported app metrics", want)
+	}
+
+	wantStartTimestamp, unwantedStartTimestamp := "\nvm_app_start_timestamp ", "\nvm_app_start_timestamp{prev_shutdown_unclean=\"true\"} "
+	if value == 1 {
+		wantStartTimestamp, unwantedStartTimestamp = unwantedStartTimestamp, wantStartTimestamp
+	}
+	if !strings.Contains(bb.String(), wantStartTimestamp) {
+		t.Fatalf("missing %q in the exported app metrics", wantStartTimestamp)
+	}
+	if strings.Contains(bb.String(), unwantedStartTimestamp) {
+		t.Fatalf("unexpected %q in the exported app metrics", unwantedStartTimestamp)
 	}
 }
