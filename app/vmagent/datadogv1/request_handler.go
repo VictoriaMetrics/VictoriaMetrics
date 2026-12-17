@@ -63,6 +63,11 @@ func insertRows(at *auth.Token, series []datadogv1.Series, extraLabels []prompb.
 		}
 		for _, tag := range ss.Tags {
 			name, value := datadogutil.SplitTag(tag)
+			if name == "" {
+				// Skip tags with empty name, since they override the metric name.
+				// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/4962
+				continue
+			}
 			if name == "host" {
 				name = "exported_host"
 			}
