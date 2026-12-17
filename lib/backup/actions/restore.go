@@ -216,24 +216,26 @@ func (r *Restore) Run(ctx context.Context) error {
 			remainingParts  atomic.Int64
 		}
 		fState := make(map[string]*fileState)
-		var groups [][]common.Part
 		parallel := !r.SkipPreallocation && fslocal.CanPreallocate
 		// Sort by path and offset: files are finished one after another, and grow sequentially without preallocation.
 		common.SortParts(partsToCopy)
+		// Workers download the parts of a job in order: a job is a single part in parallel mode, and all the parts of a file otherwise.
+		var jobs [][]common.Part
 		for _, p := range partsToCopy {
-			fS, newPath := fState[p.Path]
-			if !newPath {
+			fS, existingFile := fState[p.Path]
+			if !existingFile {
 				fS = &fileState{}
 				fState[p.Path] = fS
 			}
 			fS.remainingParts.Add(1)
-			if parallel || !newPath {
-				groups = append(groups, []common.Part{p})
+
+			if parallel || !existingFile {
+				jobs = append(jobs, []common.Part{p})
 			} else {
-				groups[len(groups)-1] = append(groups[len(groups)-1], p)
+				jobs[len(jobs)-1] = append(jobs[len(jobs)-1], p)
 			}
 		}
-		err = runParallelPerGroup(ctx, concurrency, groups, func(parts []common.Part) error {
+		err = runParallelJobs(ctx, concurrency, jobs, func(parts []common.Part) error {
 			fS := fState[parts[0].Path]
 			if !r.SkipPreallocation {
 				fS.preallocateOnce.Do(func() {
