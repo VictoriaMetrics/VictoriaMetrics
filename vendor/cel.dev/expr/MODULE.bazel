@@ -1,5 +1,6 @@
 module(
     name = "cel-spec",
+    compatibility_level = 1,
 )
 
 bazel_dep(
@@ -25,6 +26,10 @@ bazel_dep(
     version = "0.53.0",
     repo_name = "io_bazel_rules_go",
 )
+single_version_override(
+    module_name = "rules_go",
+    version = "0.59.0",
+)
 bazel_dep(
     name = "rules_java",
     version = "7.6.5",
@@ -38,11 +43,20 @@ bazel_dep(
     version = "0.35.0",
 )
 
+bazel_dep(
+    name = "cel-conformance",
+    version = "0.1.0",
+    dev_dependency = True,
+    repo_name = "cel_conformance",
+)
+
 ### PYTHON ###
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
 python.toolchain(
     ignore_root_user_error = True,
-    python_version = "3.11",
+    # Python 3.12 omits bundled setuptools (whose filenames contain spaces that
+    # break Bazel 7.3.2 runfiles manifest parsing under rules_python >= 1.6).
+    python_version = "3.12",
 )
 
 go_sdk = use_extension("@io_bazel_rules_go//go:extensions.bzl", "go_sdk")
@@ -53,4 +67,30 @@ go_deps.from_file(go_mod = "//:go.mod")
 use_repo(
     go_deps,
     "org_golang_google_protobuf",
+)
+
+http_archive = use_repo_rule(
+    "@bazel_tools//tools/build_defs/repo:http.bzl",
+    "http_archive",
+)
+
+# pyyaml-6.0.2/lib contains the pure-Python `yaml/` package directly without
+# requiring Cython/libyaml compilation; stripping that prefix places `yaml/` at
+# the external repo root so `imports = ["."]` resolves `import yaml`.
+http_archive(
+    name = "pyyaml",
+    build_file_content = """\
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "yaml",
+    srcs = glob(["yaml/*.py"]),
+    imports = ["."],
+    visibility = ["//visibility:public"],
+)
+""",
+    dev_dependency = True,
+    sha256 = "9377c381ac3fccad8df73d96b5139ef8b1a2c57a0d913e95ab0a2275d66b5caa",
+    strip_prefix = "pyyaml-6.0.2/lib",
+    urls = ["https://github.com/yaml/pyyaml/archive/refs/tags/6.0.2.tar.gz"],
 )

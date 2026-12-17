@@ -46,7 +46,7 @@ type CreateServiceRequest struct {
 	// [name](https://cloud.google.com/monitoring/api/v3#project_name) of the
 	// parent Metrics Scope. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Optional. The Service id to use for this Service. If omitted, an id will be
 	// generated instead. Must match the pattern `[a-z0-9\-]+`
@@ -113,7 +113,7 @@ type GetServiceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. Resource name of the `Service`. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -163,8 +163,8 @@ type ListServicesRequest struct {
 	// either a [project](https://cloud.google.com/monitoring/api/v3#project_name)
 	// or a Monitoring Metrics Scope. The formats are:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
-	//	workspaces/[HOST_PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
+	//     workspaces/[HOST_PROJECT_ID_OR_NUMBER]
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// A filter specifying what `Service`s to return. The filter supports
 	// filtering on a particular service-identifier type or one of its attributes.
@@ -372,7 +372,7 @@ type DeleteServiceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. Resource name of the `Service` to delete. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -420,7 +420,7 @@ type CreateServiceLevelObjectiveRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. Resource name of the parent `Service`. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Optional. The ServiceLevelObjective id to use for this
 	// ServiceLevelObjective. If omitted, an id will be generated instead. Must
@@ -491,7 +491,7 @@ type GetServiceLevelObjectiveRequest struct {
 	// Required. Resource name of the `ServiceLevelObjective` to get. The format
 	// is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]/serviceLevelObjectives/[SLO_NAME]
+	//     projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]/serviceLevelObjectives/[SLO_NAME]
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// View of the `ServiceLevelObjective` to return. If `DEFAULT`, return the
 	// `ServiceLevelObjective` as originally defined. If `EXPLICIT` and the
@@ -552,8 +552,8 @@ type ListServiceLevelObjectivesRequest struct {
 	// Required. Resource name of the parent containing the listed SLOs, either a
 	// project or a Monitoring Metrics Scope. The formats are:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]
-	//	workspaces/[HOST_PROJECT_ID_OR_NUMBER]/services/-
+	//     projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]
+	//     workspaces/[HOST_PROJECT_ID_OR_NUMBER]/services/-
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// A filter specifying what `ServiceLevelObjective`s to return.
 	Filter string `protobuf:"bytes,2,opt,name=filter,proto3" json:"filter,omitempty"`
@@ -757,7 +757,7 @@ type DeleteServiceLevelObjectiveRequest struct {
 	// Required. Resource name of the `ServiceLevelObjective` to delete. The
 	// format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]/serviceLevelObjectives/[SLO_NAME]
+	//     projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]/serviceLevelObjectives/[SLO_NAME]
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -70,16 +70,20 @@ type ACLHandle struct {
 	bucket      string
 	object      string
 	isDefault   bool
+	isObject    bool
 	userProject string // for requester-pays buckets
 	retry       *retryConfig
 }
 
 // Delete permanently deletes the ACL entry for the given entity.
 func (a *ACLHandle) Delete(ctx context.Context, entity ACLEntity) (err error) {
-	ctx, _ = startSpanWithBucket(ctx, a.c, a.bucket, "ACL.Delete")
+	ctx, _ = startSpanWithObject(ctx, a.c, a.bucket, a.object, "ACL.Delete")
 	defer func() { endSpan(ctx, err) }()
 
-	if a.object != "" {
+	if a.isObject {
+		if err := validateObject(a.bucket, a.object); err != nil {
+			return err
+		}
 		return a.objectDelete(ctx, entity)
 	}
 	if a.isDefault {
@@ -90,10 +94,13 @@ func (a *ACLHandle) Delete(ctx context.Context, entity ACLEntity) (err error) {
 
 // Set sets the role for the given entity.
 func (a *ACLHandle) Set(ctx context.Context, entity ACLEntity, role ACLRole) (err error) {
-	ctx, _ = startSpanWithBucket(ctx, a.c, a.bucket, "ACL.Set")
+	ctx, _ = startSpanWithObject(ctx, a.c, a.bucket, a.object, "ACL.Set")
 	defer func() { endSpan(ctx, err) }()
 
-	if a.object != "" {
+	if a.isObject {
+		if err := validateObject(a.bucket, a.object); err != nil {
+			return err
+		}
 		return a.objectSet(ctx, entity, role, false)
 	}
 	if a.isDefault {
@@ -104,10 +111,13 @@ func (a *ACLHandle) Set(ctx context.Context, entity ACLEntity, role ACLRole) (er
 
 // List retrieves ACL entries.
 func (a *ACLHandle) List(ctx context.Context) (rules []ACLRule, err error) {
-	ctx, _ = startSpanWithBucket(ctx, a.c, a.bucket, "ACL.List")
+	ctx, _ = startSpanWithObject(ctx, a.c, a.bucket, a.object, "ACL.List")
 	defer func() { endSpan(ctx, err) }()
 
-	if a.object != "" {
+	if a.isObject {
+		if err := validateObject(a.bucket, a.object); err != nil {
+			return nil, err
+		}
 		return a.objectList(ctx)
 	}
 	if a.isDefault {
