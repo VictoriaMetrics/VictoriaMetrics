@@ -36,9 +36,6 @@ type Server struct {
 	// limits contains various limits for the Server.
 	limits Limits
 
-	// wrapError wraps errors from cluster native server.
-	wrapError func(error) error
-
 	// disableResponseCompression controls whether vmselect server must compress responses.
 	disableResponseCompression bool
 
@@ -99,7 +96,7 @@ type Limits struct {
 // NewServer starts new Server at the given addr, which serves the given api with the given limits.
 //
 // If disableResponseCompression is set to true, then the returned server doesn't compress responses.
-func NewServer(addr string, api API, limits Limits, disableResponseCompression bool, wrapError func(error) error) (*Server, error) {
+func NewServer(addr string, api API, limits Limits, disableResponseCompression bool) (*Server, error) {
 	ln, err := netutil.NewTCPListener("vmselect", addr, false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("unable to listen vmselectAddr %s: %w", addr, err)
@@ -114,7 +111,6 @@ func NewServer(addr string, api API, limits Limits, disableResponseCompression b
 	s := &Server{
 		api:                        api,
 		limits:                     limits,
-		wrapError:                  wrapError,
 		disableResponseCompression: disableResponseCompression,
 		ln:                         ln,
 
@@ -557,9 +553,6 @@ func (s *Server) beginConcurrentRequest(ctx *vmselectRequestCtx) error {
 				"to increase -%s=%d; to increase -%s",
 				d.Seconds(), s.limits.MaxConcurrentRequestsFlagName, s.limits.MaxConcurrentRequests,
 				s.limits.MaxQueueDurationFlagName, s.limits.MaxQueueDuration, s.limits.MaxConcurrentRequestsFlagName)
-			if s.wrapError != nil {
-				return s.wrapError(err)
-			}
 			return err
 		}
 	}

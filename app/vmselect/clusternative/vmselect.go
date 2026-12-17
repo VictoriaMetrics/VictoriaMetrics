@@ -42,7 +42,7 @@ func NewVMSelectServer(addr string) (*vmselectapi.Server, error) {
 		MaxQueueDuration:              *maxQueueDuration,
 		MaxQueueDurationFlagName:      "clusternative.maxQueueDuration",
 	}
-	return vmselectapi.NewServer(addr, api, limits, *disableRPCCompression, wrapClusterNativeError)
+	return vmselectapi.NewServer(addr, api, limits, *disableRPCCompression)
 }
 
 // vmstorageAPI impelements vmselectapi.API

@@ -244,7 +244,7 @@ func TestClusterMultilevelQueueTimeout(t *testing.T) {
 	}
 
 	body, status = tc.Client().Get(t, queryURL+"&deny_partial_response=1", nil)
-	if status != http.StatusServiceUnavailable || !strings.Contains(body, "vmselectClusterNative:") ||
+	if status != http.StatusServiceUnavailable ||
 		!strings.Contains(body, "-clusternative.maxConcurrentRequests=0") {
 		t.Fatalf("expected status %d and a cluster-native queue timeout; got %d: %s", http.StatusServiceUnavailable, status, body)
 	}
