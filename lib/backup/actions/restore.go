@@ -217,7 +217,7 @@ func (r *Restore) Run(ctx context.Context) error {
 		}
 		fState := make(map[string]*fileState)
 		parallel := !r.SkipPreallocation && fslocal.CanPreallocate
-		// Sort by path and offset: files are finished one after another, and grow sequentially without preallocation.
+		// Sort by path and offset: files are downloaded roughly one after another, so only a few are partial at any time, and they grow sequentially without preallocation.
 		common.SortParts(partsToCopy)
 		// Workers download the parts of a job in order: a job is a single part in parallel mode, and all the parts of a file otherwise.
 		var jobs [][]common.Part
