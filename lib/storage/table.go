@@ -582,6 +582,19 @@ func (tb *table) historicalMergeWatcher() {
 	}
 }
 
+func (tb *table) partitionIndexCleaner() {
+	startTime := time.Now()
+	logger.Infof("cleaning up partition indexDBs...")
+
+	ptws := tb.GetAllPartitions(nil)
+	defer tb.PutPartitions(ptws)
+	for _, ptw := range ptws {
+		ptw.pt.idb.CleanUpPerDayIndexes()
+	}
+
+	logger.Infof("cleaned up partition indexDBs in %.3f seconds", time.Since(startTime).Seconds())
+}
+
 // MustGetPartition returns a partition that corresponds to the given timestamp.
 //
 // If the partition does not exist yet, it will be created.

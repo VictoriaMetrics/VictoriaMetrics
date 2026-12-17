@@ -414,3 +414,28 @@ func (s *Storage) legacyGetTSDBStatus(ctx context.Context, qt *querytracer.Trace
 
 	return &TSDBStatus{}, nil
 }
+
+func (s *Storage) legacyIndexCleaner() {
+	legacyIDBs := s.getLegacyIndexDBs()
+	defer s.putLegacyIndexDBs(legacyIDBs)
+
+	if legacyIDBs == nil {
+		// No legacy indexes to clean up.
+		return
+	}
+
+	startTime := time.Now()
+	logger.Infof("cleaning up legacy indexDBs...")
+
+	idbPrev := legacyIDBs.getIDBPrev()
+	if idbPrev != nil {
+		idbPrev.CleanUpPerDayIndexes()
+	}
+
+	idbCurr := legacyIDBs.getIDBCurr()
+	if idbCurr != nil {
+		idbCurr.CleanUpPerDayIndexes()
+	}
+
+	logger.Infof("cleaned up legacy indexDBs in %.3f seconds", time.Since(startTime).Seconds())
+}

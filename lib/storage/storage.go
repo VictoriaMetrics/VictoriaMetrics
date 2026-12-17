@@ -124,6 +124,7 @@ type Storage struct {
 	nextDayMetricIDsUpdaterWG  sync.WaitGroup
 	legacyRetentionWatcherWG   sync.WaitGroup
 	freeDiskSpaceWatcherWG     sync.WaitGroup
+	indexCleanerWG             sync.WaitGroup
 
 	// The snapshotLock prevents from concurrent creation of snapshots,
 	// since this may result in snapshots without recently added data,
@@ -332,6 +333,7 @@ func MustOpenStorage(path string, opts OpenOptions) *Storage {
 	s.startNextDayMetricIDsUpdater()
 	s.startLegacyRetentionWatcher()
 	s.startFreeDiskSpaceWatcher()
+	s.startIndexCleaner()
 
 	return s
 }
@@ -794,6 +796,34 @@ func (s *Storage) startFreeDiskSpaceWatcher() {
 	})
 }
 
+func (s *Storage) startIndexCleaner() {
+	s.indexCleanerWG.Go(func() {
+		// TODO(@rtm0): Also start cleaner right at the start-up?
+
+		d := timeutil.AddJitterToDuration(24 * time.Hour)
+		ticker := time.NewTicker(d)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-s.stopCh:
+				return
+			case <-ticker.C:
+				s.indexCleaner()
+			}
+		}
+	})
+}
+
+func (s *Storage) indexCleaner() {
+	startTime := time.Now()
+	logger.Infof("cleaning up indexDBs...")
+
+	s.legacyIndexCleaner()
+	s.tb.partitionIndexCleaner()
+
+	logger.Infof("cleaned up indexDBs in %.3f seconds", time.Since(startTime).Seconds())
+}
+
 func (s *Storage) notifyReadWriteMode() {
 	s.tb.NotifyReadWriteMode()
 	s.legacyNotifyReadWriteMode()
@@ -855,6 +885,7 @@ func (s *Storage) resetAndSaveTSIDCache() {
 func (s *Storage) MustClose() {
 	close(s.stopCh)
 
+	s.indexCleanerWG.Wait()
 	s.freeDiskSpaceWatcherWG.Wait()
 	s.legacyRetentionWatcherWG.Wait()
 	s.currHourMetricIDsUpdaterWG.Wait()
