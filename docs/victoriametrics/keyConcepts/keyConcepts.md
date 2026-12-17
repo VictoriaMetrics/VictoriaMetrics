@@ -159,6 +159,12 @@ The most common [MetricsQL](#metricsql) functions used with counters are:
   time period specified in square brackets.
   For example, `increase(requests_total[1h])` shows the number of requests served over the last hour.
 
+[MetricsQL](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#metricsql) functions for counters, such as [rate](https://docs.victoriametrics.com/victoriametrics/metricsql/#rate)
+and [increase](https://docs.victoriametrics.com/victoriametrics/metricsql/#increase), treat a decrease smaller than 1/8
+of the previous value as a partial counter reset. They add back only the decrease, not the previous value.
+For example, after the samples `3000` and `2700` they add back `300`, while Prometheus adds back `3000`.
+[resets](https://docs.victoriametrics.com/victoriametrics/metricsql/#resets) still counts such a decrease as a reset.
+
 It is OK to have fractional counters. For example, the `request_duration_seconds_sum` counter may sum the durations of all the requests.
 Every duration may have a fractional value in seconds, e.g. `0.5` of a second. So the cumulative sum of all the request durations
 may be fractional too.

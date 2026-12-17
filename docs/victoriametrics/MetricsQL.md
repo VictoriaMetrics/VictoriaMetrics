@@ -563,6 +563,8 @@ per each time series returned from the given [series_selector](https://docs.vict
 Unlike Prometheus, it takes into account the last sample before the given lookbehind window `d` when calculating the result.
 See [this article](https://medium.com/@romanhavronenko/victoriametrics-promql-compliance-d4318203f51e) for details.
 
+It treats a counter decrease smaller than 1/8 of the previous value as a [partial counter reset](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#counter).
+
 Metric names are stripped from the resulting rollups. Add [keep_metric_names](#keep_metric_names) modifier in order to keep metric names.
 
 This function is usually applied to [counters](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#counter).
@@ -577,6 +579,7 @@ See also [increase_pure](#increase_pure), [increase_prometheus](#increase_promet
 over the given lookbehind window `d` per each time series returned from the given [series_selector](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering).
 It doesn't take into account the last sample before the given lookbehind window `d` when calculating the result in the same way as Prometheus does.
 See [this article](https://medium.com/@romanhavronenko/victoriametrics-promql-compliance-d4318203f51e) for details.
+Unlike Prometheus, it treats a counter decrease smaller than 1/8 of the previous value as a [partial counter reset](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#counter).
 
 Metric names are stripped from the resulting rollups. Add [keep_metric_names](#keep_metric_names) modifier in order to keep metric names.
 
@@ -782,6 +785,8 @@ passed to [/api/v1/query_range](https://docs.victoriametrics.com/victoriametrics
 while `scrape_interval` is the interval between [raw samples](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#raw-samples) for the selected time series.
 This allows avoiding unexpected gaps on the graph when `step` is smaller than the `scrape_interval`.
 
+It treats a counter decrease smaller than 1/8 of the previous value as a [partial counter reset](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#counter).
+
 Metric names are stripped from the resulting rollups. Add [keep_metric_names](#keep_metric_names) modifier in order to keep metric names.
 
 This function is supported by PromQL.
@@ -796,6 +801,7 @@ The resulting calculation is equivalent to `increase_prometheus(series_selector[
 
 It doesn't take into account the last sample before the given lookbehind window `d` when calculating the result in the same way as Prometheus does.
 See [this article](https://medium.com/@romanhavronenko/victoriametrics-promql-compliance-d4318203f51e) for details.
+Unlike Prometheus, it treats a counter decrease smaller than 1/8 of the previous value as a [partial counter reset](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#counter).
 
 Metric names are stripped from the resulting rollups. Add [keep_metric_names](#keep_metric_names) modifier in order to keep metric names.
 
