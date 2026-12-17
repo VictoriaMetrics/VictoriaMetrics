@@ -687,29 +687,44 @@ func fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight []*timeseries) {
 	}
 	namesRightStarts[len(tssRight)] = len(namesRight)
 
-	// canMergeRight[j] reports whether the current tsLeft can be merged with tssRight[j].
-	canMergeRight := make([]bool, len(tssRight))
+	// leftHasValue[i] reports whether an already processed tsLeft has a value at i.
+	leftHasValue := make([]bool, len(tssLeft[0].Values))
+	// merged[j] reports whether tssRight[j] was merged into a tsLeft with the same labels.
+	merged := make([]bool, len(tssRight))
 	for _, tsLeft := range tssLeft {
 		valuesLeft := tsLeft.Values
 		nameLeft = marshalMetricNameSorted(nameLeft[:0], &tsLeft.MetricName)
+		// If several tssRight have the same labels as tsLeft, then the last one is used.
+		jMerge, wasMerged := -1, false
 		for j := range tssRight {
 			nameRight := namesRight[namesRightStarts[j]:namesRightStarts[j+1]]
-			canMergeRight[j] = bytes.Equal(nameLeft, nameRight)
+			if bytes.Equal(nameLeft, nameRight) {
+				jMerge, wasMerged = j, merged[j]
+				merged[j] = true
+			}
 		}
 		for i, v := range valuesLeft {
-			leftIsNaN := math.IsNaN(v)
-			for j, tsRight := range tssRight {
-				canBeMerged := canMergeRight[j]
-				valueRight := tsRight.Values[i]
-				if leftIsNaN && canBeMerged {
-					// fill NaNs with valueRight if labels match
-					valuesLeft[i] = valueRight
-				}
-				if !leftIsNaN || canBeMerged {
-					// set NaN to valueRight if valueLeft is not NaN
-					// or if left and right can be merged
-					tsRight.Values[i] = nan
-				}
+			if !math.IsNaN(v) {
+				leftHasValue[i] = true
+				continue
+			}
+			if jMerge < 0 {
+				continue
+			}
+			// skip the tssRight value if an earlier tsLeft has a value at i or was merged with it
+			valueRight := nan
+			if !wasMerged && !leftHasValue[i] {
+				valueRight = tssRight[jMerge].Values[i]
+			}
+			valuesLeft[i] = valueRight
+		}
+	}
+
+	for j, tsRight := range tssRight {
+		valuesRight := tsRight.Values
+		for i := range valuesRight {
+			if merged[j] || leftHasValue[i] {
+				valuesRight[i] = nan
 			}
 		}
 	}
