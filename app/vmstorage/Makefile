@@ -76,6 +76,9 @@ package-vmstorage-arm64:
 package-vmstorage-ppc64le:
 	APP_NAME=vmstorage $(MAKE) package-via-docker-ppc64le
 
+package-vmstorage-s390x:
+	APP_NAME=vmstorage $(MAKE) package-via-docker-s390x
+
 package-vmstorage-386:
 	APP_NAME=vmstorage $(MAKE) package-via-docker-386
 
