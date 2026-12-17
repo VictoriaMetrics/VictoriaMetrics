@@ -176,7 +176,8 @@ allows defining templates per dashboard, so all the panels of the dashboard can 
 
 By default, metric names are dropped after applying functions or [binary operators](https://prometheus.io/docs/prometheus/latest/querying/operators/#binary-operators),
 since they may change the meaning of the original time series.
-This may result in `duplicate time series` error when the function is applied to multiple time series with different names.
+This may result in `duplicate output timeseries` or `duplicate time series on the left side` (or `right side`) error
+when the function or binary operator is applied to multiple time series with different names.
 This error can be fixed by applying `keep_metric_names` modifier to the function or binary operator.
 
 For example:
@@ -1894,6 +1895,9 @@ Additional details:
 * If label manipulation function is applied directly to a [series_selector](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering),
   then the [default_rollup()](#default_rollup) function is automatically applied before performing the label transformation.
   For example, `alias(temperature, "foo")` is implicitly transformed to `alias(default_rollup(temperature), "foo")`.
+* Some label manipulation functions may return multiple time series with identical set of labels.
+  This may result in `duplicate output timeseries` error. This error can be fixed by keeping the label, which distinguishes the time series,
+  or by wrapping the function into an [aggregate function](#aggregate-functions) with grouping labels, for example `sum(...) by (job)`.
 
 See also [implicit query conversions](#implicit-query-conversions).
 
