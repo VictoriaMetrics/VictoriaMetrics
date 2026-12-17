@@ -1527,6 +1527,7 @@ requests at this port, by specifying `-tls` and `-mtls` command-line flags. For 
 
 By default, the system-wide [TLS Root CA](https://en.wikipedia.org/wiki/Root_certificate) is used for verifying client certificates if the `-mtls` command-line flag is specified.
 It is possible to specify a custom TLS Root CA via the `-mtlsCAFile` command-line flag.
+Clients can be restricted to the given list of DNS SANs via the `-mtlsAllowedSANsFile` command-line flag. See [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#mtls-protection) for details.
 
 ## Performance optimizations
 
