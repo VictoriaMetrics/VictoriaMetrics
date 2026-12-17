@@ -66,6 +66,9 @@ package-vmalert-tool-arm64:
 package-vmalert-tool-ppc64le:
 	APP_NAME=vmalert-tool $(MAKE) package-via-docker-ppc64le
 
+package-vmalert-tool-s390x:
+	APP_NAME=vmalert-tool $(MAKE) package-via-docker-s390x
+
 package-vmalert-tool-386:
 	APP_NAME=vmalert-tool $(MAKE) package-via-docker-386
 

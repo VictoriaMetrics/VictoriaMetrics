@@ -66,6 +66,9 @@ package-vmauth-arm64:
 package-vmauth-ppc64le:
 	APP_NAME=vmauth $(MAKE) package-via-docker-ppc64le
 
+package-vmauth-s390x:
+	APP_NAME=vmauth $(MAKE) package-via-docker-s390x
+
 package-vmauth-386:
 	APP_NAME=vmauth $(MAKE) package-via-docker-386
 
