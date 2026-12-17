@@ -6,7 +6,8 @@ import (
 	"syscall"
 )
 
-const canPreallocate = true
+// CanPreallocate is true if file preallocation is implemented for this OS.
+const CanPreallocate = true
 
 func preallocateFile(path string, size int64) error {
 	if size <= 0 {

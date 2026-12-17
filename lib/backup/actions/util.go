@@ -51,25 +51,25 @@ func runParallel(concurrency int, parts []common.Part, f func(p common.Part) err
 	return err
 }
 
-func runParallelPerPath(ctx context.Context, concurrency int, perPath map[string][]common.Part, f func(parts []common.Part) error, progress func(elapsed time.Duration)) error {
+func runParallelJobs(ctx context.Context, concurrency int, jobs [][]common.Part, f func(parts []common.Part) error, progress func(elapsed time.Duration)) error {
 	var err error
 	runWithProgress(progress, func() {
-		err = runParallelPerPathInternal(ctx, concurrency, perPath, f)
+		err = runParallelJobsInternal(ctx, concurrency, jobs, f)
 	})
 	return err
 }
 
-func runParallelPerPathInternal(ctx context.Context, concurrency int, perPath map[string][]common.Part, f func(parts []common.Part) error) error {
+func runParallelJobsInternal(ctx context.Context, concurrency int, jobs [][]common.Part, f func(parts []common.Part) error) error {
 	if concurrency <= 0 {
 		concurrency = 1
 	}
-	if len(perPath) == 0 {
+	if len(jobs) == 0 {
 		return nil
 	}
 
-	// len(perPath) capacity guarantees non-blocking behavior below.
-	resultCh := make(chan error, len(perPath))
-	workCh := make(chan []common.Part, len(perPath))
+	// len(jobs) capacity guarantees non-blocking behavior below.
+	resultCh := make(chan error, len(jobs))
+	workCh := make(chan []common.Part, len(jobs))
 	ctxLocal, cancelLocal := context.WithCancel(ctx)
 	defer cancelLocal()
 
@@ -89,14 +89,14 @@ func runParallelPerPathInternal(ctx context.Context, concurrency int, perPath ma
 	}
 
 	// Feed workers with work.
-	for _, parts := range perPath {
+	for _, parts := range jobs {
 		workCh <- parts
 	}
 	close(workCh)
 
 	// Read results.
 	var err error
-	for range len(perPath) {
+	for range len(jobs) {
 		select {
 		case <-ctx.Done():
 			err = ctx.Err()

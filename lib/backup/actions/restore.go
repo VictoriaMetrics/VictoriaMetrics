@@ -208,20 +208,41 @@ func (r *Restore) Run(ctx context.Context) error {
 	downloadSize := getPartsSize(partsToCopy)
 	downloadSizeHuman := formatutil.HumanizeBytes(float64(downloadSize))
 	if len(partsToCopy) > 0 {
-		perPath := make(map[string][]common.Part)
-		for _, p := range partsToCopy {
-			parts := perPath[p.Path]
-			parts = append(parts, p)
-			perPath[p.Path] = parts
-		}
 		logger.Infof("downloading %d parts from %s to %s", len(partsToCopy), src, dst)
 		var bytesDownloaded atomic.Uint64
-		err = runParallelPerPath(ctx, concurrency, perPath, func(parts []common.Part) error {
-			// Sort partsToCopy in order to properly grow file size during downloading
-			common.SortParts(parts)
+		type fileState struct {
+			preallocateOnce sync.Once
+			preallocateErr  error
+			remainingParts  atomic.Int64
+		}
+		fState := make(map[string]*fileState)
+		parallel := !r.SkipPreallocation && fslocal.CanPreallocate
+		// Sort by path and offset: files are downloaded roughly one after another, so only a few are partial at any time, and they grow sequentially without preallocation.
+		common.SortParts(partsToCopy)
+		// Workers download the parts of a job in order: a job is a single part in parallel mode, and all the parts of a file otherwise.
+		var jobs [][]common.Part
+		for _, p := range partsToCopy {
+			fS, existingFile := fState[p.Path]
+			if !existingFile {
+				fS = &fileState{}
+				fState[p.Path] = fS
+			}
+			fS.remainingParts.Add(1)
+
+			if parallel || !existingFile {
+				jobs = append(jobs, []common.Part{p})
+			} else {
+				jobs[len(jobs)-1] = append(jobs[len(jobs)-1], p)
+			}
+		}
+		err = runParallelJobs(ctx, concurrency, jobs, func(parts []common.Part) error {
+			fS := fState[parts[0].Path]
 			if !r.SkipPreallocation {
-				if err := dst.PreallocateFile(parts[0]); err != nil {
-					return fmt.Errorf("cannot preallocate %s: %w", parts[0].Path, err)
+				fS.preallocateOnce.Do(func() {
+					fS.preallocateErr = dst.PreallocateFile(parts[0])
+				})
+				if fS.preallocateErr != nil {
+					return fmt.Errorf("cannot preallocate %s: %w", parts[0].Path, fS.preallocateErr)
 				}
 			}
 			for _, p := range parts {
@@ -229,9 +250,11 @@ func (r *Restore) Run(ctx context.Context) error {
 				if err := pipelinedDownload(src, dst, p, &bytesDownloaded); err != nil {
 					return err
 				}
-			}
-			if err := dst.FinalizeFile(parts[0]); err != nil {
-				return fmt.Errorf("cannot finalize %s: %w", parts[0].Path, err)
+				if fS.remainingParts.Add(-1) == 0 {
+					if err := dst.FinalizeFile(p); err != nil {
+						return fmt.Errorf("cannot finalize %s: %w", p.Path, err)
+					}
+				}
 			}
 			return nil
 		}, func(elapsed time.Duration) {
