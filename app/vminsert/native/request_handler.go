@@ -64,11 +64,11 @@ func insertRows(block *stream.Block, extraLabels []prompb.Label) error {
 	if len(timestamps) != len(values) {
 		logger.Panicf("BUG: len(timestamps)=%d must match len(values)=%d", len(timestamps), len(values))
 	}
+	var err error
 	for j, value := range values {
 		timestamp := timestamps[j]
-		// TODO: @f41gh7 looks like it's better to use WriteDataPointExt
-		// since metricName never changes inside insertRows call
-		if err := ic.WriteDataPoint(ctx.metricNameBuf, ic.Labels, timestamp, value); err != nil {
+		ctx.metricNameBuf, err = ic.WriteDataPointExt(ctx.metricNameBuf, nil, timestamp, value)
+		if err != nil {
 			return err
 		}
 	}

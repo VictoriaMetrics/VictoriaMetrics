@@ -13,6 +13,8 @@ import (
 	"testing/quick"
 	"time"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 )
@@ -157,6 +159,84 @@ func TestSearch(t *testing.T) {
 			t.Fatalf("unexpected error: %s", firstError)
 		}
 	})
+}
+
+func TestSearch_StaleMarkersWithLargeValues(t *testing.T) {
+	defer testRemoveAll(t)
+
+	s := MustOpenStorage(t.Name(), OpenOptions{})
+	defer s.MustClose()
+
+	metricNameRaw := MarshalMetricNameRaw(nil, []prompb.Label{{Name: "__name__", Value: "gauge"}})
+	ts := timestampFromTime(time.Now()) - 3600*1000
+	var want []MetricRow
+	addBatch := func(values ...float64) {
+		mrs := make([]MetricRow, len(values))
+		for i, v := range values {
+			mrs[i] = MetricRow{MetricNameRaw: metricNameRaw, Timestamp: ts, Value: v}
+			ts += 1000
+		}
+		s.AddRows(mrs, 64)
+		s.DebugFlush()
+		want = append(want, mrs...)
+	}
+
+	// Every batch is flushed into a separate part, so stale-only blocks
+	// are merged with blocks containing large values on ForceMergePartitions.
+	addBatch(-6669038595, 6669038595)
+	addBatch(decimal.StaleNaN, decimal.StaleNaN)
+	addBatch(-6669038595, decimal.StaleNaN, 0.001)
+	addBatch(decimal.StaleNaN)
+	addBatch(-6669038595)
+
+	tr := TimeRange{
+		MinTimestamp: want[0].Timestamp,
+		MaxTimestamp: want[len(want)-1].Timestamp,
+	}
+	assertValues := func(t *testing.T) {
+		t.Helper()
+
+		tfs := NewTagFilters()
+		if err := tfs.Add(nil, []byte("gauge"), false, false); err != nil {
+			t.Fatalf("cannot add tag filter: %s", err)
+		}
+		var sr Search
+		sr.Init(noDeadlineContext, nil, s, []*TagFilters{tfs}, tr, 1e5)
+		defer sr.MustClose()
+
+		var b Block
+		var got []MetricRow
+		for sr.NextMetricBlock(noDeadlineContext) {
+			sr.MetricBlockRef.BlockRef.MustReadBlock(&b)
+			if err := b.UnmarshalData(); err != nil {
+				t.Fatalf("cannot unmarshal block data: %s", err)
+			}
+			timestamps, values := b.AppendRowsWithTimeRangeFilter(nil, nil, tr)
+			for i := range timestamps {
+				got = append(got, MetricRow{MetricNameRaw: metricNameRaw, Timestamp: timestamps[i], Value: values[i]})
+			}
+		}
+		if err := sr.Error(); err != nil {
+			t.Fatalf("search error: %s", err)
+		}
+
+		testSortMetricRows(got)
+		testSortMetricRows(want)
+		if len(got) != len(want) {
+			t.Fatalf("unexpected number of rows; got %d; want %d", len(got), len(want))
+		}
+		for i := range want {
+			if got[i].Timestamp != want[i].Timestamp || math.Float64bits(got[i].Value) != math.Float64bits(want[i].Value) {
+				t.Fatalf("unexpected row #%d; got (%d, %v); want (%d, %v)", i, got[i].Timestamp, got[i].Value, want[i].Timestamp, want[i].Value)
+			}
+		}
+	}
+
+	assertValues(t)
+	if err := s.ForceMergePartitions(""); err != nil {
+		t.Fatalf("ForceMergePartitions() failed unexpectedly: %s", err)
+	}
+	assertValues(t)
 }
 
 func TestSearch_VariousTimeRanges(t *testing.T) {
