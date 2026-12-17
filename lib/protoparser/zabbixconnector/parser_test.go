@@ -3,6 +3,7 @@ package zabbixconnector
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -665,6 +666,57 @@ failed line
 				},
 			},
 		})
+}
+
+func TestRowsUnmarshalMergeDuplicateTags(t *testing.T) {
+	f := func(itemTags, tagKey, valueExpected string) {
+		t.Helper()
+
+		s := `{"host":{"host":"h1","name":"n1"},"item_tags":[` + itemTags +
+			`],"itemid":1,"name":"in1","clock":1712417868,"ns":425677241,"value":1,"type":0}`
+		var rows Rows
+		rows.Unmarshal(s)
+		if len(rows.Rows) != 1 {
+			t.Fatalf("unexpected number of rows; got %d; want 1", len(rows.Rows))
+		}
+		tags := rows.Rows[0].Tags
+		for i := range tags {
+			if string(tags[i].Key) != tagKey {
+				continue
+			}
+			if string(tags[i].Value) != valueExpected {
+				t.Fatalf("unexpected value for tag %q; got %q; want %q", tagKey, tags[i].Value, valueExpected)
+			}
+			return
+		}
+		t.Fatalf("missing tag %q; got tags %q", tagKey, tags)
+	}
+
+	originaladdGroupsValue := *addGroupsValue
+	originaladdEmptyTagsValue := *addEmptyTagsValue
+	originaladdDuplicateTagsSeparator := *addDuplicateTagsSeparator
+	defer func() {
+		*addGroupsValue = originaladdGroupsValue
+		*addEmptyTagsValue = originaladdEmptyTagsValue
+		*addDuplicateTagsSeparator = originaladdDuplicateTagsSeparator
+	}()
+
+	*addGroupsValue = ""
+	*addEmptyTagsValue = ""
+	*addDuplicateTagsSeparator = "__"
+
+	// The repeated tag name immediately follows its first occurrence.
+	f(`{"tag":"tn1","value":"tv1"},{"tag":"tn1","value":"tv2"}`, "tag_tn1", "tv1__tv2")
+
+	// Other tag names are registered between the first and the repeated
+	// occurrence of tn1, so Row.Tags grows in between.
+	var sb strings.Builder
+	sb.WriteString(`{"tag":"tn1","value":"tv1"}`)
+	for i := 0; i < 32; i++ {
+		fmt.Fprintf(&sb, `,{"tag":"filler%d","value":"fv"}`, i)
+	}
+	sb.WriteString(`,{"tag":"tn1","value":"tv2"}`)
+	f(sb.String(), "tag_tn1", "tv1__tv2")
 }
 
 func compareRows(rows, rowsExpected *Rows) error {
