@@ -35,7 +35,8 @@ type ConnPool struct {
 	isStopped bool
 
 	// lastDialError contains the last error seen when dialing remote addr.
-	// When it is non-nil and conns is empty, then ConnPool.Get() return this error.
+	// When it is non-nil, ConnPool.Dial() returns this error, and ConnPool.Get()
+	// returns it if there are no reusable connections.
 	// This reduces the time needed for dialing unavailable remote storage systems.
 	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/711#issuecomment-1160363187
 	lastDialError error
@@ -151,19 +152,32 @@ func (cp *ConnPool) Get(ctx context.Context) (*handshake.BufferedConn, error) {
 
 // Dial returns a newly established connection.
 func (cp *ConnPool) Dial(ctx context.Context) (*handshake.BufferedConn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := cp.getLastDialError(); err != nil {
+		return nil, err
+	}
 	select {
 	case cp.concurrentDialsCh <- struct{}{}:
+		defer func() { <-cp.concurrentDialsCh }()
 		if err := ctx.Err(); err != nil {
-			<-cp.concurrentDialsCh
 			return nil, err
 		}
+		if err := cp.getLastDialError(); err != nil {
+			return nil, err
+		}
+		return cp.dialAndHandshake()
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
 
-	conn, err := cp.dialAndHandshake()
-	<-cp.concurrentDialsCh
-	return conn, err
+func (cp *ConnPool) getLastDialError() error {
+	cp.mu.Lock()
+	err := cp.lastDialError
+	cp.mu.Unlock()
+	return err
 }
 
 func (cp *ConnPool) getConnSlow(ctx context.Context) (*handshake.BufferedConn, error) {
