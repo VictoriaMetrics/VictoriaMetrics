@@ -46,7 +46,7 @@ type ListGroupsRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name) whose
 	// groups are to be listed. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	Name string `protobuf:"bytes,7,opt,name=name,proto3" json:"name,omitempty"`
 	// An optional filter consisting of a single group name.  The filters limit
 	// the groups returned based on their parent-child relationship with the
@@ -160,7 +160,7 @@ type isListGroupsRequest_Filter interface {
 type ListGroupsRequest_ChildrenOfGroup struct {
 	// A group name. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
 	//
 	// Returns groups whose `parent_name` field contains the group
 	// name.  If no groups have this parent, the results are empty.
@@ -170,7 +170,7 @@ type ListGroupsRequest_ChildrenOfGroup struct {
 type ListGroupsRequest_AncestorsOfGroup struct {
 	// A group name. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
 	//
 	// Returns groups that are ancestors of the specified group.
 	// The groups are returned in order, starting with the immediate parent and
@@ -182,7 +182,7 @@ type ListGroupsRequest_AncestorsOfGroup struct {
 type ListGroupsRequest_DescendantsOfGroup struct {
 	// A group name. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
 	//
 	// Returns the descendants of the specified group.  This is a superset of
 	// the results returned by the `children_of_group` filter, and includes
@@ -258,7 +258,7 @@ type GetGroupRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The group to retrieve. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
 	Name          string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -308,7 +308,7 @@ type CreateGroupRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name) in which
 	// to create the group. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// Required. A group definition. It is an error to define the `name` field
 	// because the system assigns the name.
@@ -433,7 +433,7 @@ type DeleteGroupRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The group to delete. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// If this field is true, then the request means to delete a group with all
 	// its descendants. Otherwise, the request means to delete a group only when
@@ -492,7 +492,7 @@ type ListGroupMembersRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The group whose members are listed. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
 	Name string `protobuf:"bytes,7,opt,name=name,proto3" json:"name,omitempty"`
 	// A positive number that is the maximum number of results to return.
 	PageSize int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
@@ -507,7 +507,7 @@ type ListGroupMembersRequest struct {
 	// example, to return only resources representing Compute Engine VM instances,
 	// use this filter:
 	//
-	//	`resource.type = "gce_instance"`
+	//     `resource.type = "gce_instance"`
 	Filter string `protobuf:"bytes,5,opt,name=filter,proto3" json:"filter,omitempty"`
 	// An optional time interval for which results should be returned. Only
 	// members that were part of the group during the specified interval are
