@@ -118,7 +118,7 @@ To visualize and interact with both [self-monitoring metrics](https://docs.victo
 
 `vmanomaly` supports {{% available_from "v1.25.3" anomaly %}} the use of offsets in the [`reader`](https://docs.victoriametrics.com/anomaly-detection/components/reader/#vm-reader) section to adjust the time range of the data being queried. This can be particularly useful for correcting for data collection delays or other timing issues. It can also be defined or overridden on a [per-query basis](https://docs.victoriametrics.com/anomaly-detection/components/reader/#per-query-parameters).
 
-For example, if you want to query data with a 60-second delay (e.g., data collection happened 1 sec ago since timestamps written to VictoriaMetrics are 60 seconds in the past), you can set the `offset` argument to `-60s` in the reader section:
+For example, if you want to query data with a 60-second delay (e.g., data collection happened 1 sec ago, but the timestamps written to VictoriaMetrics are 60 seconds in the past), you can set the `offset` argument to `-60s` in the reader section:
 
 ```yaml
 reader:

@@ -259,7 +259,7 @@ apiVersion: 1
 providers:
 - name: Prometheus
   orgId: 1
-  folder:"
+  folder: ''
   type: file
   options:
     path: /var/lib/grafana/dashboards
@@ -312,7 +312,7 @@ For additional licensing options, please refer to the [VictoriaMetrics Anomaly D
 
 Let's create an `alertmanager.yml` file for `alertmanager` configuration.
 
-"`yaml
+```yaml
 route:
   receiver: blackhole
 
