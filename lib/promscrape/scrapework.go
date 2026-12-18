@@ -632,7 +632,7 @@ func (sw *scrapeWork) processDataOneShot(scrapeTimestamp, realTimestamp int64, b
 		// The returned value for seriesAdded may be bigger than the real number of added series
 		// if some series were removed during relabeling.
 		// This is a trade-off between performance and accuracy.
-		seriesAdded = getSeriesAdded(lastScrapeStr, bodyString)
+		seriesAdded = getSeriesAdded(lastScrapeStr, bodyString, samplesScraped)
 	}
 	samplesDropped := 0
 	if sw.seriesLimitExceeded.Load() || !areIdenticalSeries {
@@ -735,7 +735,8 @@ func (sw *scrapeWork) processDataInStreamMode(scrapeTimestamp, realTimestamp int
 	}, sw.logParseError)
 
 	sw.prevLabelsLen = int(maxLabelsLen.Load())
-	scrapedSamples.Update(float64(samplesScraped.Load()))
+	samplesCount := int(samplesScraped.Load())
+	scrapedSamples.Update(float64(samplesCount))
 	up := 1
 	if err != nil {
 		// Mark the scrape as failed even if it already read and pushed some samples
@@ -752,7 +753,7 @@ func (sw *scrapeWork) processDataInStreamMode(scrapeTimestamp, realTimestamp int
 		// The returned value for seriesAdded may be bigger than the real number of added series
 		// if some series were removed during relabeling.
 		// This is a trade-off between performance and accuracy.
-		seriesAdded = getSeriesAdded(lastScrapeStr, bodyString)
+		seriesAdded = getSeriesAdded(lastScrapeStr, bodyString, samplesCount)
 	}
 	responseSize := len(bodyString)
 
@@ -760,7 +761,7 @@ func (sw *scrapeWork) processDataInStreamMode(scrapeTimestamp, realTimestamp int
 		up:                        up,
 		scrapeDurationSeconds:     scrapeDurationSeconds,
 		scrapeResponseSize:        responseSize,
-		samplesScraped:            int(samplesScraped.Load()),
+		samplesScraped:            samplesCount,
 		samplesPostRelabeling:     int(samplesPostRelabeling.Load()),
 		seriesAdded:               seriesAdded,
 		seriesLimitSamplesDropped: int(samplesDroppedTotal.Load()),
@@ -781,7 +782,7 @@ func (sw *scrapeWork) processDataInStreamMode(scrapeTimestamp, realTimestamp int
 	}
 	leveledbytebufferpool.Put(bbLastScrape)
 
-	tsmGlobal.Update(sw, up == 1, realTimestamp, int64(scrapeDurationSeconds*1000), responseSize, int(samplesScraped.Load()), err)
+	tsmGlobal.Update(sw, up == 1, realTimestamp, int64(scrapeDurationSeconds*1000), responseSize, samplesCount, err)
 	// Do not track active series in streaming mode, since this may need too big amounts of memory
 	// when the target exports too big number of metrics.
 	return err
@@ -882,9 +883,13 @@ func (wc *writeRequestCtx) reset() {
 
 var writeRequestCtxPool leveledWriteRequestCtxPool
 
-func getSeriesAdded(lastScrape, currScrape string) int {
+func getSeriesAdded(lastScrape, currScrape string, samplesScraped int) int {
 	if currScrape == "" {
 		return 0
+	}
+	if lastScrape == "" {
+		// All the samples are new on the first scrape.
+		return samplesScraped
 	}
 	bodyString := parser.GetRowsDiff(currScrape, lastScrape)
 	return strings.Count(bodyString, "\n")
@@ -932,6 +937,9 @@ func (wc *writeRequestCtx) applySeriesLimit(sw *scrapeWork) int {
 var sendStaleSeriesConcurrencyLimitCh = make(chan struct{}, cgroup.AvailableCPUs())
 
 func (sw *scrapeWork) sendStaleSeries(lastScrape, currScrape string, timestamp int64, addAutoSeries bool) {
+	if lastScrape == "" && !addAutoSeries {
+		return
+	}
 	// This function is CPU-bound, while it may allocate big amounts of memory.
 	// That's why it is a good idea to limit the number of concurrent calls to this function
 	// in order to limit memory usage under high load without sacrificing the performance.
