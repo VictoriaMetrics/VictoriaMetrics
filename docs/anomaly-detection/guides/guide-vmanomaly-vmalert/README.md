@@ -6,6 +6,7 @@ build:
 sitemap:
   disable: true
 ---
+
 **Prerequisites**:
 
 - Review the [licensing requirements](https://docs.victoriametrics.com/anomaly-detection/quickstart/#licensing) for *vmanomaly*. This example uses `-eula` to accept the [Enterprise Software Agreement](https://victoriametrics.com/legal/esa/).
@@ -21,7 +22,7 @@ sitemap:
 
 > **Configurations used throughout this guide can be found [here](https://github.com/VictoriaMetrics/VictoriaMetrics/tree/master/deployment/docker/vmanomaly/vmanomaly-integration/)**
 
-> Starting from [v1.13.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1130) `node-exporter` observability preset is available for `vmanomaly`. Please find the guide [here](https://docs.victoriametrics.com/anomaly-detection/presets/#node-exporter).
+> Starting from [v1.13.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1130), a `node-exporter` observability preset is available for `vmanomaly`. Please find the guide [here](https://docs.victoriametrics.com/anomaly-detection/presets/#node-exporter).
 
 ## 1. What is vmanomaly?
 
@@ -29,9 +30,9 @@ sitemap:
 
 All the service parameters are defined in a config file.
 
-> Starting from [1.10.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1100), each `vmanomaly` configuration file can support more that one model type. To utilize *different models* on your data, it is no longer necessary to run multiple instances of the `vmanomaly` process. Please refer to [model](https://docs.victoriametrics.com/anomaly-detection/components/models/) config section for more details.
+> Starting from [1.10.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1100), each `vmanomaly` configuration file can support more than one model type. To utilize *different models* on your data, it is no longer necessary to run multiple instances of the `vmanomaly` process. Please refer to the [model](https://docs.victoriametrics.com/anomaly-detection/components/models/) config section for more details.
 
-> Starting from [1.11.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1110), each `vmanomaly` configuration file can support more that one model type, each attached to one (or more) schedulers. To utilize *different models* with *different schedulers* on your data, it is no longer necessary to run multiple instances of the `vmanomaly` process. Please refer to [model](https://docs.victoriametrics.com/anomaly-detection/components/models/#schedulers) and [scheduler](https://docs.victoriametrics.com/anomaly-detection/components/scheduler/) config sections for more details.
+> Starting from [1.11.0](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1110), each `vmanomaly` configuration file can support more than one model type, each attached to one (or more) schedulers. To utilize *different models* with *different schedulers* on your data, it is no longer necessary to run multiple instances of the `vmanomaly` process. Please refer to the [model](https://docs.victoriametrics.com/anomaly-detection/components/models/#schedulers) and [scheduler](https://docs.victoriametrics.com/anomaly-detection/components/scheduler/) config sections for more details.
 
 
 **vmanomaly** does the following:
@@ -41,26 +42,26 @@ All the service parameters are defined in a config file.
 
 ### What is anomaly score?
 
-**Anomaly score** is a calculated non-negative (in interval [0, +inf)) numeric value. It takes into account  how well data fit a predicted distribution, periodical  patterns, trends, seasonality, etc.
+**Anomaly score** is a calculated non-negative (in the interval [0, +inf)) numeric value. It reflects how well data fit a predicted distribution, periodic patterns, trends, seasonality, etc.
 
 The value is designed to:
 
-- *fall between 0 and 1* if model consider that datapoint is following usual pattern
+- *fall between 0 and 1* if the model considers that the datapoint is following the usual pattern
 - *exceed 1* if the datapoint is abnormal
 
 Then, users can enable alerting rules based on the **anomaly score** with [vmalert](#id-2-what-is-vmalert).
 
 ## 2. What is vmalert?
 
-[vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/) is an alerting tool for VictoriaMetrics. It executes a list of the given alerting or recording rules against configured `-datasource.url`.
+[vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/) is an alerting tool for VictoriaMetrics. It executes a list of the given alerting or recording rules against the configured `-datasource.url`.
 
-[Alerting rules](https://docs.victoriametrics.com/victoriametrics/vmalert/#alerting-rules) allow you to define conditions that, when met, will notify the user. The alerting condition is defined in a form of a query expression via [MetricsQL query language](https://docs.victoriametrics.com/victoriametrics/metricsql/). For example, in our case, the expression `anomaly_score > 1.0` will notify a user when the calculated anomaly score exceeds a threshold of `1.0`.
+[Alerting rules](https://docs.victoriametrics.com/victoriametrics/vmalert/#alerting-rules) allow you to define conditions that, when met, will notify the user. The alerting condition is defined in the form of a query expression via the [MetricsQL query language](https://docs.victoriametrics.com/victoriametrics/metricsql/). For example, in our case, the expression `anomaly_score > 1.0` will notify a user when the calculated anomaly score exceeds a threshold of `1.0`.
 
 ## 3. How does vmanomaly works with vmalert?
 
-Compared to classical alerting rules, anomaly detection is more "hands-off" and data-aware. Instead of thinking of critical conditions to define, user can rely on catching anomalies that were not expected to happen. In other words, by setting up alerting rules, a user must know what to look for, ahead of time, while anomaly detection looks for any deviations from past behavior. 
+Compared to classical alerting rules, anomaly detection is more "hands-off" and data-aware. Instead of defining critical conditions, a user can rely on vmanomaly to catch unexpected anomalies. In other words, setting up alerting rules requires knowing what to look for ahead of time, while anomaly detection looks for deviations from past behavior. 
 
-Practical use case is to put anomaly score generated by vmanomaly into alerting rules with some threshold. 
+A practical use case is to add the anomaly score generated by vmanomaly to alerting rules with a threshold. 
 
 **In this tutorial we are going to:**
   - Configure docker-compose file with all needed services ([VictoriaMetrics Single-Node](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/), [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/), [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/), [Grafana](https://grafana.com/), [Node Exporter](https://prometheus.io/docs/guides/node-exporter/) and [vmanomaly](https://docs.victoriametrics.com/anomaly-detection/) ).
@@ -73,7 +74,7 @@ Practical use case is to put anomaly score generated by vmanomaly into alerting 
 
 ## 4. Data to analyze
 
-Let's talk about data used for anomaly detection in this tutorial. 
+Let's talk about the data used for anomaly detection in this tutorial. 
 We are going to collect our own CPU usage data with [Node Exporter](https://prometheus.io/docs/guides/node-exporter/)  into the VictoriaMetrics database.
 
 On a Node Exporter's metrics page, part of the output looks like this:
@@ -101,7 +102,7 @@ The `node_cpu_seconds_total` metric is classified as a [counter](https://docs.vi
 Below is an illustrative example of how this query might be visualized in Grafana:
 ![node_cpu_rate_graph](guide-vmanomaly-vmalert-query.webp)
 
-This query will yield a total of eight time series, each corresponding to a CPU mode. The number of series is unaffected by the number of CPU cores, due to the `by` aggregation applied. These series serve as the input for `vmanomaly`, where the service independently fits a separate instance of the configured model type to each of time series.
+This query yields eight time series, each corresponding to a CPU mode. The number of series is unaffected by the number of CPU cores, due to the `by` aggregation applied. These series serve as the input for `vmanomaly`, where the service independently fits a separate instance of the configured model type to each time series.
 
 
 
@@ -124,7 +125,7 @@ Detailed parameters in each section:
 
 * `schedulers` ([PeriodicScheduler](https://docs.victoriametrics.com/anomaly-detection/components/scheduler/#periodic-scheduler) is used here)
   * `infer_every` - Specifies the frequency at which the trained models perform inferences on new data, essentially determining how often new anomaly score data points are generated. Format examples: 30s, 4m, 2h, 1d (time units: 's' for seconds, 'm' for minutes, 'h' for hours, 'd' for days). This parameter essentially asks, at regular intervals (e.g., every 1 minute), whether the latest data points appear abnormal based on historical data.
-  * `fit_every` - Sets the frequency for retraining the models. [Online models](https://docs.victoriametrics.com/anomaly-detection/components/models/#online-models) learn from every inference batch, so set a large value such as `1000d` to make fitting effectively bootstrap-only. For evolving behavior, configure the model's forgetting or reactivity mechanism, or choose a finite fit cadence to reset accumulated state. Format is similar to `infer_every`.
+  * `fit_every` - Sets the frequency for retraining the models. [Online models](https://docs.victoriametrics.com/anomaly-detection/components/models/#online-models) learn from every inference batch, so set a large value such as `1000d` to make fitting effectively bootstrap-only. For evolving behavior, configure the model's forgetting or reactivity mechanism, or choose a finite fit cadence to reset accumulated state. The format is similar to `infer_every`.
   * `fit_window` - Defines the data interval for training the models. Longer intervals allow for capturing extensive historical behavior and better seasonal pattern detection but may slow down the model's response to permanent metric changes and increase resource consumption. A minimum of two full seasonal cycles is recommended. Example format: 3h for three hours of data.
 
 * `models`
@@ -176,14 +177,14 @@ monitoring:
 
 ## 6. vmanomaly output
 
-As the result of running vmanomaly, it produces the following metrics:
-- `anomaly_score` - the main one. Ideally, if it is between 0.0 and 1.0 it is considered to be a non-anomalous value. If it is greater than 1.0, it is considered an anomaly (but you can reconfigure that in alerting config, of course), 
+vmanomaly produces the following metrics:
+- `anomaly_score` - the main one. Ideally, if it is between 0.0 and 1.0, it is considered to be a non-anomalous value. If it is greater than 1.0, it is considered an anomaly (but you can reconfigure that in the alerting config, of course), 
 - `yhat` - predicted expected value, 
 - `yhat_lower` - predicted lower boundary, 
 - `yhat_upper` - predicted upper boundary, 
 - `y` - initial query result value.
 
-Here is an example of how output metric will be written into VictoriaMetrics:
+Here is an example of how the output metric will be written into VictoriaMetrics:
 `anomaly_score{for="node_cpu_rate", instance="node-exporter:9100", job="node-exporter", mode="idle"} 0.85`
 
 
@@ -203,9 +204,9 @@ groups:
       summary: Anomaly Score exceeded 1.0. `sum(rate(node_cpu_seconds_total))` is showing abnormal behavior. 
 ```
 
-In the query expression `expr`, it's crucial to establish a criterion based on the generated anomaly scores. Typically, an [anomaly score](https://docs.victoriametrics.com/anomaly-detection/faq/#what-is-anomaly-score) ranging from 0.0 to 1.0 indicates that the analyzed value falls within normal behavior. Scores exceeding 1.0 signal increasing confidence from our model that the observed value is anomalous.
+In the query expression `expr`, it's crucial to establish a criterion based on the generated anomaly scores. Typically, an [anomaly score](https://docs.victoriametrics.com/anomaly-detection/faq/#what-is-anomaly-score) ranging from 0.0 to 1.0 indicates that the analyzed value falls within normal behavior. Scores exceeding 1.0 indicate that our model is increasingly confident the observed value is anomalous.
 
-Selecting an appropriate threshold for the anomaly score depends on your specific requirements and the context of the data. One effective method for determining this threshold is through visual analysis. By plotting the `anomaly_score` metric in conjunction with the predicted 'expected' range, delineated by `yhat_lower` and `yhat_upper`, you can make a more informed decision. Later in this tutorial, we will demonstrate this process with a practical example.
+Selecting an appropriate threshold for the anomaly score depends on your specific requirements and the data context. One effective method for determining this threshold is through visual analysis. By plotting the `anomaly_score` metric in conjunction with the predicted 'expected' range, delineated by `yhat_lower` and `yhat_upper`, you can make a more informed decision. Later in this tutorial, we will demonstrate this process with a practical example.
 
 
 ## 8. Docker Compose configuration
@@ -213,15 +214,15 @@ Selecting an appropriate threshold for the anomaly score depends on your specifi
 You can find the `docker-compose.yml` and all configs in this [folder](https://github.com/VictoriaMetrics/VictoriaMetrics/tree/master/deployment/docker/vmanomaly/vmanomaly-integration/)
 
 Now we are going to configure the `docker-compose.yml` file to run all needed services.
-Here are all services we are going to run:
+Here are all the services we are going to run:
 
 * vmanomaly - VictoriaMetrics Anomaly Detection service.
 * victoriametrics - VictoriaMetrics Time Series Database
-* vmagent - is an agent which helps you collect metrics from various sources, relabel and filter the collected metrics and store them in VictoriaMetrics or any other storage systems via Prometheus remote_write protocol.
+* vmagent - is an agent which helps you collect metrics from various sources, relabel and filter the collected metrics and store them in VictoriaMetrics or any other storage systems via the Prometheus remote_write protocol.
 * [grafana](https://grafana.com/) - visualization tool.
 * node-exporter - Prometheus [Node Exporter](https://prometheus.io/docs/guides/node-exporter/) exposes a wide variety of hardware- and kernel-related metrics.
 * vmalert - VictoriaMetrics Alerting service.
-* alertmanager - Notification services that handles alerts from vmalert.
+* alertmanager - Notification service that handles alerts from vmalert.
 
 ### Grafana setup
 
@@ -249,7 +250,7 @@ datasources:
 
 
 #### Define a dashboard provider
-In the` provisioning/dashboards/` directory, create a file called `dashboard.yml` with the following content:
+In the `provisioning/dashboards/` directory, create a file called `dashboard.yml` with the following content:
 
 
 ``` yaml
@@ -258,7 +259,7 @@ apiVersion: 1
 providers:
 - name: Prometheus
   orgId: 1
-  folder: ''
+  folder:"
   type: file
   options:
     path: /var/lib/grafana/dashboards
@@ -269,7 +270,7 @@ providers:
 
 ### Scrape config
 
-Let's create `prometheus.yml` file for `vmagent` configuration.
+Let's create a `prometheus.yml` file for `vmagent` configuration.
 
 
 ``` yaml
@@ -309,9 +310,9 @@ For additional licensing options, please refer to the [VictoriaMetrics Anomaly D
 
 ### Alertmanager setup 
 
-Let's create `alertmanager.yml` file for `alertmanager` configuration.
+Let's create an `alertmanager.yml` file for `alertmanager` configuration.
 
-```yaml
+"`yaml
 route:
   receiver: blackhole
 
@@ -394,7 +395,7 @@ services:
       # display source of alerts in grafana
       - "--external.url=http://127.0.0.1:3000" # grafana outside container
       # when copypaste the line be aware of '$$' for escaping in '$expr'
-      - '--external.alert.source=explore?orgId=1&left=["now-1h","now","VictoriaMetrics",{"expr": },{"mode":"Metrics"},{"ui":[true,true,true,"none"]}]'
+      - '--external.alert.source=explore?orgId=1&left=["now-1h", "now", "VictoriaMetrics",{"expr": },{"mode": "Metrics"},{"ui":[true,true,true, "none"]}]'
     networks:
       - vm_net
     restart: always
@@ -451,19 +452,19 @@ Before running our docker-compose make sure that your directory contains all req
 
 ![all files](guide-vmanomaly-vmalert_files.webp)
 
-This docker-compose file will pull docker images,  set up each service and run them all together with the command:
+This docker-compose file will pull Docker images,  set up each service, and run them all together with the command:
 
 
-```sh
+"`sh
 docker-compose up -d
 ```
 
 
 
-To check if vmanomaly is up and running you can check docker logs:
+To check if vmanomaly is up and running, you can check Docker logs:
 
 
-```sh
+"`sh
 docker logs vmanomaly -f
 ```
 
@@ -471,26 +472,25 @@ docker logs vmanomaly -f
 
 ## 9. Model results
 
-To look at model results we need to go to grafana on the `localhost:3000`. Data
-vmanomaly need some time to generate more data to visualize.
+To look at model results, we need to go to Grafana on `localhost:3000`. vmanomaly needs some time to generate more data to visualize.
 Let's investigate model output visualization in Grafana.
-On the Grafana Dashboard `Vmanomaly Guide` for each mode of CPU you can investigate:
+On the Grafana Dashboard `Vmanomaly Guide`, for each CPU mode you can investigate:
 * initial query result - `sum(rate(node_cpu_seconds_total[5m])) by (mode, instance, job)`
 * `anomaly_score` 
 * `yhat` - Predicted value
 * `yhat_lower` - Predicted lower boundary
 * `yhat_upper` - Predicted upper boundary
 
-Each of these metrics will contain same labels our query `sum(rate(node_cpu_seconds_total[5m])) by (mode, instance, job)` returns.
+Each of these metrics will contain the same labels our query `sum(rate(node_cpu_seconds_total[5m])) by (mode, instance, job)` returns.
 
 ### Anomaly scores for each metric with its according labels. 
 
 Query: `anomaly_score`
 ![Anomaly score graph](guide-vmanomaly-vmalert_anomaly-score.webp)
 
-<br>Check out if the anomaly score is high for datapoints you think are anomalies. If not, you can try other parameters in the config file or try other model type.
+<br>Check out if the anomaly score is high for datapoints you think are anomalies. If not, try other parameters in the config file or another model type.
 
-As you may notice a lot of data shows anomaly score greater than 1. It is expected as we just started to scrape and store data and there are not enough datapoints to train on. Just wait for some more time for gathering more data to see how well this particular model can find anomalies. In our configs we put 2 weeks of data needed to fit the model properly.
+As you may notice, a lot of data shows an anomaly score greater than 1. This is expected, as we just started scraping and storing data and there are not enough datapoints to train on. Just wait some more time to gather more data to see how well this particular model can find anomalies. In our configs, we put 2 weeks of data needed to fit the model properly.
 
 
 ### Lower and upper boundaries and predicted values. 
@@ -507,7 +507,7 @@ On the page `http://localhost:8880/vmalert/groups` you can find our configured A
 
 ![alert rule](guide-vmanomaly-vmalert_alert-rule.webp)
 
-According to the rule configured for vmalert we will see Alert when anomaly score exceed 1. You will see an alert on Alert tab. `http://localhost:8880/vmalert/alerts`:
+According to the vmalert rule, an alert is triggered when the anomaly score exceeds 1. You will see an alert on the Alert tab. `http://localhost:8880/vmalert/alerts`:
 ![alerts firing](guide-vmanomaly-vmalert_alerts-firing.webp)
 
 ## 10. Conclusion
@@ -524,6 +524,6 @@ Key takeaways include:
 
 4. **Alert Configuration**: We've shown how to set up and customize alerting rules in `vmalert` based on produced anomaly scores, enabling proactive monitoring and timely response to potential issues.
 
-As you continue to use VictoriaMetrics Anomaly Detection and `vmalert`, remember that the effectiveness of anomaly detection largely depends on the appropriateness of the model chosen, the accuracy of configurations and the data patterns observed. This guide serves as a starting point, and we encourage you to experiment with different configurations and models to best suit your specific data needs and use cases. In case you need a helping hand - [contact us](https://victoriametrics.com/contact-us/).
+As you continue to use VictoriaMetrics Anomaly Detection and `vmalert`, remember that the effectiveness of anomaly detection largely depends on the appropriateness of the model chosen, the accuracy of configurations, and the data patterns observed. This guide serves as a starting point, and we encourage you to experiment with different configurations and models to best suit your specific data needs and use cases. If you need a helping hand, [contact us](https://victoriametrics.com/contact-us/).
 
 > `node-exporter` observability preset{{< available_from "v1.13.0" anomaly >}} is available for `vmanomaly`. Please find the guide [here](https://docs.victoriametrics.com/anomaly-detection/presets/#node-exporter).
