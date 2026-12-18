@@ -56,6 +56,32 @@ func BenchmarkIsAutoMetricHit(b *testing.B) {
 	})
 }
 
+func BenchmarkScrapeWorkFirstScrape(b *testing.B) {
+	var data []byte
+	for i := range 1000 {
+		data = fmt.Appendf(data, "http_requests_total{path=\"/api/%d\",code=\"200\"} 42\n", i)
+	}
+	readData := func(dst *chunkedbuffer.Buffer) (bool, error) {
+		dst.MustWrite(data)
+		return false, nil
+	}
+	b.ReportAllocs()
+	b.SetBytes(int64(len(data)))
+	for b.Loop() {
+		sw := &scrapeWork{
+			Config:   &ScrapeWork{},
+			ReadData: readData,
+			PushData: func(_ *auth.Token, _ *prompb.WriteRequest) {},
+		}
+		tsmGlobal.Register(sw)
+		err := sw.scrapeInternal(0, 0)
+		tsmGlobal.Unregister(sw)
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkScrapeWorkScrapeInternalOneShot(b *testing.B) {
 	data := `
 vm_tcplistener_accepts_total{name="http", addr=":80"} 1443
