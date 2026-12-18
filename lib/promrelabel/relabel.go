@@ -247,11 +247,25 @@ func (prc *parsedRelabelConfig) apply(labels []prompb.Label, labelsOffset int) [
 	case "replace_all":
 		// Replace all the occurrences of `regex` at `source_labels` joined with `separator` with the `replacement`
 		// and store the result at `target_label`
+		replacement := prc.Replacement
 		bb := relabelBufPool.Get()
+		if prc.hasLabelReferenceInReplacement {
+			// Fill {{labelName}} references in the replacement
+			bb.B = fillLabelReferences(bb.B[:0], replacement, labels[labelsOffset:])
+			replacement = bytesutil.InternBytes(bb.B)
+		}
 		bb.B = concatLabelValues(bb.B[:0], src, prc.SourceLabels, prc.Separator)
 		sourceStr := bytesutil.InternBytes(bb.B)
 		relabelBufPool.Put(bb)
-		valueStr := prc.replaceStringSubmatchesFast(sourceStr)
+		var valueStr string
+		if replacement == prc.Replacement {
+			// Fast path - the replacement wasn't modified, so it is safe calling replaceStringSubmatchesFast.
+			valueStr = prc.replaceStringSubmatchesFast(sourceStr)
+		} else {
+			// Slow path - the replacement has been modified, so the valueStr must be calculated
+			// from scratch based on the new replacement value.
+			valueStr = prc.regexOriginal.ReplaceAllString(sourceStr, replacement)
+		}
 		if valueStr != sourceStr {
 			labels = setLabelValue(labels, labelsOffset, prc.TargetLabel, valueStr)
 		}
