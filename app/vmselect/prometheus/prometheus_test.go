@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmselect/netstorage"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
 )
 
 func TestRemoveEmptyValuesAndTimeseries(t *testing.T) {
@@ -265,4 +267,48 @@ func TestGetLatencyOffsetMillisecondsFailure(t *testing.T) {
 		}
 	}
 	f("http://localhost?latency_offset=foobar")
+}
+
+func TestGetCommonParamsForLabelsAPIIgnoreExtraFilters(t *testing.T) {
+	originalIgnoreExtraFilters := *ignoreExtraFiltersAtLabelsAPI
+	defer func() {
+		*ignoreExtraFiltersAtLabelsAPI = originalIgnoreExtraFilters
+	}()
+
+	f := func(ignoreExtraFilters bool, qs string, want []string) {
+		t.Helper()
+		*ignoreExtraFiltersAtLabelsAPI = ignoreExtraFilters
+		url := "http://localhost/api/v1/labels?" + qs
+		r, err := http.NewRequest(http.MethodGet, url, nil)
+		if err != nil {
+			t.Fatalf("unexpected error in NewRequest(%q): %s", url, err)
+		}
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("unexpected error in ParseForm(): %s", err)
+		}
+		cp, err := getCommonParamsForLabelsAPI(r, time.Now(), false)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		sq := &storage.SearchQuery{TagFilterss: cp.filterss}
+		got := sq.FiltersString()
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("unexpected filters\ngot:  %s\nwant: %s", got, want)
+		}
+	}
+
+	// tenant filters are applied even if extra filters are ignored
+	f(true, `extra_filters={vm_account_id="1",job="a"}`, []string{`{vm_account_id="1"}`})
+	f(true, `extra_filters={vm_account_id="1"}&extra_filters={job="a"}`, []string{`{vm_account_id="1"}`})
+	f(true, `extra_label=vm_project_id=2&extra_filters={job="a"}`, []string{`{vm_project_id="2"}`})
+	f(true, `extra_filters={vm_account_id="1",job="a" or vm_account_id="2",job="b"}`, []string{`{vm_account_id="1"}`, `{vm_account_id="2"}`})
+
+	// non-tenant extra filters are ignored
+	f(true, `extra_filters={job="a"}`, []string{})
+
+	// extra filters are applied if match[] is set
+	f(true, `match[]=up&extra_filters={vm_account_id="1",job="a"}`, []string{`{__name__="up",vm_account_id="1",job="a"}`})
+
+	// extra filters are applied if the flag isn't set
+	f(false, `extra_filters={vm_account_id="1",job="a"}`, []string{`{vm_account_id="1",job="a"}`})
 }
