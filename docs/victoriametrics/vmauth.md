@@ -1713,7 +1713,7 @@ ip_filters:
 The config may contain `%{ENV_VAR}` placeholders, which are substituted by the corresponding `ENV_VAR` environment variable values.
 This may be useful for passing secrets to the config.
 
-### Splitting auth config into multiple files
+### Splitting auth config into multiple files {{% available_from "#" %}}
 
 The `auth_files` option allows storing users in separate files referenced by the main `-auth.config`:
 
@@ -1729,7 +1729,7 @@ Each file listed in `auth_files` must contain a list of users in the same format
 
 ```yaml
 - username: team-a
-  password: ***
+  password: "***"
   url_prefix: http://localhost:8428
 ```
 
