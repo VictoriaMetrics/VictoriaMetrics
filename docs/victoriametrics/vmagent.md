@@ -877,7 +877,7 @@ For example, `le="1"` becomes `le="1.0"`. See the [Prometheus 3 migration guide]
 By default, `vmagent` keeps these values as the scrape target exposes them.
 These values create new time series when you move scraping from Prometheus 3 to `vmagent`.
 
-Pass `-promscrape.normalizeLeAndQuantileLabels` command-line flag {{% available_from "#" %}} to `vmagent` or single-node VictoriaMetrics
+Pass `-promscrape.normalizeLeAndQuantileLabels` command-line flag {{% available_from "v1.159.0" %}} to `vmagent` or single-node VictoriaMetrics
 to normalize these values to this format:
 
 * `le="1"` becomes `le="1.0"`
