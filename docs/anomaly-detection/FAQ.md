@@ -11,7 +11,7 @@ aliases:
 - /anomaly-detection/FAQ.html
 ---
 ## What is VictoriaMetrics Anomaly Detection (vmanomaly)?
-VictoriaMetrics Anomaly Detection, also known as `vmanomaly`, is a service for detecting unexpected changes in time series data. Utilizing machine learning models, it computes and pushes back an ["anomaly score"](https://docs.victoriametrics.com/anomaly-detection/components/models/#vmanomaly-output) for user-specified metrics. This hands-off approach to anomaly detection reduces the need for manual alert setup and can adapt to various metrics, improving your observability experience.
+VictoriaMetrics Anomaly Detection, also known as `vmanomaly`, is a service that learns the expected behavior of your time series and scores how unusual each new data point is. Using machine learning models, it writes an ["anomaly score"](https://docs.victoriametrics.com/anomaly-detection/components/models/#vmanomaly-output), together with the expected value and range where available, back to VictoriaMetrics for the queries you select. Because every model uses the same scale, one rule such as `anomaly_score > 1` can cover many signals that would otherwise need hand-tuned thresholds, and it keeps working as normal behavior changes.
 
 Please refer to [our QuickStart section](https://docs.victoriametrics.com/anomaly-detection/#practical-guides-and-installation) to find out more.
 
@@ -418,7 +418,7 @@ groups:
 ## Alert generation in vmanomaly
 While `vmanomaly` detects anomalies and produces scores, it *does not directly generate alerts*. The anomaly scores are written back to VictoriaMetrics, where respective alerting tool, like [`vmalert`](https://docs.victoriametrics.com/victoriametrics/vmalert/), can be used to create alerts based on these scores for integrating it with your alerting management system. See an example diagram of how `vmanomaly` integrates into observability pipeline for anomaly detection on `node_exporter` metrics:
 
-<img src="/anomaly-detection/guides/guide-vmanomaly-vmalert/guide-vmanomaly-vmalert_overview.svg" alt="Typical vmanomaly observability pipeline using node-exporter, vmagent, VictoriaMetrics, Grafana, vmalert, and Alertmanager" style="width:60%"/>
+{{% content "vmanomaly-pipeline-diagram.md" %}}
 
 Once anomaly scores are written back to VictoriaMetrics, use [MetricsQL](https://docs.victoriametrics.com/victoriametrics/metricsql/) expressions in [vmalert alerting rules](https://docs.victoriametrics.com/victoriametrics/vmalert/#alerting-rules) to evaluate them. A common starting point is `anomaly_score > 1`.
 

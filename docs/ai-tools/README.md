@@ -73,15 +73,20 @@ See more details at [VictoriaMetrics/mcp-victoriatraces](https://github.com/Vict
 
 ## vmanomaly MCP Server
 
-[vmanomaly MCP Server](https://github.com/VictoriaMetrics/mcp-vmanomaly) provides seamless integration with vmanomaly
-REST API and documentation for AI-assisted anomaly detection, model management, and observability insights.
+[vmanomaly MCP Server](https://github.com/VictoriaMetrics/mcp-vmanomaly) connects MCP-compatible AI assistants and coding agents
+to the REST API and documentation of [VictoriaMetrics Anomaly Detection](https://docs.victoriametrics.com/anomaly-detection/) (`vmanomaly`).
+Agents use it to set up and review anomaly detection: profile your series, choose and tune models, generate configurations
+and alerting rules, and estimate resources. Detection itself is done by `vmanomaly` machine learning models.
 
 Capabilities include:
 - Check `vmanomaly` health, build information, compatibility, and self-monitoring metrics
+- Discover available metrics and labels in your datasource and tenant
 - Inspect model schemas and validate model or complete service configurations
 - Profile sampled query results for trends, seasonalities, changepoints, gaps, and intermittent behavior
 - Run asynchronous autotune tasks and turn their results into data-driven model recommendations
+- Estimate `vmanomaly` deployment resources for planned workloads, or inference capacity for fixed resources
 - Generate complete `vmanomaly` YAML configurations and [`vmalert`](https://docs.victoriametrics.com/victoriametrics/vmalert/) [alerting rules](https://docs.victoriametrics.com/victoriametrics/vmalert/#alerting-rules)
+- Build [dynamic presets](https://docs.victoriametrics.com/anomaly-detection/presets/#dynamic-presets): downloadable configuration, matching alert rules, and optional Docker Compose, Helm, or VM Operator deployment files for the signals you have
 - Search embedded `vmanomaly` documentation with fuzzy matching
 
 See more details at [VictoriaMetrics/mcp-vmanomaly](https://github.com/VictoriaMetrics/mcp-vmanomaly).
@@ -100,9 +105,7 @@ These skills provide predefined workflows and capabilities such as:
 * Cardinality optimization 
 * Unused metric detection
 * Stream aggregation configuration
-* Build validated `vmanomaly` configurations from measured time-series characteristics (e.g., seasonality, changepoints, trends)
-* Query and operate the `vmanomaly` API
-* Review existing anomaly detection configurations against real data and identify false-positive or model-data fit issues
+* Set up and maintain `vmanomaly`: build [dynamic presets](https://docs.victoriametrics.com/anomaly-detection/presets/#dynamic-presets) or configurations for known queries, operate its API, review detection quality on real data, and estimate resources
 * Look up command-line flags, HTTP API paths and LogsQL/MetricsQL constructs in the documentation
 
 To install the available skills for AI agents, run:

@@ -17,7 +17,7 @@ sitemap:
 - [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/)
 - [Node exporter](https://github.com/prometheus/node_exporter#node-exporter) (v1.9.1) and [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/) (v0.28.1)
 
-![Typical vmanomaly observability pipeline](guide-vmanomaly-vmalert_overview.svg)
+{{% content "../../vmanomaly-pipeline-diagram.md" %}}
 
 > **Configurations used throughout this guide can be found [here](https://github.com/VictoriaMetrics/VictoriaMetrics/tree/master/deployment/docker/vmanomaly/vmanomaly-integration/)**
 
@@ -25,7 +25,7 @@ sitemap:
 
 ## 1. What is vmanomaly?
 
-*VictoriaMetrics Anomaly Detection* ([vmanomaly](https://docs.victoriametrics.com/anomaly-detection/)) is a service that continuously scans time series stored in VictoriaMetrics and detects unexpected changes within data patterns in real-time. It does so by utilizing user-configurable machine learning models.
+*VictoriaMetrics Anomaly Detection* ([vmanomaly](https://docs.victoriametrics.com/anomaly-detection/)) is a service that learns how time series stored in VictoriaMetrics normally behave and scores how unusual each new data point is. It does so by utilizing user-configurable machine learning models.
 
 All the service parameters are defined in a config file.
 
