@@ -3,6 +3,8 @@ package promql
 import (
 	"math"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/VictoriaMetrics/metricsql"
@@ -78,6 +80,20 @@ type incrementalAggrFuncContext struct {
 	byWorkerID []incrementalAggrContextMap
 
 	callbacks *incrementalAggrFuncCallbacks
+
+	// groupsLock protects groups.
+	groupsLock sync.Mutex
+
+	// groups contains the output groups accepted so far if ae.Limit > 0.
+	//
+	// It is shared among workers, so every worker aggregates all the time series
+	// for the accepted groups, and drops the time series for the remaining groups.
+	groups map[string]struct{}
+
+	// groupsFull is set when groups reaches ae.Limit.
+	//
+	// groups isn't modified after that, so it is read without groupsLock.
+	groupsFull atomic.Bool
 }
 
 func (iafc *incrementalAggrFuncContext) resetState() {
@@ -85,6 +101,34 @@ func (iafc *incrementalAggrFuncContext) resetState() {
 	for i := range byWorkerID {
 		byWorkerID[i].m = make(map[string]*incrementalAggrContext, len(byWorkerID[i].m))
 	}
+	iafc.groups = nil
+	iafc.groupsFull.Store(false)
+}
+
+// acceptGroup returns true if the output group with the key k can be aggregated without exceeding ae.Limit.
+func (iafc *incrementalAggrFuncContext) acceptGroup(k []byte) bool {
+	if iafc.groupsFull.Load() {
+		_, ok := iafc.groups[string(k)]
+		return ok
+	}
+
+	iafc.groupsLock.Lock()
+	defer iafc.groupsLock.Unlock()
+
+	if _, ok := iafc.groups[string(k)]; ok {
+		return true
+	}
+	if len(iafc.groups) >= iafc.ae.Limit {
+		return false
+	}
+	if iafc.groups == nil {
+		iafc.groups = make(map[string]struct{})
+	}
+	iafc.groups[string(k)] = struct{}{}
+	if len(iafc.groups) >= iafc.ae.Limit {
+		iafc.groupsFull.Store(true)
+	}
+	return true
 }
 
 func newIncrementalAggrFuncContext(ae *metricsql.AggrFuncExpr, callbacks *incrementalAggrFuncCallbacks) *incrementalAggrFuncContext {
@@ -115,8 +159,9 @@ func (iafc *incrementalAggrFuncContext) updateTimeseries(tsOrig *timeseries, wor
 	k := bb.B
 	iac := m[string(k)]
 	if iac == nil {
-		if iafc.ae.Limit > 0 && len(m) >= iafc.ae.Limit {
+		if iafc.ae.Limit > 0 && !iafc.acceptGroup(k) {
 			// Skip this time series, since the limit on the number of output time series has been already reached.
+			bbPool.Put(bb)
 			return
 		}
 		tsAggr := &timeseries{
