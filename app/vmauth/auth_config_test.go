@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -1329,4 +1331,95 @@ func mustNewHeader(s string) *Header {
 		logger.Panicf("cannot unmarshal header filter %q: %s", s, err)
 	}
 	return &h
+}
+
+func TestReloadAuthConfigWithAuthFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeFile := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0644); err != nil {
+			t.Fatalf("cannot write %q: %s", name, err)
+		}
+	}
+	writeFile("users1.yml", "- username: user1\n  password: pass1\n  url_prefix: http://foo\n")
+	writeFile("users2.yml", "- username: user2\n  password: pass2\n  url_prefix: http://bar\n")
+	mainCfg := []byte(`
+users:
+- username: mainuser
+  password: mainpass
+  url_prefix: http://main
+auth_files:
+- users1.yml
+- users2.yml
+`)
+
+	cfgOrigP := authConfigData.Load()
+	defer func() {
+		cfgOrig := []byte("unauthorized_user:\n  url_prefix: http://foo/bar")
+		if cfgOrigP != nil {
+			cfgOrig = *cfgOrigP
+		}
+		if _, err := reloadAuthConfigData(cfgOrig); err != nil {
+			t.Fatalf("cannot restore the original config: %s", err)
+		}
+	}()
+
+	updated, err := reloadAuthConfigDataWithBaseDir(mainCfg, dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if !updated {
+		t.Fatalf("expecting config update")
+	}
+	m := authUsers.Load()
+	if len(*m) != 3 {
+		t.Fatalf("unexpected number of users: got %d; want 3", len(*m))
+	}
+	for _, token := range []string{
+		getHTTPAuthBasicToken("mainuser", "mainpass"),
+		getHTTPAuthBasicToken("user1", "pass1"),
+		getHTTPAuthBasicToken("user2", "pass2"),
+	} {
+		if (*m)[token] == nil {
+			t.Fatalf("missing user with token %q", token)
+		}
+	}
+
+	updated, err = reloadAuthConfigDataWithBaseDir(mainCfg, dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if updated {
+		t.Fatalf("unexpected config update for unchanged auth files")
+	}
+
+	writeFile("users2.yml", "- username: user2\n  password: pass2\n  url_prefix: http://bar\n- username: user3\n  password: pass3\n  url_prefix: http://baz\n")
+	updated, err = reloadAuthConfigDataWithBaseDir(mainCfg, dir)
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if !updated {
+		t.Fatalf("expecting config update after auth file modification")
+	}
+	if n := len(*authUsers.Load()); n != 4 {
+		t.Fatalf("unexpected number of users: got %d; want 4", n)
+	}
+
+	writeFile("users1.yml", "- username: mainuser\n  password: mainpass\n  url_prefix: http://foo\n")
+	if _, err := reloadAuthConfigDataWithBaseDir(mainCfg, dir); err == nil || !strings.Contains(err.Error(), "duplicate auth token") {
+		t.Fatalf("expecting duplicate auth token error; got %v", err)
+	}
+
+	writeFile("users1.yml", "- username: user1\n  password: pass1\n  url_prefix: http://foo\n")
+	if err := os.Remove(filepath.Join(dir, "users2.yml")); err != nil {
+		t.Fatalf("cannot remove users2.yml: %s", err)
+	}
+	if _, err := reloadAuthConfigDataWithBaseDir(mainCfg, dir); err == nil || !strings.Contains(err.Error(), "cannot read auth file") {
+		t.Fatalf("expecting auth file read error; got %v", err)
+	}
+
+	writeFile("users2.yml", "users:\n- username: foo\n")
+	if _, err := reloadAuthConfigDataWithBaseDir(mainCfg, dir); err == nil || !strings.Contains(err.Error(), "cannot unmarshal auth file") {
+		t.Fatalf("expecting auth file unmarshal error; got %v", err)
+	}
 }

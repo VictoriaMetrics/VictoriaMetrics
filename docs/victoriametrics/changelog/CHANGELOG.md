@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/): add `auth_files` option to `-auth.config`, which allows loading users from multiple files. See [these docs](https://docs.victoriametrics.com/victoriametrics/vmauth/#splitting-auth-config-into-multiple-files) and [#12181](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12181).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Release candidate
