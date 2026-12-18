@@ -994,7 +994,7 @@ func reloadAuthConfig() (bool, error) {
 		return false, fmt.Errorf("failed to read -auth.config=%q: %w", *authConfigPath, err)
 	}
 	baseDir := ""
-	if !strings.HasPrefix(*authConfigPath, "http://") && !strings.HasPrefix(*authConfigPath, "https://") {
+	if !fscore.IsHTTPURL(*authConfigPath) {
 		absPath, err := filepath.Abs(*authConfigPath)
 		if err != nil {
 			return false, fmt.Errorf("cannot obtain abs path for -auth.config=%q: %w", *authConfigPath, err)
