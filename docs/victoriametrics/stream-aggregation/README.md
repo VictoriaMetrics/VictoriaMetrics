@@ -748,7 +748,7 @@ The following solutions can help reduce memory usage and CPU usage during stream
 - To increase the aggregation interval by specifying a bigger duration for the `interval` option at [streaming aggregation config](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/configuration/#stream-aggregation-config).
 - To generate a lower number of output time series by using less specific [`by` list](#aggregating-by-labels) or more specific [`without` list](#aggregating-by-labels).
 - To drop unneeded labels from input samples via [input_relabel_configs](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#relabeling) or [dropInputLabels](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#dropping-unneeded-labels).
-- To set `-streamAggr.labelsCleanupWindow` {{% available_from "#" %}} if memory usage grows over time because of high churn of label values.
+- To set `-streamAggr.labelsCleanupWindow` {{% available_from "v1.159.0" %}} if memory usage grows over time because of high churn of label values.
   See [cleaning up unused labels](#cleaning-up-unused-labels).
 
 ### Cleaning up unused labels
@@ -760,7 +760,7 @@ The best option is to get rid of such labels before the aggregation if they aren
 or drop them as described in [dropping unneeded labels](https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#dropping-unneeded-labels).
 This reduces the number of series the aggregation has to track, and no cleanup is needed.
 
-If such labels are needed, then enable the cleanup by setting `-streamAggr.labelsCleanupWindow` {{% available_from "#" %}} to the needed duration.
+If such labels are needed, then enable the cleanup by setting `-streamAggr.labelsCleanupWindow` {{% available_from "v1.159.0" %}} to the needed duration.
 All the labels in memory are scanned once per window, and labels that haven't been seen since the previous scan are removed.
 
 The window cannot be smaller than `max(10m, staleness_interval + 3*interval, 3*dedupInterval)`, where `staleness_interval` and `interval` are taken from every
