@@ -1304,6 +1304,8 @@ unauthorized_user:
 * By sending an HTTP GET request to the `/-/reload` endpoint. We recommend protecting it with `-reloadAuthKey`. See [security](#security) for details.
 * By passing the interval for config check to the `-configCheckInterval` command-line flag.
 
+Config reload also re-reads all the files listed in [`auth_files`](#splitting-auth-config-into-multiple-files).
+
 ## Concurrency limiting
 
 `vmauth` may limit the number of concurrent requests according to the following command-line flags:
@@ -1710,6 +1712,30 @@ ip_filters:
 
 The config may contain `%{ENV_VAR}` placeholders, which are substituted by the corresponding `ENV_VAR` environment variable values.
 This may be useful for passing secrets to the config.
+
+### Splitting auth config into multiple files {{% available_from "#" %}}
+
+The `auth_files` option allows storing users in separate files referenced by the main `-auth.config`:
+
+```yaml
+# main auth config
+auth_files:
+- users-team-a.yml
+- users-team-b.yml
+users: []
+```
+
+Each file listed in `auth_files` must contain a list of users in the same format as the `users` section:
+
+```yaml
+- username: team-a
+  password: "***"
+  url_prefix: http://localhost:8428
+```
+
+Relative paths in `auth_files` are resolved relative to the directory of the main auth config file (or relative to the current working directory when `-auth.config` is an HTTP URL). Absolute paths and HTTP URLs are supported as well.
+Users from the main config and all the files listed in `auth_files` form a single resulting config, therefore duplicate auth tokens are rejected.
+The files listed in `auth_files` are re-read on [config reload](#config-reload).
 
 ## mTLS protection
 
