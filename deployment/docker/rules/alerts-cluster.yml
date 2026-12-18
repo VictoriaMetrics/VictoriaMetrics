@@ -104,7 +104,7 @@ groups:
           severity: warning
           show_at: dashboard
         annotations:
-          dashboard: "{{ $externalURL }}/d/oS7Bi_0Wz?viewPanel=44&var-instance={{ $labels.instance }}"
+          dashboard: "{{ $externalURL }}/d/oS7Bi_0Wz?viewPanel=86&var-instance={{ $labels.instance }}"
           summary: "Too many RPC errors for {{ $labels.job }} (instance {{ $labels.instance }})"
           description: |
             RPC errors are interconnection errors between cluster components.
