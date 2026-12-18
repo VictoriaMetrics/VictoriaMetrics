@@ -39,11 +39,12 @@
           "uid": "$ds"
         },
         "enable": true,
-        "expr": "sum(changes(vm_app_start_timestamp{job=~\"$job\", instance=~\"$instance\", prev_shutdown_unclean=\"\"}[$__interval]) > 0) by(job, instance)",
+        "expr": "max(vm_app_start_timestamp{job=~\"$job\", instance=~\"$instance\", prev_shutdown_unclean=\"\"}) by(job, instance) * 1000",
         "hide": false,
         "iconColor": "dark-yellow",
         "name": "restarts",
-        "textFormat": "{{job}}:{{instance}} restarted"
+        "textFormat": "{{job}}:{{instance}} restarted",
+        "useValueForTime": true
       },
       {
         "datasource": {
@@ -51,11 +52,12 @@
           "uid": "$ds"
         },
         "enable": true,
-        "expr": "sum(changes(vm_app_start_timestamp{job=~\"$job\", instance=~\"$instance\", prev_shutdown_unclean=\"true\"}[$__interval]) > 0) by(job, instance)",
+        "expr": "max(vm_app_start_timestamp{job=~\"$job\", instance=~\"$instance\", prev_shutdown_unclean=\"true\"}) by(job, instance) * 1000",
         "hide": false,
         "iconColor": "red",
         "name": "unclean restarts",
-        "textFormat": "{{job}}:{{instance}} restarted after unclean shutdown"
+        "textFormat": "{{job}}:{{instance}} restarted after unclean shutdown",
+        "useValueForTime": true
       }
     ]
   },
