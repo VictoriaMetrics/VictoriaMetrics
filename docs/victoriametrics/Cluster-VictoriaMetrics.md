@@ -173,6 +173,9 @@ For example, if `vmselect` is started with `-clusternativeListenAddr=:8401`, the
 in the same way as `vmstorage` nodes do. This allows chaining `vmselect` nodes and building multi-level cluster topologies.
 For example, the top-level `vmselect` node can query second-level `vmselect` nodes in different availability zones (AZ),
 while the second-level `vmselect` nodes can query `vmstorage` nodes in local AZ. See also [vmstorage groups at vmselect](#vmstorage-groups-at-vmselect).
+Set `-clusternative.disableWrites` to reject write RPCs (`deleteSeries`, `registerMetricNames` and `resetMetricNamesStats`) at `-clusternativeListenAddr`
+and serve read RPCs only. This can be useful for restricting lower-level `vmselect` nodes to read-only access, while administrative operations
+are performed directly on these nodes over HTTP with the corresponding auth keys.
 
 `vminsert` nodes can accept data from another `vminsert` nodes if they run with `-clusternativeListenAddr` command-line flag.
 For example, if `vminsert` is started with `-clusternativeListenAddr=:8400`, then it can accept data from another `vminsert` nodes at TCP port 8400

@@ -31,6 +31,8 @@ var (
 
 	disableRPCCompression = flag.Bool("clusternative.disableCompression", false, "Whether to disable compression of the data sent to vmselect via -clusternativeListenAddr. "+
 		"This reduces CPU usage at the cost of higher network bandwidth usage")
+	disableWrites = flag.Bool("clusternative.disableWrites", false, "Whether to reject write RPCs (deleteSeries, registerMetricNames and resetMetricNamesStats) at -clusternativeListenAddr. "+
+		"Read RPCs continue to work. This can be useful for restricting multi-level cluster vmselect nodes to read-only access")
 )
 
 // NewVMSelectServer starts new server at the given addr, which serves vmselect requests from netstorage.
@@ -42,7 +44,7 @@ func NewVMSelectServer(addr string) (*vmselectapi.Server, error) {
 		MaxQueueDuration:              *maxQueueDuration,
 		MaxQueueDurationFlagName:      "clusternative.maxQueueDuration",
 	}
-	return vmselectapi.NewServer(addr, api, limits, *disableRPCCompression)
+	return vmselectapi.NewServer(addr, api, limits, *disableRPCCompression, *disableWrites)
 }
 
 // vmstorageAPI impelements vmselectapi.API

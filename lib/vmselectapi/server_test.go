@@ -1498,7 +1498,189 @@ func TestSearchV7Cancel(t *testing.T) {
 	search()
 }
 
+// testDisableWritesAPI is the fake implementation of the vmselect API
+// that is used in TestDisableWrites().
+type testDisableWritesAPI struct {
+	API
+	deleteSeriesCalls        int
+	registerMetricNamesCalls int
+	resetMetricNamesCalls    int
+	searchMetricNamesCalls   int
+	labelNamesCalls          int
+}
+
+func (api *testDisableWritesAPI) DeleteSeries(_ context.Context, _ *querytracer.Tracer, _ *storage.SearchQuery) (int, error) {
+	api.deleteSeriesCalls++
+	return 1, nil
+}
+
+func (api *testDisableWritesAPI) RegisterMetricNames(_ context.Context, _ *querytracer.Tracer, _ []storage.MetricRow) error {
+	api.registerMetricNamesCalls++
+	return nil
+}
+
+func (api *testDisableWritesAPI) ResetMetricNamesUsageStats(_ context.Context, _ *querytracer.Tracer) error {
+	api.resetMetricNamesCalls++
+	return nil
+}
+
+func (api *testDisableWritesAPI) SearchMetricNames(_ context.Context, _ *querytracer.Tracer, _ *storage.SearchQuery) ([]string, error) {
+	api.searchMetricNamesCalls++
+	return []string{"m1"}, nil
+}
+
+func (api *testDisableWritesAPI) LabelNames(_ context.Context, _ *querytracer.Tracer, _ *storage.SearchQuery, _ int) ([]string, error) {
+	api.labelNamesCalls++
+	return []string{"label1"}, nil
+}
+
+func TestDisableWrites(t *testing.T) {
+	const wantErr = "write RPCs are disabled via -clusternative.disableWrites"
+
+	writeDeleteSeries := func(c *conn) string {
+		t.Helper()
+		c.WriteRPCName("deleteSeries_v5", false, 1)
+		c.WriteSearchQuery(newSearchQuery())
+		return c.ReadString()
+	}
+	writeRegisterMetricNames := func(c *conn) string {
+		t.Helper()
+		c.WriteRPCName("registerMetricNames_v3", false, 1)
+		c.WriteUint64(1)
+		c.WriteBytes([]byte("m1"))
+		c.WriteUint64(123)
+		return c.ReadString()
+	}
+	writeResetMetricNamesStats := func(c *conn) error {
+		t.Helper()
+		c.WriteRPCName("resetMetricNamesStats_v1", false, 1)
+		return c.bc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	}
+	readSearchMetricNames := func(c *conn) {
+		t.Helper()
+		c.WriteRPCName("searchMetricNames_v3", false, 1)
+		c.WriteSearchQuery(newSearchQuery())
+		if gotErr := c.ReadString(); gotErr != "" {
+			t.Fatalf("unexpected remote error: got %q, want empty", gotErr)
+		}
+		if got, want := c.ReadUint64(), uint64(1); got != want {
+			t.Fatalf("unexpected metric names count: got %d, want %d", got, want)
+		}
+		if got, want := c.ReadString(), "m1"; got != want {
+			t.Fatalf("unexpected metric name: got %q, want %q", got, want)
+		}
+		c.ReadEmptyTrace()
+	}
+	readLabelNames := func(c *conn) {
+		t.Helper()
+		c.WriteRPCName("labelNames_v5", false, 1)
+		c.WriteSearchQuery(newSearchQuery())
+		c.WriteUint32(100)
+		if gotErr := c.ReadString(); gotErr != "" {
+			t.Fatalf("unexpected remote error: got %q, want empty", gotErr)
+		}
+		if got, want := c.ReadString(), "label1"; got != want {
+			t.Fatalf("unexpected label name: got %q, want %q", got, want)
+		}
+		if got, want := c.ReadString(), ""; got != want {
+			t.Fatalf("unexpected end of label names: got %q, want empty", got)
+		}
+		c.ReadEmptyTrace()
+	}
+
+	t.Run("default allows writes", func(t *testing.T) {
+		defer metrics.UnregisterAllMetrics()
+
+		api := &testDisableWritesAPI{}
+		s := startServerWithDisableWrites(t, api, false)
+		defer s.MustStop()
+		c := newConn(t, s)
+		defer c.Close()
+
+		if gotErr := writeDeleteSeries(c); gotErr != "" {
+			t.Fatalf("unexpected deleteSeries error: got %q, want empty", gotErr)
+		}
+		if got, want := c.ReadUint64(), uint64(1); got != want {
+			t.Fatalf("unexpected deleted count: got %d, want %d", got, want)
+		}
+		c.ReadEmptyTrace()
+
+		if gotErr := writeRegisterMetricNames(c); gotErr != "" {
+			t.Fatalf("unexpected registerMetricNames error: got %q, want empty", gotErr)
+		}
+		c.ReadEmptyTrace()
+
+		if err := writeResetMetricNamesStats(c); err != nil {
+			t.Fatalf("cannot set read deadline: %s", err)
+		}
+		c.ReadEmptyTrace()
+
+		if api.deleteSeriesCalls != 1 || api.registerMetricNamesCalls != 1 || api.resetMetricNamesCalls != 1 {
+			t.Fatalf("unexpected API calls: deleteSeries=%d, registerMetricNames=%d, resetMetricNamesStats=%d; want 1, 1, 1",
+				api.deleteSeriesCalls, api.registerMetricNamesCalls, api.resetMetricNamesCalls)
+		}
+	})
+
+	t.Run("disabled rejects writes and keeps reads working", func(t *testing.T) {
+		defer metrics.UnregisterAllMetrics()
+
+		api := &testDisableWritesAPI{}
+		s := startServerWithDisableWrites(t, api, true)
+		defer s.MustStop()
+		c := newConn(t, s)
+
+		if gotErr := writeDeleteSeries(c); gotErr != wantErr {
+			t.Fatalf("unexpected deleteSeries error: got %q, want %q", gotErr, wantErr)
+		}
+		c.ReadEmptyTrace()
+
+		if gotErr := writeRegisterMetricNames(c); gotErr != wantErr {
+			t.Fatalf("unexpected registerMetricNames error: got %q, want %q", gotErr, wantErr)
+		}
+		c.ReadEmptyTrace()
+
+		// Rejected write RPCs must consume their request payload and keep the
+		// connection usable for the following RPCs.
+		readSearchMetricNames(c)
+		readLabelNames(c)
+		c.Close()
+
+		if api.deleteSeriesCalls != 0 || api.registerMetricNamesCalls != 0 || api.resetMetricNamesCalls != 0 {
+			t.Fatalf("unexpected write API calls: deleteSeries=%d, registerMetricNames=%d, resetMetricNamesStats=%d; want 0, 0, 0",
+				api.deleteSeriesCalls, api.registerMetricNamesCalls, api.resetMetricNamesCalls)
+		}
+		if api.searchMetricNamesCalls != 1 || api.labelNamesCalls != 1 {
+			t.Fatalf("unexpected read API calls: searchMetricNames=%d, labelNames=%d; want 1, 1",
+				api.searchMetricNamesCalls, api.labelNamesCalls)
+		}
+
+		// resetMetricNamesStats_v1 has no error field in its response protocol,
+		// so the server rejects it by closing the connection.
+		c2 := newConn(t, s)
+		if err := writeResetMetricNamesStats(c2); err != nil {
+			t.Fatalf("cannot set read deadline: %s", err)
+		}
+		if n, err := io.ReadFull(c2.bc, make([]byte, 1)); err == nil {
+			t.Fatalf("unexpected response of %d bytes for rejected resetMetricNamesStats_v1", n)
+		}
+		_ = c2.bc.Close()
+		if api.resetMetricNamesCalls != 0 {
+			t.Fatalf("unexpected resetMetricNamesStats API calls: got %d, want 0", api.resetMetricNamesCalls)
+		}
+
+		// The server must remain healthy and serve read RPCs on new connections.
+		c3 := newConn(t, s)
+		defer c3.Close()
+		readSearchMetricNames(c3)
+	})
+}
+
 func startServer(t *testing.T, api API) *Server {
+	t.Helper()
+	return startServerWithDisableWrites(t, api, false)
+}
+
+func startServerWithDisableWrites(t *testing.T, api API, disableWrites bool) *Server {
 	t.Helper()
 
 	limits := Limits{
@@ -1508,7 +1690,7 @@ func startServer(t *testing.T, api API) *Server {
 		MaxQueueDurationFlagName:      "unused",
 	}
 	disableRPCCompression := true
-	s, err := NewServer("localhost:0", api, limits, disableRPCCompression)
+	s, err := NewServer("localhost:0", api, limits, disableRPCCompression, disableWrites)
 	if err != nil {
 		t.Fatalf("cannot create a server: %s", err)
 	}

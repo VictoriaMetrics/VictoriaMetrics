@@ -28,6 +28,8 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timerpool"
 )
 
+var errWritesDisabled = errors.New("write RPCs are disabled via -clusternative.disableWrites")
+
 // Server processes vmselect requests.
 type Server struct {
 	// api contains the implementation of the server API for vmselect requests.
@@ -38,6 +40,9 @@ type Server struct {
 
 	// disableResponseCompression controls whether vmselect server must compress responses.
 	disableResponseCompression bool
+
+	// disableWrites controls whether the server must reject write RPCs.
+	disableWrites bool
 
 	// ln is the listener for incoming connections to the server.
 	ln net.Listener
@@ -96,7 +101,8 @@ type Limits struct {
 // NewServer starts new Server at the given addr, which serves the given api with the given limits.
 //
 // If disableResponseCompression is set to true, then the returned server doesn't compress responses.
-func NewServer(addr string, api API, limits Limits, disableResponseCompression bool) (*Server, error) {
+// If disableWrites is set to true, then the server rejects write RPCs.
+func NewServer(addr string, api API, limits Limits, disableResponseCompression, disableWrites bool) (*Server, error) {
 	ln, err := netutil.NewTCPListener("vmselect", addr, false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("unable to listen vmselectAddr %s: %w", addr, err)
@@ -112,6 +118,7 @@ func NewServer(addr string, api API, limits Limits, disableResponseCompression b
 		api:                        api,
 		limits:                     limits,
 		disableResponseCompression: disableResponseCompression,
+		disableWrites:              disableWrites,
 		ln:                         ln,
 
 		concurrencyLimitCh: concurrencyLimitCh,
@@ -263,6 +270,11 @@ func (s *Server) processConn(bc *handshake.BufferedConn) error {
 func isExpectedError(err error) bool {
 	if err == io.EOF {
 		// Remote client gracefully closed the connection.
+		return true
+	}
+	if errors.Is(err, errWritesDisabled) {
+		// The server rejected a write RPC, so there is no need in logging the
+		// connection close as an unexpected error.
 		return true
 	}
 	if errors.Is(err, net.ErrClosed) || errors.Is(err, context.Canceled) {
@@ -623,6 +635,10 @@ func (s *Server) processRegisterMetricNames(ctx *vmselectRequestCtx) error {
 		mr.Timestamp = int64(n)
 	}
 
+	if s.disableWrites {
+		return ctx.writeErrorMessage(errWritesDisabled)
+	}
+
 	if err := s.beginConcurrentRequest(ctx); err != nil {
 		return ctx.writeErrorMessage(err)
 	}
@@ -647,6 +663,10 @@ func (s *Server) processDeleteSeries(ctx *vmselectRequestCtx) error {
 	// Read request
 	if err := ctx.readSearchQuery(); err != nil {
 		return err
+	}
+
+	if s.disableWrites {
+		return ctx.writeErrorMessage(errWritesDisabled)
 	}
 
 	if err := s.beginConcurrentRequest(ctx); err != nil {
@@ -1173,6 +1193,11 @@ func writeMetricNameStatRecords(ctx *vmselectRequestCtx, records []metricnamesta
 }
 
 func (s *Server) processResetMetricUsageStats(ctx *vmselectRequestCtx) error {
+	if s.disableWrites {
+		// This RPC has no error field in its response protocol, so return an
+		// error to reject the request and close the connection.
+		return errWritesDisabled
+	}
 
 	if err := s.beginConcurrentRequest(ctx); err != nil {
 		return ctx.writeErrorMessage(err)
