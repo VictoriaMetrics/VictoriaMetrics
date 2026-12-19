@@ -197,7 +197,10 @@ See the [cluster instability troubleshooting guide](https://docs.victoriametrics
 By default, Cardinality Explorer (`/api/v1/status/tsdb`) sums statistics from responding nodes, including replica copies.
 If each shard has its own named group of identical replicas, enable `-search.dedupTSDBStatus` on `vmselect`.
 For example, with `-storageNode=g1/a,g1/b,g2/c,g2/d` and `-replicationFactor=2`, it adds the first successful response
-from g1 to the first successful response from g2. All nodes are still queried and the usual partial response rules apply.
+from g1 to the first successful response from g2.
+For multi-tenant requests, a single replica must return statistics for every requested tenant.
+If any tenant fails, vmselect discards that replica's entire response and can use another replica in the group.
+All nodes are still queried and the usual partial response rules apply.
 
 This applies only to named groups with at least two nodes and a replication factor equal to the group size.
 Other groups retain the default behavior. Results can vary if replicas diverge. Series present in different groups still count once per group.

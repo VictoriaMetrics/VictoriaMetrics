@@ -344,62 +344,73 @@ func TestCollectTSDBStatuses(t *testing.T) {
 	}
 	// Counts are in response order. Four nodes represent two two-node shards.
 	// A negative count fails the second tenant on that node.
-	for _, tc := range []struct {
-		name             string
-		dedup, deny      bool
-		group            string
-		rf               int
-		counts           []int
-		want             uint64
-		partial, wantErr bool
-	}{
-		{"default", false, false, "a", 2, []int{3, 3, 5, 5}, 16, false, false},
-		{"distinct shards", true, false, "a", 2, []int{3, 3, 5, 5}, 8, false, false},
-		{"divergent replicas", true, false, "a", 2, []int{3, 9, 5, 1}, 8, false, false},
-		{"unnamed", true, false, "", 2, []int{3, 4}, 7, false, false},
-		{"no replication", true, false, "a", 1, []int{3, 4}, 7, false, false},
-		{"partially replicated", true, false, "a", 2, []int{3, 4, 5}, 12, false, false},
-		{"fallback", true, true, "a", 2, []int{-1, 4}, 4, false, false},
-		{"missing shard", true, false, "a", 2, []int{-1, -1, 5, 5}, 5, true, false},
-		{"deny partial", true, true, "a", 2, []int{-1, -1, 5, 5}, 0, false, true},
-		{"all failed", true, false, "a", 2, []int{-1, -1}, 0, false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			n := len(tc.counts)
-			g := &storageNodesGroup{name: tc.group, nodesCount: n, replicationFactor: tc.rf, groupsCount: 1}
-			if n == 4 {
-				g.nodesCount = 2
-				g.groupsCount = 2
+	f := func(dedup, deny bool, group string, rf int, counts []int, want uint64, wantPartial, wantErr bool) {
+		t.Helper()
+		n := len(counts)
+		g := &storageNodesGroup{name: group, nodesCount: n, replicationFactor: rf, groupsCount: 1}
+		if n == 4 {
+			g.nodesCount = 2
+			g.groupsCount = 2
+		}
+		snr := &storageNodesRequest{denyPartialResponse: deny, resultsCh: make(chan rpcResult, n)}
+		for i, count := range counts {
+			if n == 4 && i == 2 {
+				g = &storageNodesGroup{name: "b", nodesCount: 2, replicationFactor: 2, groupsCount: 2}
 			}
-			snr := &storageNodesRequest{denyPartialResponse: tc.deny, resultsCh: make(chan rpcResult, n)}
-			for i, count := range tc.counts {
-				if n == 4 && i == 2 {
-					g = &storageNodesGroup{name: "b", nodesCount: 2, replicationFactor: 2, groupsCount: 2}
-				}
-				snr.sns = append(snr.sns, &storageNode{group: g})
-				// A failed second tenant must discard the first tenant's statistics too.
-				results := []any{&tsdbStatusResult{group: g, status: status(1)}}
-				r := &tsdbStatusResult{group: g}
-				if count < 0 {
-					r.err = errors.New("unavailable")
-				} else {
-					r.status = status(uint64(count - 1))
-				}
-				snr.resultsCh <- rpcResult{group: g, data: append(results, r)}
+			snr.sns = append(snr.sns, &storageNode{group: g})
+			// A failed second tenant must discard the first tenant's statistics too.
+			results := []any{&tsdbStatusResult{group: g, status: status(1)}}
+			r := &tsdbStatusResult{group: g}
+			if count < 0 {
+				r.err = errors.New("unavailable")
+			} else {
+				r.status = status(uint64(count - 1))
 			}
-			st, partial, err := snr.collectTSDBStatuses(10, tc.dedup)
-			if (err != nil) != tc.wantErr || partial != tc.partial {
-				t.Fatalf("got partial=%v, err=%v; want partial=%v, error=%v", partial, err, tc.partial, tc.wantErr)
-			}
-			if err != nil {
-				return
-			}
-			if got := st.SeriesCountByMetricName; !reflect.DeepEqual(got, status(tc.want).SeriesCountByMetricName) {
-				t.Fatalf("unexpected metric counts %v; want requests=%d", got, tc.want)
-			}
-			if st.TotalSeries != tc.want {
-				t.Fatalf("got %d series; want %d", st.TotalSeries, tc.want)
-			}
-		})
+			snr.resultsCh <- rpcResult{group: g, data: append(results, r)}
+		}
+		st, partial, err := snr.collectTSDBStatuses(10, dedup)
+		if (err != nil) != wantErr || partial != wantPartial {
+			t.Fatalf("got partial=%v, err=%v; want partial=%v, error=%v", partial, err, wantPartial, wantErr)
+		}
+		if err != nil {
+			return
+		}
+		if got := st.SeriesCountByMetricName; !reflect.DeepEqual(got, status(want).SeriesCountByMetricName) {
+			t.Fatalf("unexpected metric counts %v; want requests=%d", got, want)
+		}
+		if st.TotalSeries != want {
+			t.Fatalf("got %d series; want %d", st.TotalSeries, want)
+		}
 	}
+
+	// default
+	f(false, false, "a", 2, []int{3, 3, 5, 5}, 16, false, false)
+
+	// distinct shards
+	f(true, false, "a", 2, []int{3, 3, 5, 5}, 8, false, false)
+
+	// divergent replicas
+	f(true, false, "a", 2, []int{3, 9, 5, 1}, 8, false, false)
+
+	// unnamed
+	f(true, false, "", 2, []int{3, 4}, 7, false, false)
+
+	// no replication
+	f(true, false, "a", 1, []int{3, 4}, 7, false, false)
+
+	// partially replicated
+	f(true, false, "a", 2, []int{3, 4, 5}, 12, false, false)
+
+	// fallback
+	f(true, true, "a", 2, []int{-1, 4}, 4, false, false)
+
+	// missing shard
+	f(true, false, "a", 2, []int{-1, -1, 5, 5}, 5, true, false)
+
+	// deny partial
+	f(true, true, "a", 2, []int{-1, -1, 5, 5}, 0, false, true)
+
+	// all failed
+	f(true, false, "a", 2, []int{-1, -1}, 0, false, true)
+
 }
