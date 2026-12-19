@@ -1,6 +1,7 @@
 package netstorage
 
 import (
+	"errors"
 	"flag"
 	"math"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
 )
 
 func TestInitStopNodes(t *testing.T) {
@@ -331,4 +333,73 @@ func TestEqualSamplesPrefix(t *testing.T) {
 		Timestamps: []int64{1, 2},
 		Values:     []float64{5, math.Copysign(0, -1)},
 	}, 1)
+}
+
+func TestCollectTSDBStatuses(t *testing.T) {
+	status := func(n uint64) *storage.TSDBStatus {
+		return &storage.TSDBStatus{
+			TotalSeries:             n,
+			SeriesCountByMetricName: []storage.TopHeapEntry{{Name: "requests", Count: n}},
+		}
+	}
+	// Counts are in response order. Four nodes represent two two-node shards.
+	// A negative count fails the second tenant on that node.
+	for _, tc := range []struct {
+		name             string
+		dedup, deny      bool
+		group            string
+		rf               int
+		counts           []int
+		want             uint64
+		partial, wantErr bool
+	}{
+		{"default", false, false, "a", 2, []int{3, 3, 5, 5}, 16, false, false},
+		{"distinct shards", true, false, "a", 2, []int{3, 3, 5, 5}, 8, false, false},
+		{"divergent replicas", true, false, "a", 2, []int{3, 9, 5, 1}, 8, false, false},
+		{"unnamed", true, false, "", 2, []int{3, 4}, 7, false, false},
+		{"no replication", true, false, "a", 1, []int{3, 4}, 7, false, false},
+		{"partially replicated", true, false, "a", 2, []int{3, 4, 5}, 12, false, false},
+		{"fallback", true, true, "a", 2, []int{-1, 4}, 4, false, false},
+		{"missing shard", true, false, "a", 2, []int{-1, -1, 5, 5}, 5, true, false},
+		{"deny partial", true, true, "a", 2, []int{-1, -1, 5, 5}, 0, false, true},
+		{"all failed", true, false, "a", 2, []int{-1, -1}, 0, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := len(tc.counts)
+			g := &storageNodesGroup{name: tc.group, nodesCount: n, replicationFactor: tc.rf, groupsCount: 1}
+			if n == 4 {
+				g.nodesCount = 2
+				g.groupsCount = 2
+			}
+			snr := &storageNodesRequest{denyPartialResponse: tc.deny, resultsCh: make(chan rpcResult, n)}
+			for i, count := range tc.counts {
+				if n == 4 && i == 2 {
+					g = &storageNodesGroup{name: "b", nodesCount: 2, replicationFactor: 2, groupsCount: 2}
+				}
+				snr.sns = append(snr.sns, &storageNode{group: g})
+				// A failed second tenant must discard the first tenant's statistics too.
+				results := []any{&tsdbStatusResult{group: g, status: status(1)}}
+				r := &tsdbStatusResult{group: g}
+				if count < 0 {
+					r.err = errors.New("unavailable")
+				} else {
+					r.status = status(uint64(count - 1))
+				}
+				snr.resultsCh <- rpcResult{group: g, data: append(results, r)}
+			}
+			st, partial, err := snr.collectTSDBStatuses(10, tc.dedup)
+			if (err != nil) != tc.wantErr || partial != tc.partial {
+				t.Fatalf("got partial=%v, err=%v; want partial=%v, error=%v", partial, err, tc.partial, tc.wantErr)
+			}
+			if err != nil {
+				return
+			}
+			if got := st.SeriesCountByMetricName; !reflect.DeepEqual(got, status(tc.want).SeriesCountByMetricName) {
+				t.Fatalf("unexpected metric counts %v; want requests=%d", got, tc.want)
+			}
+			if st.TotalSeries != tc.want {
+				t.Fatalf("got %d series; want %d", st.TotalSeries, tc.want)
+			}
+		})
+	}
 }

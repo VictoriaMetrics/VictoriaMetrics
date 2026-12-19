@@ -49,6 +49,7 @@ var (
 	replicationFactor = flagutil.NewDictInt("replicationFactor", 1, "How many copies of every ingested sample is available across -storageNode nodes. "+
 		"vmselect continues returning full responses when up to replicationFactor-1 vmstorage nodes are temporarily unavailable. "+
 		"See also -globalReplicationFactor and -search.skipSlowReplicas")
+	dedupTSDBStatus  = flag.Bool("search.dedupTSDBStatus", false, "Use the first successful response per named vmstorage group for /api/v1/status/tsdb when -replicationFactor equals the group size. Enable only if each such group contains replicas of one shard")
 	skipSlowReplicas = flag.Bool("search.skipSlowReplicas", false, "Whether to skip -replicationFactor - 1 slowest vmstorage nodes during querying. "+
 		"Enabling this setting may improve query speed, but it could also lead to incomplete results if some queried data has less than -replicationFactor "+
 		"copies at vmstorage nodes. Consider enabling this setting only if all the queried data contains -replicationFactor copies in the cluster")
@@ -1302,10 +1303,6 @@ func TSDBStatus(ctx context.Context, qt *querytracer.Tracer, denyPartialResponse
 		return nil, false, fmt.Errorf("context error before starting the query processing: %w", searchutil.AnnotateContextError(ctx))
 	}
 	// Send the query to all the storage nodes in parallel.
-	type nodeResult struct {
-		status *storage.TSDBStatus
-		err    error
-	}
 	err := populateSqTenantTokensIfNeeded(sq)
 	if err != nil {
 		return nil, false, err
@@ -1319,18 +1316,46 @@ func TSDBStatus(ctx context.Context, qt *querytracer.Tracer, denyPartialResponse
 				sn.tsdbStatusErrors.Inc()
 				err = fmt.Errorf("cannot obtain tsdb status from vmstorage %s: %w", sn.connPool.Addr(), err)
 			}
-			return &nodeResult{
+			return &tsdbStatusResult{
+				group:  sn.group,
 				status: status,
 				err:    err,
 			}
 		})
 	})
 
-	// Collect results.
+	return snr.collectTSDBStatuses(topN, *dedupTSDBStatus)
+}
+
+type tsdbStatusResult struct {
+	group  *storageNodesGroup
+	status *storage.TSDBStatus
+	err    error
+}
+
+func (snr *storageNodesRequest) collectTSDBStatuses(topN int, dedup bool) (*storage.TSDBStatus, bool, error) {
+	seen := make(map[*storageNodesGroup]bool)
 	var statuses []*storage.TSDBStatus
 	isPartial, err := snr.collectResults(partialTSDBStatusResults, func(result any) error {
-		for _, cr := range result.([]any) {
-			nr := cr.(*nodeResult)
+		results := result.([]any)
+		if dedup && len(results) > 0 {
+			g := results[0].(*tsdbStatusResult).group
+			if g.name != "" && g.nodesCount > 1 && g.replicationFactor == g.nodesCount {
+				// Validate every tenant before selecting a replica. Report errors even
+				// from redundant nodes so collectResults retains its error semantics.
+				for _, cr := range results {
+					if err := cr.(*tsdbStatusResult).err; err != nil {
+						return err
+					}
+				}
+				if seen[g] {
+					return nil
+				}
+				seen[g] = true
+			}
+		}
+		for _, cr := range results {
+			nr := cr.(*tsdbStatusResult)
 			if nr.err != nil {
 				return nr.err
 			}
