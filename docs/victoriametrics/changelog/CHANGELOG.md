@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): add the opt-in flag `-search.dedupTSDBStatus` to count one replica per fully replicated [vmstorage group](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#vmstorage-groups-at-vmselect) for `/api/v1/status/tsdb`, the endpoint used by Cardinality Explorer. See [issue #12206](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12206).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Release candidate
