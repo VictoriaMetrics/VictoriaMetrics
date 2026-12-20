@@ -515,12 +515,16 @@ URLs for scrape targets are composed of the following parts:
     or by updating/setting the corresponding `__param_*` labels during
     relabeling.
 - Unix domain socket path (e.g. `/var/run/node_exporter.sock`) can be configured during target relabeling via a special label - `__unix_socket__`. If this label is set, `vmagent` tunnels the scrape request through the specified Unix domain socket instead of connecting to a TCP socket. The `__address__` label is still used to populate the `instance` label and construct the HTTP request URL, but the actual network connection goes through the Unix socket. See [Scraping targets via unix sockets](https://docs.victoriametrics.com/victoriametrics/vmagent/#scraping-targets-via-unix-sockets).
+- HTTP basic auth credentials can be configured during target relabeling via special labels - `__basic_auth_username__` and `__basic_auth_password__` (or their file-based variants `__basic_auth_username_file__` and `__basic_auth_password_file__`, which behave like [username_file and password_file](https://docs.victoriametrics.com/victoriametrics/sd_configs/#http-api-client-options)). This makes it possible to scrape targets requiring different credentials within a single scrape job, for example when the credentials are provided per target by `file_sd_configs` or by relabeling rules. If the `scrape_config` already sets the `Authorization` header (via `authorization`, `basic_auth`, `bearer_token` or `oauth2` options), then the `__basic_auth_*` labels are ignored for such targets. These labels are removed from the final label set after relabeling, so the credentials are never exposed in the scraped metrics. See [Per-target basic auth](https://docs.victoriametrics.com/victoriametrics/vmagent/#per-target-basic-auth).
+- HTTP basic auth credentials embedded into the `__address__` label in the form `http://user:pass@host/metrics` are automatically extracted and converted to the `Authorization: Basic ...` header, so they do not leak into the `instance` label, into the scrape URL and into error messages. Such credentials have the lowest priority: they are used only if the `scrape_config` does not set the `Authorization` header and the target has no `__basic_auth_*` labels. See [Per-target basic auth](https://docs.victoriametrics.com/victoriametrics/vmagent/#per-target-basic-auth).
 
 The resulting scrape URL looks like the following:
 
 ```go
 <__scheme__> + "://" + <__address__> + <__metrics_path__> + <"?" + query_args_from_param_labels>
 ```
+
+Please note that credentials in `__address__` (in the form `user:pass@host`) are removed from the resulting scrape URL and are used only for constructing the `Authorization` header.
 
 Given the scrape URL construction rules above, the following config discovers
 pod targets in

@@ -9,7 +9,13 @@ import (
 )
 
 // GetScrapeURL makes scrape url and __address_ labels for the given labels and extraParams.
-func GetScrapeURL(labels *promutil.Labels, extraParams map[string][]string) (string, string) {
+//
+// The returned userInfo contains optional `user[:pass]` credentials extracted from __address__,
+// which are stripped from scrapeURL and address, so they do not leak into the `instance` label,
+// into the `/targets` page and into scrape error messages.
+// The caller is responsible for converting userInfo into the Authorization header.
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9733
+func GetScrapeURL(labels *promutil.Labels, extraParams map[string][]string) (string, string, string) {
 	// See https://www.robustperception.io/life-of-a-label
 	scheme := labels.Get("__scheme__")
 	if len(scheme) == 0 {
@@ -21,7 +27,7 @@ func GetScrapeURL(labels *promutil.Labels, extraParams map[string][]string) (str
 	}
 	address := labels.Get("__address__")
 	if len(address) == 0 {
-		return "", ""
+		return "", "", ""
 	}
 	// Usability extension to Prometheus behavior: extract optional scheme and metricsPath from __address__.
 	// Prometheus silently drops targets with __address__ containing scheme or metricsPath
@@ -36,6 +42,16 @@ func GetScrapeURL(labels *promutil.Labels, extraParams map[string][]string) (str
 	if n := strings.IndexByte(address, '/'); n >= 0 {
 		metricsPath = address[n:]
 		address = address[:n]
+	}
+
+	// Extract optional `user[:pass]@` credentials from __address__ instead of passing them
+	// through to the scrape URL, so credentials do not leak into the `instance` label and
+	// into error messages. The caller converts the returned userInfo into
+	// an Authorization header. See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9733
+	var userInfo string
+	if n := strings.LastIndexByte(address, '@'); n > 0 {
+		userInfo = parseUserInfoString(address[:n])
+		address = address[n+1:]
 	}
 
 	// If port is missing, typically it should be 80/443. This WAS written in a label and used as scrapeURL.
@@ -58,7 +74,31 @@ func GetScrapeURL(labels *promutil.Labels, extraParams map[string][]string) (str
 	}
 	paramsStr := url.Values(params).Encode()
 	scrapeURL := buildScrapeURL(scheme, address, metricsPath, optionalQuestion, paramsStr)
-	return scrapeURL, addressMustWithPort
+	return scrapeURL, addressMustWithPort, userInfo
+}
+
+// parseUserInfoString parses `user[:pass]` credentials extracted from __address__
+// and returns them in the decoded `user:pass` form, which is ready for
+// HTTP basic auth. It applies the same percent-decoding as net/url applies to URL userinfo,
+// so `+` is preserved as is (unlike url.QueryUnescape, which converts it to a space).
+// If decoding fails, the raw value is used.
+func parseUserInfoString(s string) string {
+	if n := strings.IndexByte(s, ':'); n >= 0 {
+		username, err := url.PathUnescape(s[:n])
+		if err != nil {
+			username = s[:n]
+		}
+		password, err := url.PathUnescape(s[n+1:])
+		if err != nil {
+			password = s[n+1:]
+		}
+		return username + ":" + password
+	}
+	username, err := url.PathUnescape(s)
+	if err != nil {
+		username = s
+	}
+	return username
 }
 
 func getParamsFromLabels(labels *promutil.Labels, extraParams map[string][]string) map[string][]string {

@@ -1059,6 +1059,57 @@ scrape_configs:
 The connection goes through the socket, while `__address__` is still used for the scrape URL and the `instance` label.
 `proxy_url` cannot be used for such targets.
 
+## Per-target basic auth
+
+`vmagent` can scrape targets requiring HTTP basic auth with different credentials within a single scrape job.
+The credentials can be set on a per-target basis with the `__basic_auth_username__` and `__basic_auth_password__` labels
+(or with their file-based variants `__basic_auth_username_file__` and `__basic_auth_password_file__`,
+which behave like [username_file and password_file](https://docs.victoriametrics.com/victoriametrics/sd_configs/#http-api-client-options)):
+
+```yaml
+scrape_configs:
+- job_name: jmx
+  file_sd_configs:
+  - files:
+    - targets.yml
+```
+
+with the following `targets.yml`:
+
+```yaml
+- targets:
+    - example01.com:7071
+  labels:
+    env: load
+    __basic_auth_username__: user1
+    __basic_auth_password__: pass1
+- targets:
+    - example02.com:7071
+  labels:
+    env: load
+    __basic_auth_username__: user2
+    __basic_auth_password__: pass2
+```
+
+The labels can be set in `static_configs`, in service discovery configs or via target relabeling,
+and they are removed from the final label set after relabeling, so the credentials
+are never exposed in the scraped metrics, in the `instance` label, at the `/targets` page
+or in scrape error messages. The `__basic_auth_password__` value and the password in `user:pass@host` credentials
+are also masked in the discovered labels shown at the `/service-discovery` page and in logs.
+
+The `tls_config` and `headers` options from the `scrape_config` continue to apply to targets with per-target credentials.
+
+If the `scrape_config` already sets the `Authorization` header (via the `authorization`, `basic_auth`,
+`bearer_token` or `oauth2` options), then the `__basic_auth_*` labels are ignored for such targets.
+
+Credentials embedded in the target address in the form `http://user:pass@host/metrics` keep working
+and are automatically converted to the `Authorization: Basic ...` header, but they are removed from the scrape URL,
+from the `instance` label and from error messages, so they no longer leak into the scraped data.
+Such credentials have the lowest priority: they are used only when neither the `scrape_config`
+nor the `__basic_auth_*` labels configure the credentials for the target.
+Special chars in `user` and `pass` (such as `/`, `@` or `%`) must be percent-encoded.
+See [these docs](https://docs.victoriametrics.com/victoriametrics/relabeling/#special-labels) for details.
+
 ## On-disk persistence
 
 `vmagent` stores pending data that cannot be sent to the configured remote storage systems in a timely manner.

@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/) and [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/): support per-target HTTP basic auth credentials via `__basic_auth_username__` and `__basic_auth_password__` labels (with optional file-based variants `__basic_auth_username_file__` and `__basic_auth_password_file__`), which can be set in `static_configs`, in service discovery configs or via target relabeling. This makes it possible to scrape targets requiring different credentials within a single scrape job. Also, credentials embedded in the target address in the form `http://user:pass@host/metrics` are now automatically converted to the `Authorization: Basic ...` header and are removed from the scrape URL, from the `instance` label and from scrape error messages, so they no longer leak into the scraped data. The passwords are also masked in the discovered labels shown at `/service-discovery` page and in logs. See [per-target basic auth](https://docs.victoriametrics.com/victoriametrics/vmagent/#per-target-basic-auth) and [#9733](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9733).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Release candidate

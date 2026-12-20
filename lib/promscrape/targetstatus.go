@@ -761,7 +761,7 @@ func newCompressedLabels(src *promutil.Labels) *compressedLabels {
 		escapeBuf = quicktemplate.AppendJSONString(escapeBuf[:0], label.Name, true)
 		bb.Write(escapeBuf)   //nolint:errcheck
 		bb.Write([]byte(`:`)) //nolint:errcheck
-		escapeBuf = quicktemplate.AppendJSONString(escapeBuf[:0], label.Value, true)
+		escapeBuf = quicktemplate.AppendJSONString(escapeBuf[:0], maskSecretLabelValue(label.Name, label.Value), true)
 		bb.Write(escapeBuf) //nolint:errcheck
 		if i+1 < len(srcLabels) {
 			bb.Write([]byte(`,`)) //nolint:errcheck
@@ -779,7 +779,7 @@ func newCompressedLabels(src *promutil.Labels) *compressedLabels {
 		hashKey: h,
 		data:    dst,
 	}
-	addressLabelValue := src.Get("__address__")
+	addressLabelValue := maskSecretLabelValue("__address__", src.Get("__address__"))
 	jobLabelValue := src.Get("job")
 	addressLen := len(addressLabelValue)
 	jobLen := len(jobLabelValue)
@@ -796,6 +796,55 @@ func newCompressedLabels(src *promutil.Labels) *compressedLabels {
 	cls.targetID = bytesutil.ToUnsafeString(packedBuf[addressLen+jobLen:])
 
 	return cls
+}
+
+// maskSecretLabelValue hides secrets in the label value, which is going to be shown to users
+// at /targets, /service-discovery and relabel debug pages or written to logs.
+//
+// The secrets are the value of __basic_auth_password__ label and the password
+// in `user:password@host` credentials at __address__ label.
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9733
+func maskSecretLabelValue(name, value string) string {
+	switch name {
+	case "__basic_auth_password__":
+		if value == "" {
+			return value
+		}
+		return secretLabelValueMask
+	case "__address__":
+		return maskAddressPassword(value)
+	}
+	return value
+}
+
+const secretLabelValueMask = "<secret>"
+
+// maskAddressPassword replaces the password in `[scheme://]user:password@host[/path]` with secretLabelValueMask.
+//
+// The address is split in the same way as promrelabel.GetScrapeURL does.
+func maskAddressPassword(address string) string {
+	prefix := ""
+	rest := address
+	if strings.HasPrefix(rest, "http://") {
+		prefix, rest = rest[:len("http://")], rest[len("http://"):]
+	} else if strings.HasPrefix(rest, "https://") {
+		prefix, rest = rest[:len("https://")], rest[len("https://"):]
+	}
+	authority, suffix := rest, ""
+	if n := strings.IndexByte(rest, '/'); n >= 0 {
+		authority, suffix = rest[:n], rest[n:]
+	}
+	at := strings.LastIndexByte(authority, '@')
+	if at <= 0 {
+		return address
+	}
+	userInfo := authority[:at]
+	colon := strings.IndexByte(userInfo, ':')
+	if colon < 0 {
+		// There is no password - only the username, which isn't a secret.
+		return address
+	}
+	return prefix + userInfo[:colon+1] + secretLabelValueMask + authority[at:] + suffix
 }
 
 // appendHex16 is an equvialent for fmt.Sprintf("%016x", uintptr(unsafe.Pointer(cls)))

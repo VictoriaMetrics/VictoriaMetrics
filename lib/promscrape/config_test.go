@@ -1,7 +1,10 @@
 package promscrape
 
 import (
+	"encoding/base64"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -1852,4 +1855,401 @@ scrape_configs:
 
 	f("__scrape_interval__", "0s")
 	f("__scrape_interval__", "-1m")
+}
+
+// getTargetAuthConfig tests for per-target credentials.
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9733
+func TestGetTargetAuthConfigFromLabels(t *testing.T) {
+	f := func(labelsStr, expectedAuthHeader string) {
+		t.Helper()
+		labels := promutil.MustNewLabelsFromString(labelsStr)
+		swc := &scrapeWorkConfig{
+			jobName: "test-job",
+			baseDir: ".",
+		}
+		ac, err := swc.getTargetAuthConfig(labels, "host:1234", "")
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		if expectedAuthHeader == "" {
+			if ac != nil && ac.HasAuthHeader() {
+				t.Fatalf("unexpected auth header for labels %s", labelsStr)
+			}
+			return
+		}
+		if ac == nil || !ac.HasAuthHeader() {
+			t.Fatalf("expecting auth header %q for labels %s; got none", expectedAuthHeader, labelsStr)
+		}
+		ah, err := ac.GetAuthHeader()
+		if err != nil {
+			t.Fatalf("unexpected error when obtaining auth header: %s", err)
+		}
+		if ah != expectedAuthHeader {
+			t.Fatalf("unexpected auth header for labels %s; got %q; want %q", labelsStr, ah, expectedAuthHeader)
+		}
+	}
+
+	f(`{}`, "")
+	f(`{some="label"}`, "")
+
+	// __basic_auth_username__ + __basic_auth_password__
+	expected := "Basic " + base64StdEncoding("user:passw0rd-XyZ")
+	f(`{__basic_auth_username__="user",__basic_auth_password__="passw0rd-XyZ"}`, expected)
+
+	// password-only basic auth
+	expected = "Basic " + base64StdEncoding(":passw0rd-XyZ")
+	f(`{__basic_auth_password__="passw0rd-XyZ"}`, expected)
+
+	// username-only basic auth
+	expected = "Basic " + base64StdEncoding("user:")
+	f(`{__basic_auth_username__="user"}`, expected)
+}
+
+func TestGetTargetAuthConfigFromUserInfo(t *testing.T) {
+	f := func(userInfo, expectedAuthHeader string) {
+		t.Helper()
+		labels := promutil.MustNewLabelsFromString("{}")
+		swc := &scrapeWorkConfig{
+			jobName: "test-job",
+			baseDir: ".",
+		}
+		ac, err := swc.getTargetAuthConfig(labels, "host:1234", userInfo)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		if expectedAuthHeader == "" {
+			if ac != nil && ac.HasAuthHeader() {
+				t.Fatalf("unexpected auth header for userInfo %q", userInfo)
+			}
+			return
+		}
+		if ac == nil || !ac.HasAuthHeader() {
+			t.Fatalf("expecting auth header %q for userInfo %q; got none", expectedAuthHeader, userInfo)
+		}
+		ah, err := ac.GetAuthHeader()
+		if err != nil {
+			t.Fatalf("unexpected error when obtaining auth header: %s", err)
+		}
+		if ah != expectedAuthHeader {
+			t.Fatalf("unexpected auth header for userInfo %q; got %q; want %q", userInfo, ah, expectedAuthHeader)
+		}
+	}
+
+	f("", "")
+	f("user:passw0rd-XyZ", "Basic "+base64StdEncoding("user:passw0rd-XyZ"))
+	f("user", "Basic "+base64StdEncoding("user:"))
+}
+
+func TestGetTargetAuthConfigConflicts(t *testing.T) {
+	f := func(labelsStr string) {
+		t.Helper()
+		labels := promutil.MustNewLabelsFromString(labelsStr)
+		swc := &scrapeWorkConfig{
+			jobName: "test-job",
+			baseDir: ".",
+		}
+		ac, err := swc.getTargetAuthConfig(labels, "host:1234", "")
+		if err == nil {
+			t.Fatalf("expecting error for labels %s", labelsStr)
+		}
+		if ac != nil {
+			t.Fatalf("expecting nil auth config for labels %s", labelsStr)
+		}
+	}
+
+	// both username and username_file are set
+	f(`{__basic_auth_username__="user",__basic_auth_username_file__="file"}`)
+	// both password and password_file are set
+	f(`{__basic_auth_password__="pass",__basic_auth_password_file__="file"}`)
+}
+
+func TestGetTargetAuthConfigPrecedence(t *testing.T) {
+	// The auth config from scrape_config wins over __basic_auth_* labels.
+	jobCfg := &promauth.BasicAuthConfig{
+		Username: "jobuser",
+		Password: promauth.NewSecret("jobpass"),
+	}
+	jobAC, err := jobCfg.NewConfig(".")
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	labels := promutil.MustNewLabelsFromString(`{__basic_auth_username__="user",__basic_auth_password__="pass"}`)
+	swc := &scrapeWorkConfig{
+		jobName:    "test-job",
+		baseDir:    ".",
+		authConfig: jobAC,
+	}
+	ac, err := swc.getTargetAuthConfig(labels, "host:1234", "urluser:urlpass")
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	ah, err := ac.GetAuthHeader()
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	expected := "Basic " + base64StdEncoding("jobuser:jobpass")
+	if ah != expected {
+		t.Fatalf("unexpected auth header; got %q; want %q", ah, expected)
+	}
+
+	// URL userinfo credentials are used only when no other credentials are set.
+	labels = promutil.MustNewLabelsFromString(`{}`)
+	swc.authConfig = nil
+	ac, err = swc.getTargetAuthConfig(labels, "host:1234", "urluser:urlpass")
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	ah, err = ac.GetAuthHeader()
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	expected = "Basic " + base64StdEncoding("urluser:urlpass")
+	if ah != expected {
+		t.Fatalf("unexpected auth header; got %q; want %q", ah, expected)
+	}
+
+	// __basic_auth_* labels win over URL userinfo credentials.
+	labels = promutil.MustNewLabelsFromString(`{__basic_auth_username__="user",__basic_auth_password__="pass"}`)
+	ac, err = swc.getTargetAuthConfig(labels, "host:1234", "urluser:urlpass")
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	ah, err = ac.GetAuthHeader()
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	expected = "Basic " + base64StdEncoding("user:pass")
+	if ah != expected {
+		t.Fatalf("unexpected auth header; got %q; want %q", ah, expected)
+	}
+}
+
+func TestGetTargetAuthConfigFromFileLabels(t *testing.T) {
+	// __basic_auth_password_file__
+	passwordFile := filepath.Join(t.TempDir(), "password.txt")
+	if err := os.WriteFile(passwordFile, []byte("filepass\n"), 0666); err != nil {
+		t.Fatalf("cannot write password file: %s", err)
+	}
+	labels := promutil.MustNewLabelsFromString(fmt.Sprintf(`{__basic_auth_username__="user",__basic_auth_password_file__=%q}`, passwordFile))
+	swc := &scrapeWorkConfig{
+		jobName: "test-job",
+		baseDir: ".",
+	}
+	ac, err := swc.getTargetAuthConfig(labels, "host:1234", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	ah, err := ac.GetAuthHeader()
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	expected := "Basic " + base64StdEncoding("user:filepass")
+	if ah != expected {
+		t.Fatalf("unexpected auth header; got %q; want %q", ah, expected)
+	}
+}
+
+// base64StdEncoding is a test helper for building expected basic auth headers.
+func base64StdEncoding(s string) string {
+	return base64.StdEncoding.EncodeToString([]byte(s))
+}
+
+// TestScrapeWorkInstanceWithoutUserInfo verifies that credentials embedded in __address__
+// do not leak into the `instance` label and into the scrape URL.
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9733
+func TestScrapeWorkInstanceWithoutUserInfo(t *testing.T) {
+	data := `
+scrape_configs:
+- job_name: abc
+  static_configs:
+  - targets:
+    - 'user:pass@host1:1234'
+    - 'http://user2:pass2@host2/metric/path'
+`
+	var cfg Config
+	if err := cfg.parseData([]byte(data), "sss"); err != nil {
+		t.Fatalf("cannot parse data: %s", err)
+	}
+	sws := cfg.getStaticScrapeWork()
+	if len(sws) != 2 {
+		t.Fatalf("unexpected number of scrape works; got %d; want 2", len(sws))
+	}
+	sw1 := sws[0]
+	if sw1.ScrapeURL != "http://host1:1234/metrics" {
+		t.Fatalf("unexpected scrapeURL; got %q; want %q", sw1.ScrapeURL, "http://host1:1234/metrics")
+	}
+	if instance := sw1.Labels.Get("instance"); instance != "host1:1234" {
+		t.Fatalf("unexpected instance label; got %q; want %q", instance, "host1:1234")
+	}
+	ah, err := sw1.AuthConfig.GetAuthHeader()
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	expectedAH := "Basic " + base64StdEncoding("user:pass")
+	if ah != expectedAH {
+		t.Fatalf("unexpected auth header; got %q; want %q", ah, expectedAH)
+	}
+
+	sw2 := sws[1]
+	if sw2.ScrapeURL != "http://host2/metric/path" {
+		t.Fatalf("unexpected scrapeURL; got %q; want %q", sw2.ScrapeURL, "http://host2/metric/path")
+	}
+	if instance := sw2.Labels.Get("instance"); instance != "host2:80" {
+		t.Fatalf("unexpected instance label; got %q; want %q", instance, "host2:80")
+	}
+	ah, err = sw2.AuthConfig.GetAuthHeader()
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	expectedAH = "Basic " + base64StdEncoding("user2:pass2")
+	if ah != expectedAH {
+		t.Fatalf("unexpected auth header; got %q; want %q", ah, expectedAH)
+	}
+}
+
+// TestScrapeWorkPerTargetBasicAuthLabels verifies per-target credentials for file_sd targets.
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9733
+func TestScrapeWorkPerTargetBasicAuthLabels(t *testing.T) {
+	data := `
+scrape_configs:
+- job_name: abc
+  file_sd_configs:
+  - files: ["testdata/per_target_auth.yml"]
+`
+	var cfg Config
+	if err := cfg.parseData([]byte(data), "sss"); err != nil {
+		t.Fatalf("cannot parse data: %s", err)
+	}
+	sws := cfg.getFileSDScrapeWork(nil)
+	if len(sws) != 2 {
+		t.Fatalf("unexpected number of scrape works; got %d; want 2", len(sws))
+	}
+	for _, sw := range sws {
+		if sw.ScrapeURL != "http://host1/metrics" && sw.ScrapeURL != "http://host2/metrics" {
+			t.Fatalf("unexpected scrapeURL %q", sw.ScrapeURL)
+		}
+		instance := sw.Labels.Get("instance")
+		if instance != "host1:80" && instance != "host2:80" {
+			t.Fatalf("unexpected instance label %q", instance)
+		}
+		ah, err := sw.AuthConfig.GetAuthHeader()
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		var expectedUser string
+		switch instance {
+		case "host1:80":
+			expectedUser = "user1:pass-user1"
+		case "host2:80":
+			expectedUser = "user2:pass-user2"
+		default:
+			t.Fatalf("unexpected instance %q", instance)
+		}
+		expectedAH := "Basic " + base64StdEncoding(expectedUser)
+		if ah != expectedAH {
+			t.Fatalf("unexpected auth header for instance %q; got %q; want %q", instance, ah, expectedAH)
+		}
+	}
+}
+
+// TestGetTargetAuthConfigKeepsJobHTTPClientOptions verifies that tls_config and headers
+// from scrape_config are preserved when per-target credentials are used.
+func TestGetTargetAuthConfigKeepsJobHTTPClientOptions(t *testing.T) {
+	data := `
+scrape_configs:
+- job_name: abc
+  scheme: https
+  tls_config:
+    insecure_skip_verify: true
+    server_name: foo.bar
+  headers: ["X-Custom: foo"]
+  static_configs:
+  - targets: ['host1:1234']
+    labels:
+      __basic_auth_username__: user
+      __basic_auth_password__: pass
+  - targets: ['user2:pass2@host2:1234']
+`
+	var cfg Config
+	if err := cfg.parseData([]byte(data), "sss"); err != nil {
+		t.Fatalf("cannot parse data: %s", err)
+	}
+	sws := cfg.getStaticScrapeWork()
+	if len(sws) != 2 {
+		t.Fatalf("unexpected number of scrape works; got %d; want 2", len(sws))
+	}
+	for _, sw := range sws {
+		s := sw.AuthConfig.String()
+		for _, want := range []string{"TLSServerName=foo.bar", "TLSInsecureSkipVerify=true"} {
+			if !strings.Contains(s, want) {
+				t.Fatalf("missing %q in auth config %q for %q", want, s, sw.ScrapeURL)
+			}
+		}
+		if len(sw.AuthConfig.GetHTTPHeadersNoAuth()) == 0 {
+			t.Fatalf("custom headers are lost for %q", sw.ScrapeURL)
+		}
+		if !sw.AuthConfig.HasAuthHeader() {
+			t.Fatalf("missing auth header for %q", sw.ScrapeURL)
+		}
+	}
+}
+
+// TestOriginalLabelsDoNotExposeSecrets verifies that secrets are masked in the original labels,
+// which are shown at /service-discovery, /targets and relabel debug pages and are written to logs.
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9733
+func TestOriginalLabelsDoNotExposeSecrets(t *testing.T) {
+	data := `
+scrape_configs:
+- job_name: abc
+  static_configs:
+  - targets: ['http://u:secretpw@host1:1234/path', 'u2:secretpw@host2']
+    labels:
+      __basic_auth_username__: user1
+      __basic_auth_password__: topsecret
+`
+	var cfg Config
+	if err := cfg.parseData([]byte(data), "sss"); err != nil {
+		t.Fatalf("cannot parse data: %s", err)
+	}
+	sws := cfg.getStaticScrapeWork()
+	if len(sws) != 2 {
+		t.Fatalf("unexpected number of scrape works; got %d; want 2", len(sws))
+	}
+	for _, sw := range sws {
+		s := sw.OriginalLabels.labelsString()
+		if strings.Contains(s, "secretpw") || strings.Contains(s, "topsecret") {
+			t.Fatalf("original labels expose secrets: %s", s)
+		}
+		if !strings.Contains(s, `__basic_auth_password__="<secret>"`) || !strings.Contains(s, `__basic_auth_username__="user1"`) {
+			t.Fatalf("unexpected original labels: %s", s)
+		}
+		var b strings.Builder
+		sw.OriginalLabels.writeJSON(&b)
+		if strings.Contains(b.String(), "secretpw") || strings.Contains(b.String(), "topsecret") {
+			t.Fatalf("original labels JSON expose secrets: %s", b.String())
+		}
+		if a := sw.OriginalLabels.getAddress(); strings.Contains(a, "secretpw") {
+			t.Fatalf("address exposes secret: %s", a)
+		}
+	}
+}
+
+func TestMaskAddressPassword(t *testing.T) {
+	f := func(address, expected string) {
+		t.Helper()
+		if got := maskAddressPassword(address); got != expected {
+			t.Fatalf("unexpected result for %q; got %q; want %q", address, got, expected)
+		}
+	}
+	f("", "")
+	f("host", "host")
+	f("host:1234", "host:1234")
+	f("http://host:1234/path", "http://host:1234/path")
+	f("user@host", "user@host")
+	f("user:pass@host", "user:<secret>@host")
+	f("http://user:pass@host:1234", "http://user:<secret>@host:1234")
+	f("https://user:p:ss@host/metrics?a=b@c", "https://user:<secret>@host/metrics?a=b@c")
+	f("user:p%40ss@host", "user:<secret>@host")
+	// '@' in the path isn't a part of credentials
+	f("host/path@x:y", "host/path@x:y")
 }
