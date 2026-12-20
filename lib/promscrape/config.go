@@ -1033,6 +1033,8 @@ func getScrapeWorkConfig(sc *ScrapeConfig, baseDir string, globalCfg *GlobalConf
 		proxyURL:             sc.ProxyURL,
 		proxyAuthConfig:      proxyAC,
 		authConfig:           ac,
+		httpClientConfig:     sc.HTTPClientConfig,
+		baseDir:              baseDir,
 		honorLabels:          honorLabels,
 		honorTimestamps:      honorTimestamps,
 		denyRedirects:        denyRedirects,
@@ -1065,6 +1067,8 @@ type scrapeWorkConfig struct {
 	proxyURL             *proxy.URL
 	proxyAuthConfig      *promauth.Config
 	authConfig           *promauth.Config
+	httpClientConfig     promauth.HTTPClientConfig
+	baseDir              string
 	honorLabels          bool
 	honorTimestamps      bool
 	denyRedirects        bool
@@ -1270,7 +1274,7 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 			return nil, nil
 		}
 	}
-	scrapeURL, address := promrelabel.GetScrapeURL(labels, swc.params)
+	scrapeURL, address, userInfo := promrelabel.GetScrapeURL(labels, swc.params)
 	if scrapeURL == "" {
 		// Drop target without URL.
 		droppedTargetsMap.Register(originalLabels, swc.relabelConfigs, targetDropReasonMissingScrapeURL, nil)
@@ -1278,6 +1282,13 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 	}
 	if _, err := url.Parse(scrapeURL); err != nil {
 		return nil, fmt.Errorf("invalid target url=%q for job=%q: %w", scrapeURL, swc.jobName, err)
+	}
+
+	// Build per-target auth config from __basic_auth_* labels.
+	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9733
+	authConfig, err := swc.getTargetAuthConfig(labels, address, userInfo)
+	if err != nil {
+		return nil, err
 	}
 
 	var at *auth.Token
@@ -1419,7 +1430,7 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 		ExternalLabels:       swc.externalLabels,
 		ProxyURL:             swc.proxyURL,
 		ProxyAuthConfig:      swc.proxyAuthConfig,
-		AuthConfig:           swc.authConfig,
+		AuthConfig:           authConfig,
 		RelabelConfigs:       swc.relabelConfigs,
 		MetricRelabelConfigs: swc.metricRelabelConfigs,
 		DisableCompression:   swc.disableCompression,
@@ -1437,6 +1448,72 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 		jobNameOriginal: swc.jobName,
 	}
 	return sw, nil
+}
+
+// getTargetAuthConfig returns the auth config for an individual target.
+//
+// The following precedence is used:
+//
+//  1. the auth config from scrape_config (authorization, basic_auth, bearer_token, oauth2) - the highest priority;
+//  2. __basic_auth_username__ / __basic_auth_password__ labels set on the target
+//     (with the optional __basic_auth_username_file__ / __basic_auth_password_file__ file-based variants),
+//     which override scrape_config's basic_auth for this target;
+//  3. `user[:pass]@` credentials embedded in __address__ - the lowest priority.
+//
+// Credentials from 2 and 3 are removed from the resulting labels and are never exposed
+// in the `instance` label, in the `/targets` page or in scrape error messages.
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9733
+func (swc *scrapeWorkConfig) getTargetAuthConfig(labels *promutil.Labels, address, userInfo string) (*promauth.Config, error) {
+	username := labels.Get("__basic_auth_username__")
+	usernameFile := labels.Get("__basic_auth_username_file__")
+	password := labels.Get("__basic_auth_password__")
+	passwordFile := labels.Get("__basic_auth_password_file__")
+
+	// Convert `user[:pass]` credentials from __address__ into basic auth credentials.
+	if userInfo != "" && username == "" && usernameFile == "" && password == "" && passwordFile == "" {
+		if n := strings.IndexByte(userInfo, ':'); n >= 0 {
+			username = userInfo[:n]
+			password = userInfo[n+1:]
+		} else {
+			username = userInfo
+		}
+	}
+
+	if username == "" && usernameFile == "" && password == "" && passwordFile == "" {
+		// No per-target credentials - use the auth config from scrape_config.
+		return swc.authConfig, nil
+	}
+
+	if swc.authConfig != nil && swc.authConfig.HasAuthHeader() {
+		// The scrape_config already defines the Authorization header - it wins
+		// over per-target basic auth labels in the same way as authorization
+		// wins over basic_auth inside a single scrape_config.
+		logger.Warnf("job %q: ignoring __basic_auth_* labels for target %q, since the job config already sets the Authorization header; "+
+			"see https://docs.victoriametrics.com/victoriametrics/sd_configs/#http-api-client-options", swc.jobName, address)
+		return swc.authConfig, nil
+	}
+
+	if username != "" && usernameFile != "" {
+		return nil, fmt.Errorf("cannot use both __basic_auth_username__ and __basic_auth_username_file__ labels for target %q in job %q", address, swc.jobName)
+	}
+	if password != "" && passwordFile != "" {
+		return nil, fmt.Errorf("cannot use both __basic_auth_password__ and __basic_auth_password_file__ labels for target %q in job %q", address, swc.jobName)
+	}
+	// Build the per-target config from the job's HTTP client config, so TLS settings
+	// and custom headers from the scrape_config are preserved. The job config has no
+	// Authorization header at this point, so BasicAuth is the only auth option set.
+	hcc := swc.httpClientConfig
+	hcc.BasicAuth = &promauth.BasicAuthConfig{
+		Username:     username,
+		UsernameFile: usernameFile,
+		Password:     promauth.NewSecret(password),
+		PasswordFile: passwordFile,
+	}
+	ac, err := hcc.NewConfig(swc.baseDir)
+	if err != nil {
+		return nil, fmt.Errorf("cannot build basic auth config from __basic_auth_* labels for target %q in job %q: %w", address, swc.jobName, err)
+	}
+	return ac, nil
 }
 
 func mergeLabels(dst *promutil.Labels, swc *scrapeWorkConfig, target string, extraLabels, metaLabels *promutil.Labels) {

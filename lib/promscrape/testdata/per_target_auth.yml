@@ -1,0 +1,10 @@
+- targets:
+    - host1
+  labels:
+    __basic_auth_username__: user1
+    __basic_auth_password__: pass-user1
+- targets:
+    - host2
+  labels:
+    __basic_auth_username__: user2
+    __basic_auth_password__: pass-user2

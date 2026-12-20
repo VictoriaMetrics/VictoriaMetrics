@@ -412,6 +412,12 @@ func (ac *Config) GetAuthHeader() (string, error) {
 	return "", nil
 }
 
+// HasAuthHeader returns whether ac is configured with an Authorization header
+// (authorization, basic_auth, bearer token or oauth2).
+func (ac *Config) HasAuthHeader() bool {
+	return ac.getAuthHeaderCached != nil
+}
+
 // GetHTTPHeadersNoAuth returns http formatted headers without Authorization header
 func (ac *Config) GetHTTPHeadersNoAuth() http.Header {
 	if len(ac.headers) == 0 {

@@ -83,7 +83,9 @@ func newDebugRelabelSteps(pcs *ParsedConfigs, labels *promutil.Labels, isTargetR
 		}
 
 		// Generate targetURL
-		targetURL, _ = GetScrapeURL(labels, nil)
+		// The returned userInfo is intentionally dropped, so the debug page does not
+		// expose credentials embedded in __address__. See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9733
+		targetURL, _, _ = GetScrapeURL(labels, nil)
 
 		// Remove labels with __ prefix
 		inStr := outStr
