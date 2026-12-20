@@ -513,6 +513,7 @@ again:
 		if err := q.skipBrokenChunkFile(); err != nil {
 			return dst[:dstLen], err
 		}
+		dst = dst[:dstLen]
 		goto again
 	}
 	q.blocksRead.Inc()
