@@ -26,7 +26,7 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
-* BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/): properly forward the first valid block after skipping a truncated chunk of the persistent queue. Previously bytes from the incomplete read could be prepended to the block, which could result in rejected requests and dropped samples. See [#12215](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12215).
+* BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/): fix potential data loss when recovering from a corrupted on-disk queue. Previously, `vmagent` could send malformed requests to remote storage in this situation, resulting in dropped valid samples. See [#12215](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12215).
 
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
