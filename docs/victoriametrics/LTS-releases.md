@@ -28,5 +28,5 @@ to [the latest available releases](https://docs.victoriametrics.com/victoriametr
 
 ## Currently supported LTS release lines
 
-- v1.148.x - the latest one is [v1.148.11 LTS release](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.148.11)
-- v1.136.x - the latest one is [v1.136.25 LTS release](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.136.25)
+- v1.148.x - the latest one is [v1.148.12 LTS release](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.148.12)
+- v1.136.x - the latest one is [v1.136.26 LTS release](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.136.26)
