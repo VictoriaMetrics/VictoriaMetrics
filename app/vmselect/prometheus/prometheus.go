@@ -51,9 +51,9 @@ var (
 	maxStepForPointsAdjustment = flag.Duration("search.maxStepForPointsAdjustment", time.Minute, "The maximum step when /api/v1/query_range handler adjusts "+
 		"points with timestamps closer than -search.latencyOffset to the current time. The adjustment is needed because such points may contain incomplete data")
 	maxFederateSeries = flag.Int("search.maxFederateSeries", 1e6, "The maximum number of unique time series the storage can return for a request to the /federate API. "+
-		"In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value `-search.maxUniqueTimeseries` on vmstorage or vmsingle side. This option allows limiting memory usage")
+		"In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on vmstorage or vmsingle side. This option allows limiting memory usage")
 	maxExportSeries = flag.Int("search.maxExportSeries", 10e6, "The maximum number of unique time series the storage can return for a request to the /api/v1/export* APIs. "+
-		"In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value `-search.maxUniqueTimeseries` on vmstorage or vmsingle side. This option allows limiting memory usage")
+		"In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on vmstorage or vmsingle side. This option allows limiting memory usage")
 	maxTSDBStatusSeries = flag.Int("search.maxTSDBStatusSeries", 10e6, "The maximum number of unique time series the storage can process when applying filters to a request to the /api/v1/status/tsdb API. "+
 		"In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage")
 	maxSeriesLimit = flag.Int("search.maxSeries", 30e3, "The maximum number of unique time series the storage can return for a request to the /api/v1/series API. "+

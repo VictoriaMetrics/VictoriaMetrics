@@ -334,13 +334,13 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/cluster-victori
      The maximum number of unique time series the storage can delete for a request to the /api/v1/admin/tsdb/delete_series API. In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage (default 1000000)
   -search.maxExportDuration duration
      The maximum duration for /api/v1/export call (default 720h0m0s)
-  -search.maxExportSeries -search.maxUniqueTimeseries
+  -search.maxExportSeries int
      The maximum number of unique time series the storage can return for a request to the /api/v1/export* APIs. In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on vmstorage or vmsingle side. This option allows limiting memory usage (default 10000000)
-  -search.maxFederateSeries -search.maxUniqueTimeseries
+  -search.maxFederateSeries int
      The maximum number of unique time series the storage can return for a request to the /federate API. In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on vmstorage or vmsingle side. This option allows limiting memory usage (default 1000000)
   -search.maxGraphitePathExpressionLen int
      The maximum length of pathExpression field in Graphite series. Longer expressions are truncated to prevent memory exhaustion on complex nested queries. Set to 0 to disable truncation. (default 1024)
-  -search.maxGraphiteSeries -search.maxUniqueTimeseries
+  -search.maxGraphiteSeries int
      The maximum number of unique time series the storage can return for a request to the Graphite /render or /tags/findSeries API. In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on vmstorage or vmsingle side for the Graphite /render API. See https://docs.victoriametrics.com/victoriametrics/integrations/graphite/#render-api (default 300000)
   -search.maxGraphiteTagKeys int
      The maximum number of tag keys returned from Graphite API, which returns tags. See https://docs.victoriametrics.com/victoriametrics/integrations/graphite/#tags-api (default 100000)
