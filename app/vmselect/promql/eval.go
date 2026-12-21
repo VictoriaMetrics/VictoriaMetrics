@@ -406,6 +406,11 @@ func evalAggrFunc(qt *querytracer.Tracer, ec *EvalConfig, ae *metricsql.AggrFunc
 				return nil, fmt.Errorf("cannot evaluate args for aggregate func %q: %w", ae.AppendString(nil), err)
 			}
 			iafc := newIncrementalAggrFuncContext(ae, callbacks)
+			if ae.Limit > 0 {
+				// The cached and the new parts may keep different groups. See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12214
+				ec = copyEvalConfig(ec)
+				ec.MayCache = false
+			}
 			return evalRollupFunc(qt, ec, fe.Name, rf, ae, re, iafc)
 		}
 	}

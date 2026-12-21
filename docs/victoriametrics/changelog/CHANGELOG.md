@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): do not use the [rollup result cache](https://docs.victoriametrics.com/victoriametrics/#rollup-result-cache) for [aggregate functions](https://docs.victoriametrics.com/victoriametrics/metricsql/#aggregate-functions) with `limit N`. Previously, such queries could return more than `N` series, and some of them had wrong values. See [#12214](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12214).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
