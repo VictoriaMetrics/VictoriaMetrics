@@ -51,13 +51,14 @@ var (
 // Client is an asynchronous HTTP client for writing
 // timeseries via remote write protocol.
 type Client struct {
-	addr          string
-	c             *http.Client
-	authCfg       *promauth.Config
-	input         chan prompb.TimeSeries
-	flushInterval time.Duration
-	maxBatchSize  int
-	maxQueueSize  int
+	addr             string
+	c                *http.Client
+	authCfg          *promauth.Config
+	input            chan prompb.TimeSeries
+	flushInterval    time.Duration
+	maxBatchSize     int
+	maxQueueSize     int
+	blockOnFullQueue bool
 
 	wg     sync.WaitGroup
 	doneCh chan struct{}
@@ -82,8 +83,9 @@ type Config struct {
 	MaxBatchSize int
 	// MaxQueueSize defines max length of input queue
 	// populated by Push method.
-	// Push will be rejected once queue is full.
 	MaxQueueSize int
+	// BlockOnFullQueue makes Push wait for space in a full queue instead of returning an error.
+	BlockOnFullQueue bool
 	// FlushInterval defines time interval for flushing batches
 	FlushInterval time.Duration
 	// Transport will be used by the underlying http.Client
@@ -122,14 +124,15 @@ func NewClient(ctx context.Context, cfg Config) (*Client, error) {
 	}
 	hc.Transport, rwURL = httputil.NewLoadBalancerTransport(hc.Transport, rwURL)
 	c := &Client{
-		c:             hc,
-		addr:          strings.TrimSuffix(rwURL.String(), "/"),
-		authCfg:       cfg.AuthCfg,
-		flushInterval: cfg.FlushInterval,
-		maxBatchSize:  cfg.MaxBatchSize,
-		maxQueueSize:  cfg.MaxQueueSize,
-		doneCh:        make(chan struct{}),
-		input:         make(chan prompb.TimeSeries, cfg.MaxQueueSize),
+		c:                hc,
+		addr:             strings.TrimSuffix(rwURL.String(), "/"),
+		authCfg:          cfg.AuthCfg,
+		flushInterval:    cfg.FlushInterval,
+		maxBatchSize:     cfg.MaxBatchSize,
+		maxQueueSize:     cfg.MaxQueueSize,
+		blockOnFullQueue: cfg.BlockOnFullQueue,
+		doneCh:           make(chan struct{}),
+		input:            make(chan prompb.TimeSeries, cfg.MaxQueueSize),
 	}
 	c.isVMRemoteWrite.Store(true)
 
@@ -142,7 +145,7 @@ func NewClient(ctx context.Context, cfg Config) (*Client, error) {
 }
 
 // Push adds timeseries into queue for writing into remote storage.
-// Push returns and error if client is stopped or if queue is full.
+// Push returns an error if the client is closed or the queue is full and BlockOnFullQueue is false.
 func (c *Client) Push(s prompb.TimeSeries) error {
 	rwTotal.Inc()
 	// check doneCh separately, since select below picks a random ready case,
@@ -153,6 +156,10 @@ func (c *Client) Push(s prompb.TimeSeries) error {
 		droppedRows.Add(len(s.Samples))
 		return fmt.Errorf("client is closed")
 	default:
+	}
+	if c.blockOnFullQueue {
+		c.input <- s
+		return nil
 	}
 	select {
 	case c.input <- s:
@@ -166,8 +173,8 @@ func (c *Client) Push(s prompb.TimeSeries) error {
 	}
 }
 
-// Close stops the client and waits for all goroutines
-// to exit.
+// Close stops the client and waits for all workers to exit.
+// Callers must wait for all Push calls to finish before calling Close.
 func (c *Client) Close() error {
 	if c.doneCh == nil {
 		return fmt.Errorf("client isn't initialized")

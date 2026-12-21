@@ -2,7 +2,14 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -53,6 +60,54 @@ func (fr *fakeReplayQuerier) QueryRange(_ context.Context, q string, from, to ti
 	}
 	res.Data = metrics
 	return res, nil
+}
+
+func TestReplayFullQueue(t *testing.T) {
+	// Run the actual replay entry point in a subprocess, since a failed Push calls logger.Fatalf.
+	if args := flag.Args(); len(args) > 0 && args[0] == "vmalert" {
+		os.Args = args
+		main()
+		return
+	}
+
+	rules := filepath.Join(t.TempDir(), "rules.yml")
+	if err := os.WriteFile(rules, []byte(`groups:
+- name: replay
+  rules:
+  - record: up_copy
+    expr: up
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	var writes atomic.Int64
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/query_range", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[
+			{"metric":{"instance":"a"},"values":[[1609459200,"1"]]},
+			{"metric":{"instance":"b"},"values":[[1609459200,"1"]]},
+			{"metric":{"instance":"c"},"values":[[1609459200,"1"]]}
+		]}}`)
+	})
+	mux.HandleFunc("/api/v1/write", func(w http.ResponseWriter, _ *http.Request) {
+		writes.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestReplayFullQueue$", "--", "vmalert",
+		"-rule="+rules, "-datasource.url="+srv.URL, "-remoteWrite.url="+srv.URL,
+		"-replay.timeFrom=2021-01-01T00:00:00Z", "-replay.timeTo=2021-01-01T00:01:00Z", "-replay.rulesDelay=0",
+		"-remoteWrite.maxQueueSize=1", "-remoteWrite.maxBatchSize=1", "-remoteWrite.concurrency=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("replay failed: %s\n%s", err, out)
+	}
+	if got := writes.Load(); got != 3 {
+		t.Fatalf("expected one write per series, got %d writes; want 3", got)
+	}
 }
 
 func TestReplay(t *testing.T) {
