@@ -8,19 +8,42 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/collector/pdata/internal"
-	"go.opentelemetry.io/collector/pdata/internal/metadata"
 )
 
 var errProfilesStringIndexNotInitialized = errors.New("profiles dictionary string index is not initialized")
 
+// EnsureProfilesDictionaryZeroEntries adds the zero value at index 0 of every
+// empty dictionary table, so that the dictionary carries every table as
+// required by profiles.proto. Appending to an empty table shifts no index.
+func EnsureProfilesDictionaryZeroEntries(dict *internal.ProfilesDictionary) {
+	if len(dict.MappingTable) == 0 {
+		dict.MappingTable = append(dict.MappingTable, internal.NewMapping())
+	}
+	if len(dict.LocationTable) == 0 {
+		dict.LocationTable = append(dict.LocationTable, internal.NewLocation())
+	}
+	if len(dict.FunctionTable) == 0 {
+		dict.FunctionTable = append(dict.FunctionTable, internal.NewFunction())
+	}
+	if len(dict.LinkTable) == 0 {
+		dict.LinkTable = append(dict.LinkTable, internal.NewLink())
+	}
+	if len(dict.StringTable) == 0 {
+		dict.StringTable = append(dict.StringTable, "")
+	}
+	if len(dict.AttributeTable) == 0 {
+		dict.AttributeTable = append(dict.AttributeTable, internal.NewKeyValueAndUnit())
+	}
+	if len(dict.StackTable) == 0 {
+		dict.StackTable = append(dict.StackTable, internal.NewStack())
+	}
+}
+
 // ConvertProfilesToReferences interns resource and scope attribute strings in
 // the profiles dictionary. The request must be mutable.
 func ConvertProfilesToReferences(request *internal.ExportProfilesServiceRequest) error {
+	EnsureProfilesDictionaryZeroEntries(&request.Dictionary)
 	stringTable := &request.Dictionary.StringTable
-	if len(*stringTable) == 0 {
-		// string_table[0] is the required empty-string sentinel.
-		*stringTable = append(*stringTable, "")
-	}
 
 	stringIndex := make(map[string]int32, len(*stringTable))
 	for i, value := range *stringTable {
@@ -62,9 +85,13 @@ func ConvertProfilesToReferences(request *internal.ExportProfilesServiceRequest)
 	return nil
 }
 
-// ResolveProfilesReferences resolves resource and scope attribute string-table
-// references so pdata consumers can access the attributes transparently.
+// ResolveProfilesReferences resolves resource, scope and attribute table string-table
+// references so pdata consumers can access the attributes transparently, and
+// rejects requests with dictionary indices that are out of range.
 func ResolveProfilesReferences(request *internal.ExportProfilesServiceRequest) error {
+	if err := validateProfilesIndices(request); err != nil {
+		return err
+	}
 	stringTable := request.Dictionary.StringTable
 	for resourceIndex, resourceProfiles := range request.ResourceProfiles {
 		if err := ResolveProfilesKeyValueReferences(stringTable, resourceProfiles.Resource.Attributes); err != nil {
@@ -74,6 +101,13 @@ func ResolveProfilesReferences(request *internal.ExportProfilesServiceRequest) e
 			if err := ResolveProfilesKeyValueReferences(stringTable, scopeProfiles.Scope.Attributes); err != nil {
 				return fmt.Errorf("resource profiles %d scope profiles %d attributes: %w", resourceIndex, scopeIndex, err)
 			}
+		}
+	}
+	// Attribute table values are not rewritten when profiles are merged, so a
+	// string reference left in one would resolve against another request's table.
+	for i, attr := range request.Dictionary.AttributeTable {
+		if err := ResolveProfilesAnyValueReference(stringTable, &attr.Value); err != nil {
+			return fmt.Errorf("attribute table %d value: %w", i, err)
 		}
 	}
 	return nil
@@ -111,12 +145,7 @@ func ConvertProfilesAnyValueToReference(getStringIndex func(string) (int32, erro
 		if err != nil {
 			return err
 		}
-		var reference *internal.AnyValue_StringValueStrindex
-		if metadata.PdataUseProtoPoolingFeatureGate.IsEnabled() {
-			reference = internal.ProtoPoolAnyValue_StringValueStrindex.Get().(*internal.AnyValue_StringValueStrindex)
-		} else {
-			reference = &internal.AnyValue_StringValueStrindex{}
-		}
+		reference := internal.NewAnyValue_StringValueStrindex()
 		reference.StringValueStrindex = index
 		value.Value = reference
 	case *internal.AnyValue_KvlistValue:
@@ -163,12 +192,7 @@ func ResolveProfilesAnyValueReference(stringTable []string, value *internal.AnyV
 		if original.StringValueStrindex < 0 || int(original.StringValueStrindex) >= len(stringTable) {
 			return fmt.Errorf("invalid string_value_strindex %d", original.StringValueStrindex)
 		}
-		var resolved *internal.AnyValue_StringValue
-		if metadata.PdataUseProtoPoolingFeatureGate.IsEnabled() {
-			resolved = internal.ProtoPoolAnyValue_StringValue.Get().(*internal.AnyValue_StringValue)
-		} else {
-			resolved = &internal.AnyValue_StringValue{}
-		}
+		resolved := internal.NewAnyValue_StringValue()
 		resolved.StringValue = stringTable[original.StringValueStrindex]
 		value.Value = resolved
 	case *internal.AnyValue_KvlistValue:

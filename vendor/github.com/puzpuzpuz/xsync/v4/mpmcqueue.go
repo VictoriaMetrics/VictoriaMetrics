@@ -17,6 +17,29 @@ type MPMCQueueOf[I any] = MPMCQueue[I]
 // MPMCQueue instances must be created with NewMPMCQueue function.
 // A MPMCQueue must not be copied after first use.
 //
+// The queue has no blocking operations. TryEnqueue and TryDequeue
+// make a single attempt, which fails if the queue is full or empty,
+// but also if it runs into a concurrent operation. The latter
+// failures are transient, so a failed call alone doesn't mean that
+// the queue is full or empty, and it should be retried, backing off
+// between the attempts:
+//
+//	for !q.TryEnqueue(item) {
+//		runtime.Gosched()
+//	}
+//
+// To do something else when the queue is full, like dropping the
+// item, limit the number of attempts: the queue may be considered
+// full when several attempts fail in a row.
+//
+// A goroutine that retries in a loop keeps a CPU core busy. If the
+// queue may stay full or empty for long, sleep between the attempts
+// or wait on a separate signal, such as a channel.
+//
+// The capacity is rounded up to the next power of 2. All slots are
+// allocated by NewMPMCQueue; each of them takes the size of an item
+// plus 64 bytes.
+//
 // Based on the data structure from the following C++ library:
 // https://github.com/rigtorp/MPMCQueue
 type MPMCQueue[I any] struct {
@@ -56,6 +79,7 @@ func NewMPMCQueueOf[I any](capacity int) *MPMCQueue[I] {
 
 // NewMPMCQueue creates a new MPMCQueue instance with the given
 // capacity. The capacity is rounded up to the next power of 2.
+// It panics if the capacity is not positive.
 func NewMPMCQueue[I any](capacity int) *MPMCQueue[I] {
 	if capacity < 1 {
 		panic("capacity must be positive number")
@@ -72,8 +96,10 @@ func NewMPMCQueue[I any](capacity int) *MPMCQueue[I] {
 }
 
 // TryEnqueue inserts the given item into the queue. Does not block
-// and returns immediately. The result indicates that the queue isn't
-// full and the item was inserted.
+// and returns immediately. The result indicates whether the item
+// was inserted. A false result means that the queue is full or
+// that the attempt lost a race with a concurrent operation. In the
+// latter case, the queue may still have free slots.
 func (q *MPMCQueue[I]) TryEnqueue(item I) bool {
 	head := atomic.LoadUint64(&q.head)
 	slot := &q.slots[q.idx(head)]
@@ -90,7 +116,10 @@ func (q *MPMCQueue[I]) TryEnqueue(item I) bool {
 
 // TryDequeue retrieves and removes the item from the head of the
 // queue. Does not block and returns immediately. The ok result
-// indicates that the queue isn't empty and an item was retrieved.
+// indicates whether an item was retrieved. A false result means
+// that the queue is empty or that the attempt lost a race with
+// a concurrent operation. In the latter case, the queue may still
+// hold items.
 func (q *MPMCQueue[I]) TryDequeue() (item I, ok bool) {
 	tail := atomic.LoadUint64(&q.tail)
 	slot := &q.slots[q.idx(tail)]

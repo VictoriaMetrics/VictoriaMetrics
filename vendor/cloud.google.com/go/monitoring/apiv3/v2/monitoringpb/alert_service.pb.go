@@ -46,7 +46,7 @@ type CreateAlertPolicyRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name) in which
 	// to create the alerting policy. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	//
 	// Note that this field names the parent container in which the alerting
 	// policy will be written, not the name of the created policy. |name| must be
@@ -113,7 +113,7 @@ type GetAlertPolicyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The alerting policy to retrieve. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/alertPolicies/[ALERT_POLICY_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/alertPolicies/[ALERT_POLICY_ID]
 	Name          string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -163,7 +163,7 @@ type ListAlertPoliciesRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name) whose
 	// alert policies are to be listed. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	//
 	// Note that this field names the parent container in which the alerting
 	// policies to be listed are stored. To retrieve a single alerting policy
@@ -344,10 +344,10 @@ type UpdateAlertPolicyRequest struct {
 	// existing policy. It is the same as deleting the existing policy and
 	// adding the supplied policy, except for the following:
 	//
-	//   - The new policy will have the same `[ALERT_POLICY_ID]` as the former
+	// +   The new policy will have the same `[ALERT_POLICY_ID]` as the former
 	//     policy. This gives you continuity with the former policy in your
 	//     notifications and incidents.
-	//   - Conditions in the new policy will keep their former `[CONDITION_ID]` if
+	// +   Conditions in the new policy will keep their former `[CONDITION_ID]` if
 	//     the supplied condition includes the `name` field with that
 	//     `[CONDITION_ID]`. If the supplied condition omits the `name` field,
 	//     then a new `[CONDITION_ID]` is created.
@@ -410,7 +410,7 @@ type DeleteAlertPolicyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The alerting policy to delete. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/alertPolicies/[ALERT_POLICY_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/alertPolicies/[ALERT_POLICY_ID]
 	//
 	// For more information, see [AlertPolicy][google.monitoring.v3.AlertPolicy].
 	Name          string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`

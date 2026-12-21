@@ -1,0 +1,8 @@
+# BuildKit daemon config for the builder created by `make docker-builder`.
+# See https://docs.docker.com/build/buildkit/toml-configuration/
+
+[system]
+  # Maximum number of concurrent connections per registry host (BuildKit default is 4).
+  # Publishing pushes many images to several registries at once,
+  # so a higher limit noticeably reduces the time spent on pushing layers.
+  maxRegistryConcurrency = 16

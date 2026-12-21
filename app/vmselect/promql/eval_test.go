@@ -1,6 +1,7 @@
 package promql
 
 import (
+	"math"
 	"reflect"
 	"testing"
 
@@ -65,6 +66,12 @@ func TestValidateMaxPointsPerSeriesFailure(t *testing.T) {
 	f(0, 1, 1, 0)
 	f(0, 1, 1, 1)
 	f(1659962171908, 1659966077742, 5000, 700)
+	// negative step
+	f(0, 1, -1, 10)
+	// end-start overflows int64
+	f(math.MinInt64, math.MaxInt64, 1000, 10)
+	// start exceeds end
+	f(1, 0, 1, 10)
 }
 
 func TestValidateMaxPointsPerSeriesSuccess(t *testing.T) {
@@ -234,7 +241,7 @@ func TestShouldOptimizeRepeatedBinaryOpSubexprsExpressions(t *testing.T) {
 		if !ok {
 			t.Fatalf("unexpected expr type for %q; got %T; want *metricsql.BinaryOpExpr", name, e)
 		}
-		ec := &EvalConfig{Start: 1000, End: 2000, Step: 1000, MayCache: true, OptimizeRepeatedBinaryOpSubexprs: true}
+		ec := &EvalConfig{Context: t.Context(), Start: 1000, End: 2000, Step: 1000, MayCache: true, OptimizeRepeatedBinaryOpSubexprs: true}
 		result := shouldOptimizeRepeatedBinaryOpSubexprs(ec, be.Left, be.Right)
 		if result != resultExpected {
 			t.Fatalf("unexpected result for %q; got %v; want %v; query: %q", name, result, resultExpected, q)

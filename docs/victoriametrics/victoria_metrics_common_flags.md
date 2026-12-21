@@ -43,7 +43,7 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/
   -denyQueryTracing
      Whether to disable the ability to trace queries. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#query-tracing
   -disablePerDayIndex
-     Disable per-day index and use global index for all searches. This may improve performance and decrease disk space usage for the use cases with fixed set of timeseries scattered across a big time range (for example, when loading years of historical data). See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#index-tuning
+     Write and use only global index instead of per-day index. This may improve performance and decrease disk space usage for the use cases with fixed set of timeseries scattered across a big time range (for example, when loading years of historical data). See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#indexdb . The flag must not change during the deployment's lifetime.
   -dryRun
      Whether to check config files without running VictoriaMetrics. The following config files are checked: -promscrape.config, -relabelConfig and -streamAggr.config. Unknown config entries aren't allowed in -promscrape.config by default. This can be changed with -promscrape.config.strictParse=false command-line flag
   -enableMetadata
@@ -621,6 +621,8 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/
      Whether to ignore input samples with old timestamps outside the current aggregation interval. See https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#ignoring-old-samples
   -streamAggr.keepInput
      Whether to keep input samples that match any rule in -streamAggr.config. By default, matched raw samples are aggregated and dropped, while unmatched samples are written to the remote storage. See also -streamAggr.dropInput and https://docs.victoriametrics.com/victoriametrics/stream-aggregation/
+  -streamAggr.labelsCleanupWindow duration
+     Clean up labels from memory if they haven't been seen by stream aggregation and deduplication during this window. By default, labels are kept in memory until restart. Set it if memory usage grows over time because of high churn of label values. The window cannot be smaller than max(10m, staleness_interval+3*interval, 3*dedupInterval) across all the aggregation rules and deduplication intervals. See https://docs.victoriametrics.com/victoriametrics/stream-aggregation/#cleaning-up-unused-labels
   -tls array
      Whether to enable TLS for incoming HTTP requests at the given -httpListenAddr (aka https). -tlsCertFile and -tlsKeyFile must be set if -tls is set. See also -mtls
      Supports array of values separated by comma or specified via multiple flags.

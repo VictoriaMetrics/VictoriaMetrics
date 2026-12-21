@@ -25,7 +25,15 @@ type ptoken struct {
 // Should be preferred over a single atomically updated int64
 // counter in high contention scenarios.
 //
-// A Counter must not be copied after first use.
+// Counter instances must be created with NewCounter function:
+// the zero value is not usable. A Counter must not be copied
+// after first use.
+//
+// A Counter allocates a cache line (64 bytes) per stripe. The
+// number of stripes is GOMAXPROCS at the time of the NewCounter
+// call, capped by the number of CPU cores and rounded up to
+// a power of 2. So, a plain atomic.Int64 is a better fit for the
+// counters that exist in large numbers, such as one per map entry.
 type Counter struct {
 	stripes []cstripe
 	mask    uint32

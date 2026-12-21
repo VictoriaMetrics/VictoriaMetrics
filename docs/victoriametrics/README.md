@@ -724,6 +724,12 @@ Sometimes it is necessary to trigger merges for old partitions. For example, to 
 The user can **force** compaction on the specified per-month partition by sending a POST request to `/internal/force_merge?partition_prefix=YYYY_MM`,
 where `YYYY_MM` is the per-month partition name. For example, `curl -X POST 'http://victoriametrics:8428/internal/force_merge?partition_prefix=2020_08'` would initiate a forced
 merge for the August 2020 partition. The call to `/internal/force_merge` returns immediately, while the corresponding forced merge continues running in the background.
+If `partition_prefix` is empty, then the forced merge runs for all the partitions.
+
+Every matching partition is merged again, even if it was merged before. The merge removes the data of
+[deleted time series](https://docs.victoriametrics.com/victoriametrics/#how-to-delete-time-series) and applies
+[deduplication](https://docs.victoriametrics.com/victoriametrics/#deduplication) if `-dedup.minScrapeInterval` is set.
+A partition is skipped if a background merge is running on it, or if there is not enough free disk space.
 
 Forced merges may require additional CPU, disk I/O, and storage space. It is unnecessary to run a forced merge under normal conditions,
 since VictoriaMetrics automatically performs [optimal merges in background](https://medium.com/@valyala/how-victoriametrics-makes-instant-snapshots-for-multi-terabyte-time-series-data-e1f3fb0e0282)
@@ -1903,6 +1909,29 @@ requests at this port, by specifying `-tls` and `-mtls` command-line flags. For 
 
 By default, system-wide [TLS Root CA](https://en.wikipedia.org/wiki/Root_certificate) is used for verifying client certificates if `-mtls` command-line flag is specified.
 It is possible to specify custom TLS Root CA via `-mtlsCAFile` command-line flag.
+
+[Enterprise version of VictoriaMetrics](https://docs.victoriametrics.com/victoriametrics/enterprise/) supports restricting mTLS clients
+to the given list of [DNS Subject Alternative Names](https://en.wikipedia.org/wiki/Subject_Alternative_Name) via `-mtlsAllowedSANsFile` command-line flag.
+The file must contain one SAN per line. Lines starting with `#` and empty lines are ignored. For example:
+
+```text
+# vmagent instances
+vmagent-1.my.local
+vmagent-2.my.local
+```
+
+```sh
+./victoria-metrics -tls -mtls -mtlsCAFile=ca.crt -mtlsAllowedSANsFile=allowed_sans.txt
+```
+
+The client certificate must contain at least one DNS SAN from the file, otherwise the TLS handshake fails.
+SANs are compared as case-sensitive exact strings. Wildcards aren't supported. Only DNS SANs are checked: IP, email and URI SANs are ignored.
+An empty file denies all the clients.
+
+The file is re-read every second, so changes are applied without restart. `-mtlsAllowedSANsFile` may point to an http(s) url.
+If the file cannot be read, new TLS connections are rejected until it becomes readable again. Already established connections aren't affected.
+
+`-mtlsAllowedSANsFile` has no effect without `-mtls` command-line flag.
 
 ### Automatic issuing of TLS certificates
 
