@@ -129,7 +129,7 @@ func (r *Row) unmarshal(o *fastjson.Value) error {
 				continue
 			}
 
-			tag = r.addTag()
+			tag := r.addTag()
 			tag.Key = append(tag.Key[:0], []byte("group_")...)
 			tag.Key = append(tag.Key, k...)
 			tag.Value = append(tag.Value[:0], groupValue...)
@@ -155,7 +155,7 @@ func (r *Row) unmarshal(o *fastjson.Value) error {
 			if len(v) == 0 && len(emptyTagsValue) == 0 {
 				continue
 			}
-			tag = r.addTag()
+			tag := r.addTag()
 			tag.Key = append(tag.Key[:0], []byte("tag_")...)
 			tag.Key = append(tag.Key, k...)
 			if len(v) == 0 {
@@ -165,7 +165,7 @@ func (r *Row) unmarshal(o *fastjson.Value) error {
 			}
 		}
 	} else { // Merge Tags
-		mapTags := make(map[string]*Tag, len(itemTags))
+		tagsByIdx := make(map[string]int, len(itemTags))
 		for _, t := range itemTags {
 			k := t.GetStringBytes("tag")
 			if len(k) == 0 {
@@ -177,13 +177,15 @@ func (r *Row) unmarshal(o *fastjson.Value) error {
 				continue
 			}
 			sk := bytesutil.ToUnsafeString(k)
-			tag, ok := mapTags[sk]
+			idx, ok := tagsByIdx[sk]
 			if !ok {
-				tag = r.addTag()
-				tag.Key = append(tag.Key, []byte("tag_")...)
+				tag := r.addTag()
+				tag.Key = append(tag.Key[:0], []byte("tag_")...)
 				tag.Key = append(tag.Key, k...)
-				mapTags[sk] = tag
+				idx = len(r.Tags) - 1
+				tagsByIdx[sk] = idx
 			}
+			tag := &r.Tags[idx]
 			if len(tag.Value) > 0 {
 				tag.Value = append(tag.Value, duplicateTagsSeparator...)
 			}

@@ -3,9 +3,9 @@
 DOCKER_REGISTRIES ?= docker.io quay.io
 DOCKER_NAMESPACE ?= victoriametrics
 
-ROOT_IMAGE ?= alpine:3.25.0	
+ROOT_IMAGE ?= alpine:3.25.1	
 ROOT_IMAGE_SCRATCH ?= scratch
-CERTS_IMAGE := alpine:3.25.0
+CERTS_IMAGE := alpine:3.25.1
 
 GO_BUILDER_IMAGE := golang:1.27.5
 
@@ -100,6 +100,7 @@ publish-via-docker:
 		app-via-docker-linux-arm \
 		app-via-docker-linux-arm64 \
 		app-via-docker-linux-ppc64le \
+		app-via-docker-linux-s390x \
 		app-via-docker-linux-386
 	$(MAKE_PARALLEL) publish-via-docker-alpine \
 		publish-via-docker-scratch
@@ -108,12 +109,13 @@ publish-via-docker:
 		$(APP_NAME)-linux-arm-prod \
 		$(APP_NAME)-linux-arm64-prod \
 		$(APP_NAME)-linux-ppc64le-prod \
+		$(APP_NAME)-linux-s390x-prod \
 		$(APP_NAME)-linux-386-prod
 
 publish-via-docker-alpine: docker-builder
 	$(DOCKER_BUILDX_BUILD) \
 		--progress=plain \
-		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/386 \
+		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/s390x,linux/386 \
 		--build-arg certs_image=$(CERTS_IMAGE) \
 		--build-arg root_image=$(ROOT_IMAGE) \
 		--build-arg APP_NAME=$(APP_NAME) \
@@ -135,7 +137,7 @@ publish-via-docker-alpine: docker-builder
 publish-via-docker-scratch: docker-builder
 	$(DOCKER_BUILDX_BUILD) \
 		--progress=plain \
-		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/386 \
+		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/s390x,linux/386 \
 		--build-arg certs_image=$(CERTS_IMAGE) \
 		--build-arg root_image=$(ROOT_IMAGE_SCRATCH) \
 		--build-arg APP_NAME=$(APP_NAME) \
@@ -255,6 +257,9 @@ package-via-docker-ppc64le:
 
 package-via-docker-386:
 	CGO_ENABLED=0 GOARCH=386 $(MAKE) package-via-docker-goarch
+
+package-via-docker-s390x:
+	CGO_ENABLED=0 GOARCH=s390x $(MAKE) package-via-docker-goarch
 
 remove-docker-images:
 	docker image ls --format '{{.ID}}' | xargs docker image rm -f

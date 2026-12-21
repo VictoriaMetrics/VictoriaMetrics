@@ -877,7 +877,7 @@ For example, `le="1"` becomes `le="1.0"`. See the [Prometheus 3 migration guide]
 By default, `vmagent` keeps these values as the scrape target exposes them.
 These values create new time series when you move scraping from Prometheus 3 to `vmagent`.
 
-Pass `-promscrape.normalizeLeAndQuantileLabels` command-line flag {{% available_from "#" %}} to `vmagent` or single-node VictoriaMetrics
+Pass `-promscrape.normalizeLeAndQuantileLabels` command-line flag {{% available_from "v1.159.0" %}} to `vmagent` or single-node VictoriaMetrics
 to normalize these values to this format:
 
 * `le="1"` becomes `le="1.0"`
@@ -1527,6 +1527,7 @@ requests at this port, by specifying `-tls` and `-mtls` command-line flags. For 
 
 By default, the system-wide [TLS Root CA](https://en.wikipedia.org/wiki/Root_certificate) is used for verifying client certificates if the `-mtls` command-line flag is specified.
 It is possible to specify a custom TLS Root CA via the `-mtlsCAFile` command-line flag.
+Clients can be restricted to the given list of DNS SANs via the `-mtlsAllowedSANsFile` command-line flag. See [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#mtls-protection) for details.
 
 ## Performance optimizations
 
