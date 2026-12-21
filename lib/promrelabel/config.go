@@ -224,7 +224,7 @@ func parseRelabelConfig(rc *RelabelConfig) (*parsedRelabelConfig, error) {
 	if rc.Regex != nil && !isDefaultRegex(rc.Regex.S) {
 		regex := rc.Regex.S
 		regexOrig := regex
-		if rc.Action != "replace_all" && rc.Action != "labelmap_all" {
+		if action != "replace_all" && action != "labelmap_all" {
 			regex = regexutil.RemoveStartEndAnchors(regex)
 			regexOrig = regex
 			regex = "^(?:" + regex + ")$"
