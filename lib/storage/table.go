@@ -207,11 +207,14 @@ func (tb *table) addPartitionWrapperLocked(pt *partition) *partitionWrapper {
 }
 
 func (tb *table) stopWorkers() {
+	// Prevent new force merges from registering after shutdown starts.
+	tb.ptwsLock.Lock()
 	select {
 	case <-tb.stopCh:
 	default:
 		close(tb.stopCh)
 	}
+	tb.ptwsLock.Unlock()
 	tb.retentionWatcherWG.Wait()
 	tb.historicalMergeWatcherWG.Wait()
 	tb.forceMergeWG.Wait()
@@ -298,11 +301,19 @@ func (tb *table) UpdateMetrics(m *TableMetrics) {
 //
 // Partitions are merged sequentially in order to reduce load on the system.
 func (tb *table) ForceMergePartitions(partitionNamePrefix string) error {
+	tb.ptwsLock.Lock()
+	select {
+	case <-tb.stopCh:
+		tb.ptwsLock.Unlock()
+		return errForciblyStopped
+	default:
+		tb.forceMergeWG.Add(1)
+	}
+	tb.ptwsLock.Unlock()
+	defer tb.forceMergeWG.Done()
+
 	ptws := tb.GetAllPartitions(nil)
 	defer tb.PutPartitions(ptws)
-
-	tb.forceMergeWG.Add(1)
-	defer tb.forceMergeWG.Done()
 
 	for _, ptw := range ptws {
 		if !strings.HasPrefix(ptw.pt.name, partitionNamePrefix) {
