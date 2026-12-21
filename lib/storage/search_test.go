@@ -165,7 +165,7 @@ func TestSearch_StaleMarkersWithLargeValues(t *testing.T) {
 	defer testRemoveAll(t)
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 
 	metricNameRaw := MarshalMetricNameRaw(nil, []prompb.Label{{Name: "__name__", Value: "gauge"}})
 	ts := timestampFromTime(time.Now()) - 3600*1000
