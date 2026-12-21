@@ -206,16 +206,24 @@ func (tb *table) addPartitionWrapperLocked(pt *partition) *partitionWrapper {
 	return ptw
 }
 
+func (tb *table) stopWorkers() {
+	select {
+	case <-tb.stopCh:
+	default:
+		close(tb.stopCh)
+	}
+	tb.retentionWatcherWG.Wait()
+	tb.historicalMergeWatcherWG.Wait()
+	tb.forceMergeWG.Wait()
+}
+
 // MustClose closes the table.
 //
 // This func must be called only when there are no goroutines using the
 // table, such as ones that ingest or retrieve time series samples or index
 // data.
 func (tb *table) MustClose() {
-	close(tb.stopCh)
-	tb.retentionWatcherWG.Wait()
-	tb.historicalMergeWatcherWG.Wait()
-	tb.forceMergeWG.Wait()
+	tb.stopWorkers()
 
 	tb.ptwsLock.Lock()
 	ptws := tb.ptws

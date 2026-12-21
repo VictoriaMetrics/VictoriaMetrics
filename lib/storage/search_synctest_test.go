@@ -43,7 +43,7 @@ func TestSearch_metricNamesIndifferentIndexDBs(t *testing.T) {
 		time.Sleep(time.Second)
 		s.AddRows(mrsPt, defaultPrecisionBits)
 		s.DebugFlush()
-		defer s.MustClose()
+		defer s.Close()
 
 		tfs := NewTagFilters()
 		if err := tfs.Add(nil, []byte(".*"), false, true); err != nil {

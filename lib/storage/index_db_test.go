@@ -30,7 +30,7 @@ func TestTagFiltersToMetricIDsCache(t *testing.T) {
 		defer fs.MustRemoveDir(path)
 
 		s := MustOpenStorage(path, OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 
 		ptw := s.tb.MustGetPartition(time.Now().UnixMilli())
 		idb := ptw.pt.idb
@@ -61,7 +61,7 @@ func TestTagFiltersToMetricIDsCache_EmptyMetricIDList(t *testing.T) {
 	path := t.Name()
 	defer fs.MustRemoveDir(path)
 	s := MustOpenStorage(path, OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	ptw := s.tb.MustGetPartition(time.Now().UnixMilli())
 	idb := ptw.pt.idb
 	defer s.tb.PutPartition(ptw)
@@ -499,7 +499,7 @@ func TestIndexDB(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{
 			DisablePerDayIndex: disablePerDayIndex,
 		})
-		defer s.MustClose()
+		defer s.Close()
 		ptw := s.tb.MustGetPartition(timestamp)
 		defer s.tb.PutPartition(ptw)
 		db := ptw.pt.idb
@@ -1417,7 +1417,7 @@ func testIndexDBContainsTimeRange(t *testing.T, disablePerDayIndex bool) {
 	s := MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: disablePerDayIndex,
 	})
-	defer s.MustClose()
+	defer s.Close()
 	ptw := s.tb.MustGetPartition(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli())
 	defer s.tb.PutPartition(ptw)
 	// indexDB time range is [2026-01-01T00:00:00.000Z, 2026-01-31T23:59:59.999Z].
@@ -1538,7 +1538,7 @@ func testIndexDBSearchTSIDs(t *testing.T, disablePerDayIndex bool) {
 	s := MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: disablePerDayIndex,
 	})
-	defer s.MustClose()
+	defer s.Close()
 	ptw := s.tb.MustGetPartition(timestamp)
 	defer s.tb.PutPartition(ptw)
 	db := ptw.pt.idb
@@ -1654,7 +1654,7 @@ func TestIndexDBSearchTSIDs_ConcurrentFlush(t *testing.T) {
 	}
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	ptw := s.tb.MustGetPartition(timestamp)
 	defer s.tb.PutPartition(ptw)
 	db := ptw.pt.idb
@@ -1737,7 +1737,7 @@ func testIndexDBSearchLabelNames(t *testing.T, disablePerDayIndex bool) {
 	s := MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: disablePerDayIndex,
 	})
-	defer s.MustClose()
+	defer s.Close()
 	ptw := s.tb.MustGetPartition(timestamp)
 	defer s.tb.PutPartition(ptw)
 	db := ptw.pt.idb
@@ -1843,7 +1843,7 @@ func testIndexDBSearchLabelNames_metricsWithoutLabels(t *testing.T, disablePerDa
 	s := MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: disablePerDayIndex,
 	})
-	defer s.MustClose()
+	defer s.Close()
 	ptw := s.tb.MustGetPartition(tr.MinTimestamp)
 	defer s.tb.PutPartition(ptw)
 	db := ptw.pt.idb
@@ -1957,7 +1957,7 @@ func testIndexDBSearchLabelValues(t *testing.T, disablePerDayIndex bool) {
 	s := MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: disablePerDayIndex,
 	})
-	defer s.MustClose()
+	defer s.Close()
 	ptw := s.tb.MustGetPartition(baseTimestamp)
 	defer s.tb.PutPartition(ptw)
 	db := ptw.pt.idb
@@ -2245,7 +2245,7 @@ func testIndexDBDeleteSeries(t *testing.T, disablePerDayIndex bool) {
 	s := MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: disablePerDayIndex,
 	})
-	defer s.MustClose()
+	defer s.Close()
 	ptw := s.tb.MustGetPartition(trAllDays.MinTimestamp)
 	defer s.tb.PutPartition(ptw)
 	db := ptw.pt.idb
@@ -2342,7 +2342,7 @@ func testIndexDBGetTSDBStatus(t *testing.T, disablePerDayIndex bool) {
 	s := MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: disablePerDayIndex,
 	})
-	defer s.MustClose()
+	defer s.Close()
 	ptw := s.tb.MustGetPartition(timestamp)
 	defer s.tb.PutPartition(ptw)
 	db := ptw.pt.idb
@@ -2625,7 +2625,7 @@ func TestIndexSearchLegacyContainsTimeRange_Concurrent(t *testing.T) {
 
 	// Create storage because indexDB depends on it.
 	s := MustOpenStorage(filepath.Join(t.Name(), "storage"), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 
 	idbName := "test"
 	idbPath := filepath.Join(t.Name(), indexdbDirname, idbName)

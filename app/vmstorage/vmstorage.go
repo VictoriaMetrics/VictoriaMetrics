@@ -120,7 +120,9 @@ func (vms *VMStorage) Stop() {
 	close(vms.staleSnapshotsRemoverCh)
 	vms.staleSnapshotsRemoverWG.Wait()
 	vms.wg.WaitAndBlock()
-	vms.s.MustClose()
+	if err := vms.s.Close(); err != nil {
+		logger.Errorf("error while closing storage: %s", err)
+	}
 }
 
 // WriteRows writes metric rows to the storage.

@@ -23,7 +23,7 @@ func BenchmarkStorageAddRows(b *testing.B) {
 		b.Helper()
 
 		s := MustOpenStorage(b.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 
 		var globalOffset atomic.Uint64
 
@@ -94,7 +94,7 @@ func BenchmarkStorageAddRows_VariousTimeRanges(b *testing.B) {
 		// Stop timer to exclude expensive cleanup from measurement.
 		b.StopTimer()
 
-		s.MustClose()
+		s.Close()
 		fs.MustRemoveDir(b.Name())
 
 		// Start timer again to conclude the benchmark correctly.
@@ -216,7 +216,7 @@ func BenchmarkStorageAddRows_VariousDataPatterns(b *testing.B) {
 			s.AddRows(mrs, defaultPrecisionBits)
 
 			b.StopTimer()
-			s.MustClose()
+			s.Close()
 			b.StartTimer()
 		}
 
@@ -287,7 +287,7 @@ func BenchmarkStorageInsertWithAndWithoutPerDayIndex(b *testing.B) {
 			}
 
 			// Reopen storage to ensure that index has been written to disk.
-			s.MustClose()
+			s.Close()
 			s = MustOpenStorage(path, OpenOptions{
 				DisablePerDayIndex: disablePerDayIndex,
 			})
@@ -295,7 +295,7 @@ func BenchmarkStorageInsertWithAndWithoutPerDayIndex(b *testing.B) {
 			rowsAddedTotal = numBatches * numRowsPerBatch
 			dataSize = benchmarkDirSize(path + "/data")
 
-			s.MustClose()
+			s.Close()
 			fs.MustRemoveDir(path)
 		}
 
@@ -487,7 +487,7 @@ func benchmarkSearch(b *testing.B, dataConfig dataConfig, split splitFunc, searc
 	mrs := slices.Concat(mrsPrev, mrsCurr, mrsPt)
 	search(b, s, dataConfig.tr, mrs)
 
-	s.MustClose()
+	s.Close()
 	_ = os.RemoveAll(b.Name())
 }
 
@@ -1211,6 +1211,6 @@ func benchmarkSearchTimeRange(b *testing.B, disablePerDayIndex bool, numSeries i
 	tr.MaxTimestamp -= 1
 	search(b, s, tr, mrs)
 
-	s.MustClose()
+	s.Close()
 	_ = os.RemoveAll(b.Name())
 }

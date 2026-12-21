@@ -469,7 +469,7 @@ func testSearchOpWithLegacyIndexDBs(t *testing.T, legacyData, newData []MetricRo
 	s.AddRows(newData, defaultPrecisionBits)
 	s.DebugFlush()
 	assertNewData(s)
-	s.MustClose()
+	s.Close()
 }
 
 func TestLegacyStorageSnapshots_CreateListDelete(t *testing.T) {
@@ -490,7 +490,7 @@ func TestLegacyStorageSnapshots_CreateListDelete(t *testing.T) {
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
 	s = mustConvertToLegacy(s)
-	defer s.MustClose()
+	defer s.Close()
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
 
@@ -740,7 +740,7 @@ func TestStorageConvertToLegacy(t *testing.T) {
 	s = mustConvertToLegacy(s)
 	assertMetricNames(s, trAll, slices.Concat(mrs3, mrs4))
 
-	s.MustClose()
+	s.Close()
 }
 
 // mustConvertToLegacy converts the storage partition indexDBs into a
@@ -756,7 +756,7 @@ func mustConvertToLegacy(s *Storage) *Storage {
 	// re-open storage with pt index only.
 	storageDataPath := s.path
 	disablePerDayIndex := s.disablePerDayIndex
-	s.MustClose()
+	s.Close()
 	legacyIDBsPathOrig := filepath.Join(s.path, indexdbDirname)
 	fs.MustMkdirIfNotExist(legacyIDBsPathOrig)
 	legacyIDBsPathTmp := filepath.Join(s.path, "indexdb-legacy")
@@ -847,7 +847,7 @@ func mustConvertToLegacy(s *Storage) *Storage {
 
 	// Stop storage, delete partition idbs, remove caches, move legacy idb dir
 	// to its original location, keep only 2 recent legacy idbs.
-	s.MustClose()
+	s.Close()
 	fs.MustRemoveDir(filepath.Join(storageDataPath, dataDirname, indexdbDirname))
 	fs.MustRemoveDir(filepath.Join(storageDataPath, cacheDirname))
 	if err := os.Rename(legacyIDBsPathTmp, legacyIDBsPathOrig); err != nil {
@@ -1193,7 +1193,7 @@ func testLegacyRotateIndexDB(t *testing.T, mrs []MetricRow, op func(s *Storage))
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
 	s = mustConvertToLegacy(s)
-	defer s.MustClose()
+	defer s.Close()
 
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
@@ -1223,7 +1223,7 @@ func TestMustOpenLegacyIndexDBTables_noTables(t *testing.T) {
 
 	storageDataPath := t.Name()
 	s := MustOpenStorage(storageDataPath, OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	legacyIDBs := s.legacyIndexDBs.Load()
 	assertIndexDBIsNil(t, legacyIDBs.getIDBPrev())
 	assertIndexDBIsNil(t, legacyIDBs.getIDBCurr())
@@ -1241,7 +1241,7 @@ func TestMustOpenLegacyIndexDBTables_prevOnly(t *testing.T) {
 	assertPathsExist(t, prevPath)
 
 	s := MustOpenStorage(storageDataPath, OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	legacyIDBs := s.legacyIndexDBs.Load()
 	assertIndexDBName(t, legacyIDBs.getIDBPrev(), prevName)
 	assertIndexDBIsNil(t, legacyIDBs.getIDBCurr())
@@ -1264,7 +1264,7 @@ func TestMustOpenLegacyIndexDBTables_currAndPrev(t *testing.T) {
 	assertPathsExist(t, prevPath, currPath)
 
 	s := MustOpenStorage(storageDataPath, OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	legacyIDBs := s.legacyIndexDBs.Load()
 	assertIndexDBName(t, legacyIDBs.getIDBPrev(), prevName)
 	assertIndexDBName(t, legacyIDBs.getIDBCurr(), currName)
@@ -1290,7 +1290,7 @@ func TestMustOpenLegacyIndexDBTables_nextIsRemoved(t *testing.T) {
 	assertPathsExist(t, prevPath, currPath, nextPath)
 
 	s := MustOpenStorage(storageDataPath, OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	legacyIDBs := s.legacyIndexDBs.Load()
 	assertIndexDBName(t, legacyIDBs.getIDBPrev(), prevName)
 	assertIndexDBName(t, legacyIDBs.getIDBCurr(), currName)
@@ -1326,7 +1326,7 @@ func TestMustOpenLegacyIndexDBTables_nextAndObsoleteDirsAreRemoved(t *testing.T)
 	assertPathsExist(t, obsolete1Path, obsolete2Path, prevPath, currPath, nextPath)
 
 	s := MustOpenStorage(storageDataPath, OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	legacyIDBs := s.legacyIndexDBs.Load()
 	assertIndexDBName(t, legacyIDBs.getIDBPrev(), prevName)
 	assertIndexDBName(t, legacyIDBs.getIDBCurr(), currName)
@@ -1350,7 +1350,7 @@ func TestLegacyMustRotateIndexDBs_dirNames(t *testing.T) {
 	assertPathsExist(t, prevPath, currPath)
 
 	s := MustOpenStorage(storageDataPath, OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	legacyIDBs := s.legacyIndexDBs.Load()
 	assertIndexDBName(t, legacyIDBs.getIDBPrev(), prevName)
 	assertIndexDBName(t, legacyIDBs.getIDBCurr(), currName)
@@ -1444,7 +1444,7 @@ func TestLegacyStorageGetTSDBStatus(t *testing.T) {
 	s.AddRows(mrsCurr, defaultPrecisionBits)
 	s.DebugFlush()
 	s = mustConvertToLegacy(s)
-	defer s.MustClose()
+	defer s.Close()
 
 	// fill partitioned index with data
 	const numMetricsPt = 3456

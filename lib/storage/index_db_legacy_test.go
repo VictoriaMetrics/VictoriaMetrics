@@ -35,7 +35,7 @@ func testLegacyIndexDBContainsTimeRange(t *testing.T, disablePerDayIndex bool) {
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
 	s = mustConvertToLegacy(s)
-	defer s.MustClose()
+	defer s.Close()
 
 	legacyIDBs := s.getLegacyIndexDBs()
 	defer s.putLegacyIndexDBs(legacyIDBs)
