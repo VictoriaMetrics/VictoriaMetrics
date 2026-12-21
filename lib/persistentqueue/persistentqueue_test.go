@@ -3,10 +3,14 @@ package persistentqueue
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fasttime"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 )
 
@@ -369,6 +373,175 @@ func TestQueueLimitedSize(t *testing.T) {
 	q.MustWriteBlock(block)
 	if n := q.GetPendingBytes(); n != 0 {
 		t.Fatalf("unexpected non-empty queue after writing a block with too big size; queue size: %d bytes", n)
+	}
+}
+
+func TestQueueReaderRolloverSurvivesCrash(t *testing.T) {
+	const queueDir = "queue-reader-rollover-crash"
+	const chunkFileSize = 64
+	const maxBlockSize = 8
+
+	if os.Getenv("VM_PQ_TEST_CHILD") == "1" {
+		// Simulate a process killed while the reader switches to the next
+		// chunk file and the writer still has buffered data to flush.
+		fs.MustRemoveDir(queueDir)
+		q := mustOpenInternal(queueDir, "foobar", chunkFileSize, maxBlockSize, 0)
+		// Prevent the time-based flush from masking the crash state.
+		q.lastMetainfoFlushTime = fasttime.UnixTimestamp()
+		for _, block := range []string{"aaaa", "bbbb", "cccc", "dddd", "eeee", "ffff", "gggg"} {
+			q.MustWriteBlock([]byte(block))
+		}
+		for i := 0; i < 5; i++ {
+			if _, ok := q.MustReadBlockNonblocking(nil); !ok {
+				fmt.Printf("unexpected empty queue at block %d\n", i)
+				os.Exit(2)
+			}
+		}
+		if err := q.nextChunkFileForRead(); err != nil {
+			fmt.Printf("unexpected error: %s\n", err)
+			os.Exit(2)
+		}
+		// Exit without closing the queue: buffered writer data and the open
+		// files die with the process, like on an OOM kill.
+		os.Exit(0)
+	}
+
+	fs.MustRemoveDir(queueDir)
+	cmd := exec.Command(os.Args[0], "-test.run", "^TestQueueReaderRolloverSurvivesCrash$")
+	cmd.Env = append(os.Environ(), "VM_PQ_TEST_CHILD=1")
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("unexpected error when running the child process: %s", err)
+	}
+	q := mustOpenInternal(queueDir, "foobar", chunkFileSize, maxBlockSize, 0)
+	defer func() {
+		q.MustClose()
+		fs.MustRemoveDir(queueDir)
+	}()
+	var blocks []string
+	for {
+		buf, ok := q.MustReadBlockNonblocking(nil)
+		if !ok {
+			break
+		}
+		blocks = append(blocks, string(buf))
+	}
+	expectedBlocks := "ffff,gggg"
+	gotBlocks := strings.Join(blocks, ",")
+	if gotBlocks != expectedBlocks {
+		t.Fatalf("unexpected blocks after restart; got %q; want %q", gotBlocks, expectedBlocks)
+	}
+}
+
+func TestQueueChunkRemovedAfterMetainfoPublish(t *testing.T) {
+	const queueDir = "queue-chunk-removal-crash"
+	const chunkFileSize = 64
+	const maxBlockSize = 8
+
+	if os.Getenv("VM_PQ_TEST_CHILD") == "1" {
+		fs.MustRemoveDir(queueDir)
+		q := mustOpenInternal(queueDir, "foobar", chunkFileSize, maxBlockSize, 0)
+		q.lastMetainfoFlushTime = fasttime.UnixTimestamp()
+		for _, block := range []string{"aaaa", "bbbb", "cccc", "dddd", "eeee", "ffff", "gggg"} {
+			q.MustWriteBlock([]byte(block))
+		}
+		for i := 0; i < 5; i++ {
+			if _, ok := q.MustReadBlockNonblocking(nil); !ok {
+				fmt.Printf("unexpected empty queue at block %d\n", i)
+				os.Exit(2)
+			}
+		}
+		// Make the metainfo publication fail, so the reader chunk switch
+		// crashes in the middle of it, like a process kill would.
+		metainfoPath := filepath.Join(queueDir, metainfoFilename)
+		fs.MustRemovePath(metainfoPath)
+		fs.MustMkdirFailIfExist(metainfoPath)
+		_, _ = q.readBlock(nil)
+		// The process must die at the metainfo write; reaching this line
+		// means the queue survived the crash simulation unexpectedly.
+		os.Exit(2)
+	}
+
+	fs.MustRemoveDir(queueDir)
+	cmd := exec.Command(os.Args[0], "-test.run", "^TestQueueChunkRemovedAfterMetainfoPublish$")
+	cmd.Env = append(os.Environ(), "VM_PQ_TEST_CHILD=1")
+	if err := cmd.Run(); err == nil {
+		t.Fatalf("unexpected: the child process survived the simulated crash")
+	}
+	// Restore a valid metainfo file with the offsets the queue had before
+	// the crash and reopen it.
+	if err := os.RemoveAll(filepath.Join(queueDir, metainfoFilename)); err != nil {
+		t.Fatalf("cannot remove the fake metainfo dir: %s", err)
+	}
+	mi := &metainfo{
+		Name:         "foobar",
+		ReaderOffset: 0,
+		WriterOffset: chunkFileSize,
+	}
+	if err := mi.WriteToFile(filepath.Join(queueDir, metainfoFilename)); err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	q := mustOpenInternal(queueDir, "foobar", chunkFileSize, maxBlockSize, 0)
+	defer func() {
+		q.MustClose()
+		fs.MustRemoveDir(queueDir)
+	}()
+	var blocks []string
+	for {
+		buf, ok := q.MustReadBlockNonblocking(nil)
+		if !ok {
+			break
+		}
+		blocks = append(blocks, string(buf))
+	}
+	expectedBlocks := "aaaa,bbbb,cccc,dddd,eeee"
+	gotBlocks := strings.Join(blocks, ",")
+	if gotBlocks != expectedBlocks {
+		t.Fatalf("unexpected blocks after restart; got %q; want %q", gotBlocks, expectedBlocks)
+	}
+}
+
+func TestQueueReopenTruncatesWriterTail(t *testing.T) {
+	const chunkFileSize = 64
+	const maxBlockSize = 8
+	path := "queue-reopen-truncates-writer-tail"
+	fs.MustRemoveDir(path)
+	q := mustOpenInternal(path, "foobar", chunkFileSize, maxBlockSize, 0)
+	q.MustWriteBlock([]byte("one!"))
+	q.MustClose()
+
+	// Simulate an unclean shutdown: the chunk file contains a block which
+	// wasn't acknowledged in metainfo.json.
+	var tail []byte
+	tail = encoding.MarshalUint64(tail, 6)
+	tail = append(tail, "stale!"...)
+	f, err := os.OpenFile(q.chunkFilePath(0), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatalf("cannot open the chunk file: %s", err)
+	}
+	if _, err := f.Write(tail); err != nil {
+		t.Fatalf("cannot write the stale tail: %s", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("cannot close the chunk file: %s", err)
+	}
+
+	q = mustOpenInternal(path, "foobar", chunkFileSize, maxBlockSize, 0)
+	defer func() {
+		q.MustClose()
+		fs.MustRemoveDir(path)
+	}()
+	// The unacknowledged tail must be truncated away on open.
+	if fi, err := os.Stat(q.writerPath); err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	} else if n := fi.Size(); n != 12 {
+		t.Fatalf("unexpected writer chunk size after open; got %d; want 12", n)
+	}
+	if buf, ok := q.MustReadBlockNonblocking(nil); !ok || string(buf) != "one!" {
+		t.Fatalf("unexpected block; got %q; ok=%v; want %q", buf, ok, "one!")
+	}
+	q.MustWriteBlock([]byte("two!"))
+	if buf, ok := q.MustReadBlockNonblocking(nil); !ok || string(buf) != "two!" {
+		t.Fatalf("unexpected block after reuse of the writer tail; got %q; ok=%v; want %q", buf, ok, "two!")
 	}
 }
 
