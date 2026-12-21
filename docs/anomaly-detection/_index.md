@@ -1,6 +1,6 @@
 ---
 title: Anomaly Detection
-description: "Use vmanomaly to detect anomalies in metrics and logs. Configure models, run inference, monitor the service, and connect results to alerts and dashboards."
+description: "vmanomaly learns how metrics, including those derived from logs and traces, normally behave and writes one anomaly score for alerts and dashboards."
 weight: 50
 menu:
   docs:
