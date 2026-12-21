@@ -371,7 +371,7 @@ Don't forget to replace the `{CLIENT_SECRET}` placeholder with the actual client
 # compose.yaml
 services:
   grafana:
-    image: grafana/grafana:12.1.0
+    image: grafana/grafana:13.3.3-slim
     ports:
       - 3000:3000
     environment:

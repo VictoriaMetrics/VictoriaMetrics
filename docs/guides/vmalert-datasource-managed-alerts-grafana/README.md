@@ -151,7 +151,7 @@ services:
       - ./alerts.yml:/etc/vmalert/alerts.yml:ro
 
   grafana:
-    image: grafana/grafana:12.4
+    image: grafana/grafana:13.3.3-slim
     depends_on:
       - victoriametrics
       - alertmanager

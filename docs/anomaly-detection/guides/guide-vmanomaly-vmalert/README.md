@@ -362,7 +362,7 @@ services:
 
   grafana:
     container_name: grafana
-    image: grafana/grafana:12.2.0
+    image: grafana/grafana:13.3.3-slim
     depends_on:
       - "victoriametrics"
     ports:
