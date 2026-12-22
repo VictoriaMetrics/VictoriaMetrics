@@ -600,3 +600,120 @@ func checkNamespaceLabelsFromEndpoints(t *testing.T, m *promutil.Labels) {
 		t.Fatalf("unexpected __meta_kubernetes_pod_name for %s; got %q; want %q", m, v, "demo-backend")
 	}
 }
+
+func TestGetEndpointsLabelsMissingPod(t *testing.T) {
+	newEndpoints := func(targetRef ObjectReference, ready bool) Endpoints {
+		addr := EndpointAddress{
+			IP:        "10.13.15.15",
+			TargetRef: targetRef,
+		}
+		subset := EndpointSubset{
+			Ports: []EndpointPort{
+				{
+					Name:     "http",
+					Port:     8080,
+					Protocol: "TCP",
+				},
+			},
+		}
+		if ready {
+			subset.Addresses = []EndpointAddress{addr}
+		} else {
+			subset.NotReadyAddresses = []EndpointAddress{addr}
+		}
+		return Endpoints{
+			Metadata: ObjectMeta{
+				Name:      "test-eps",
+				Namespace: "default",
+			},
+			Subsets: []EndpointSubset{subset},
+		}
+	}
+
+	podRef := ObjectReference{
+		Kind:      "Pod",
+		Namespace: "default",
+		Name:      "test-pod",
+	}
+
+	f := func(t *testing.T, eps Endpoints, namespaces []string, selectors []Selector, wantTargets int) {
+		t.Helper()
+		gw := &groupWatcher{
+			namespaces: namespaces,
+			selectors:  selectors,
+			m: map[string]*urlWatcher{
+				"pod": {
+					role:         "pod",
+					objectsByKey: map[string]object{},
+				},
+			},
+		}
+		ms := eps.getTargetLabels(gw)
+		if len(ms) != wantTargets {
+			t.Fatalf("unexpected number of targets; got %d; want %d", len(ms), wantTargets)
+		}
+		if wantTargets > 0 && ms[0].Get("__meta_kubernetes_pod_name") != "" {
+			t.Fatalf("unexpected pod label when pod is missing: %s", ms[0])
+		}
+	}
+
+	t.Run("wait for missing pod", func(t *testing.T) {
+		eps := newEndpoints(podRef, true)
+		gw := &groupWatcher{
+			m: map[string]*urlWatcher{
+				"pod": {
+					role:         "pod",
+					objectsByKey: map[string]object{},
+				},
+			},
+		}
+		if ms := eps.getTargetLabels(gw); len(ms) != 0 {
+			t.Fatalf("expected no targets while pod is missing; got %d", len(ms))
+		}
+		gw.m["pod"].objectsByKey["default/test-pod"] = &Pod{
+			Metadata: ObjectMeta{
+				Name:      "test-pod",
+				Namespace: "default",
+			},
+			Status: PodStatus{
+				PodIP: "10.13.15.15",
+			},
+		}
+		ms := eps.getTargetLabels(gw)
+		if len(ms) != 1 {
+			t.Fatalf("unexpected number of targets after pod arrives; got %d; want 1", len(ms))
+		}
+		if got := ms[0].Get("__meta_kubernetes_pod_name"); got != "test-pod" {
+			t.Fatalf("unexpected __meta_kubernetes_pod_name; got %q; want %q", got, "test-pod")
+		}
+	})
+
+	t.Run("wait for missing pod in notReadyAddresses", func(t *testing.T) {
+		f(t, newEndpoints(podRef, false), nil, nil, 0)
+	})
+
+	t.Run("wait for missing pod in watched namespace", func(t *testing.T) {
+		f(t, newEndpoints(podRef, true), []string{"default"}, nil, 0)
+	})
+
+	t.Run("do not wait for missing pod in unwatched namespace", func(t *testing.T) {
+		f(t, newEndpoints(podRef, true), []string{"other"}, nil, 1)
+	})
+
+	t.Run("do not wait when pod label selector is set", func(t *testing.T) {
+		f(t, newEndpoints(podRef, true), nil, []Selector{{Role: "pod", Label: "app=web"}}, 1)
+	})
+
+	t.Run("do not wait when pod field selector is set", func(t *testing.T) {
+		f(t, newEndpoints(podRef, true), nil, []Selector{{Role: "pod", Field: "status.phase=Running"}}, 1)
+	})
+
+	t.Run("wait when only non-pod selector is set", func(t *testing.T) {
+		f(t, newEndpoints(podRef, true), nil, []Selector{{Role: "endpoints", Label: "app=web"}}, 0)
+	})
+
+	t.Run("do not wait for non-pod targetRef", func(t *testing.T) {
+		f(t, newEndpoints(ObjectReference{Kind: "Node", Name: "node-1"}, true), nil, nil, 1)
+		f(t, newEndpoints(ObjectReference{}, true), nil, nil, 1)
+	})
+}

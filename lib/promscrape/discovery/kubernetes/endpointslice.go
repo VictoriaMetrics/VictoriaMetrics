@@ -51,8 +51,12 @@ func (eps *EndpointSlice) getTargetLabels(gw *groupWatcher) []*promutil.Labels {
 	var ms []*promutil.Labels
 	for _, ess := range eps.Endpoints {
 		var p *Pod
-		if o := gw.getObjectByRoleLocked("pod", ess.TargetRef.Namespace, ess.TargetRef.Name); o != nil {
-			p = o.(*Pod)
+		if ess.TargetRef.Kind == "Pod" && ess.TargetRef.Name != "" {
+			if o := gw.getObjectByRoleLocked("pod", ess.TargetRef.Namespace, ess.TargetRef.Name); o != nil {
+				p = o.(*Pod)
+			} else if gw.shouldWaitForPodLocked(ess.TargetRef.Namespace) {
+				continue
+			}
 		}
 		for _, epp := range eps.Ports {
 			for _, addr := range ess.Addresses {

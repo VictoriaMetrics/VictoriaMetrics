@@ -161,9 +161,11 @@ func appendEndpointLabelsForAddresses(ms []*promutil.Labels, gw *groupWatcher, p
 	eas []EndpointAddress, epp EndpointPort, svc *Service, ready string) []*promutil.Labels {
 	for _, ea := range eas {
 		var p *Pod
-		if ea.TargetRef.Name != "" {
+		if ea.TargetRef.Kind == "Pod" && ea.TargetRef.Name != "" {
 			if o := gw.getObjectByRoleLocked("pod", ea.TargetRef.Namespace, ea.TargetRef.Name); o != nil {
 				p = o.(*Pod)
+			} else if gw.shouldWaitForPodLocked(ea.TargetRef.Namespace) {
+				continue
 			}
 		}
 		m := getEndpointLabelsForAddressAndPort(gw, podPortsSeen, eps, ea, epp, p, svc, ready)

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -461,6 +462,26 @@ func (gw *groupWatcher) getObjectByRoleLocked(role, namespace, name string) obje
 		}
 	}
 	return nil
+}
+
+func (gw *groupWatcher) shouldWaitForPodLocked(namespace string) bool {
+	if namespace == "" {
+		return false
+	}
+	if len(gw.namespaces) > 0 && !slices.Contains(gw.namespaces, namespace) {
+		return false
+	}
+	for _, s := range gw.selectors {
+		if s.Role == "pod" && (s.Label != "" || s.Field != "") {
+			return false
+		}
+	}
+	for _, uw := range gw.m {
+		if uw.role == "pod" && (uw.namespace == "" || uw.namespace == namespace) {
+			return true
+		}
+	}
+	return false
 }
 
 func (gw *groupWatcher) startWatchersForRole(role string, aw *apiWatcher) {

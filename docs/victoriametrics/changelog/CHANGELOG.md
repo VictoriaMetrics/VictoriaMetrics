@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/) and [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/): skip scraping `endpoints` and `endpointslice` targets referencing a `Pod` until the pod metadata is available in Kubernetes service discovery, unless pods may be filtered out by configured `namespaces` or `role: pod` selectors. Previously, endpoints arriving before their pod (or lingering briefly after pod deletion) could be scraped without pod and container labels. See [#12227](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12227).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
