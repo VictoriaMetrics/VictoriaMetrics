@@ -15,7 +15,8 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
 )
 
-var maxGraphiteSeries = flag.Int("search.maxGraphiteSeries", 300e3, "The maximum number of time series, which can be scanned during queries to Graphite Render API. "+
+var maxGraphiteSeries = flag.Int("search.maxGraphiteSeries", 300e3, "The maximum number of unique time series the storage can return for a request to the Graphite /render or /tags/findSeries API. "+
+	"In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on vmstorage or vmsingle side for the Graphite /render API. "+
 	"See https://docs.victoriametrics.com/victoriametrics/integrations/graphite/#render-api")
 
 var maxGraphitePathExpressionLen = flag.Int("search.maxGraphitePathExpressionLen", 1024, "The maximum length of pathExpression field in Graphite series. "+

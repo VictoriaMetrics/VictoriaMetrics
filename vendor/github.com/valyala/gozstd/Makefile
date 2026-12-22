@@ -3,7 +3,7 @@ GOARCH ?= $(shell go env GOARCH)
 GOOS_GOARCH := $(GOOS)_$(GOARCH)
 GOOS_GOARCH_NATIVE := $(shell go env GOHOSTOS)_$(shell go env GOHOSTARCH)
 LIBZSTD_NAME := libzstd_$(GOOS_GOARCH).a
-ZSTD_VERSION ?= v1.5.7
+ZSTD_VERSION ?= v1.6.0
 ZIG_VERSION ?= 0.15.1
 BASE_IMAGE ?= alpine:latest
 BUILDER_IMAGE := local/builder:2.0.0-$(shell echo $(BASE_IMAGE) | tr : _ | tr / _)-zig-$(ZIG_VERSION)
@@ -37,6 +37,8 @@ else ifeq ($(GOOS_GOARCH),windows_amd64)
 	TARGET=x86_64-windows GOARCH=amd64 GOOS=windows $(MAKE) package-arch
 else ifeq ($(GOOS_GOARCH),freebsd_amd64)
 	TARGET=x86_64-freebsd GOARCH=amd64 GOOS=freebsd $(MAKE) package-arch
+else ifeq ($(GOOS_GOARCH),linux_s390x)
+	TARGET=s390x-linux-gnu GOARCH=s390x GOOS=linux $(MAKE) package-arch
 endif
 
 package-builder:
@@ -71,10 +73,12 @@ release:
 	GOOS=linux GOARCH=ppc64le $(MAKE) libzstd.a
 	GOOS=linux_musl GOARCH=amd64 $(MAKE) libzstd.a
 	GOOS=linux_musl GOARCH=arm64 $(MAKE) libzstd.a
+	GOOS=linux GOARCH=riscv64 $(MAKE) libzstd.a
 	GOOS=darwin GOARCH=arm64 $(MAKE) libzstd.a
 	GOOS=darwin GOARCH=amd64 $(MAKE) libzstd.a
 	GOOS=windows GOARCH=amd64 $(MAKE) libzstd.a
 	GOOS=freebsd GOARCH=amd64 $(MAKE) libzstd.a
+	GOOS=linux GOARCH=s390x $(MAKE) libzstd.a
 
 clean:
 	rm -f $(LIBZSTD_NAME)

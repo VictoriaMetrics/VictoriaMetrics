@@ -1910,6 +1910,29 @@ requests at this port, by specifying `-tls` and `-mtls` command-line flags. For 
 By default, system-wide [TLS Root CA](https://en.wikipedia.org/wiki/Root_certificate) is used for verifying client certificates if `-mtls` command-line flag is specified.
 It is possible to specify custom TLS Root CA via `-mtlsCAFile` command-line flag.
 
+[Enterprise version of VictoriaMetrics](https://docs.victoriametrics.com/victoriametrics/enterprise/) supports restricting mTLS clients
+to the given list of [DNS Subject Alternative Names](https://en.wikipedia.org/wiki/Subject_Alternative_Name) via `-mtlsAllowedSANsFile` command-line flag.
+The file must contain one SAN per line. Lines starting with `#` and empty lines are ignored. For example:
+
+```text
+# vmagent instances
+vmagent-1.my.local
+vmagent-2.my.local
+```
+
+```sh
+./victoria-metrics -tls -mtls -mtlsCAFile=ca.crt -mtlsAllowedSANsFile=allowed_sans.txt
+```
+
+The client certificate must contain at least one DNS SAN from the file, otherwise the TLS handshake fails.
+SANs are compared as case-sensitive exact strings. Wildcards aren't supported. Only DNS SANs are checked: IP, email and URI SANs are ignored.
+An empty file denies all the clients.
+
+The file is re-read every second, so changes are applied without restart. `-mtlsAllowedSANsFile` may point to an http(s) url.
+If the file cannot be read, new TLS connections are rejected until it becomes readable again. Already established connections aren't affected.
+
+`-mtlsAllowedSANsFile` has no effect without `-mtls` command-line flag.
+
 ### Automatic issuing of TLS certificates
 
 All the VictoriaMetrics [Enterprise](https://docs.victoriametrics.com/victoriametrics/enterprise/) components support automatic issuing of TLS certificates for public HTTPS server running at `-httpListenAddr`

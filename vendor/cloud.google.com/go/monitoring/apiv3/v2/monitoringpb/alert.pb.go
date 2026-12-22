@@ -289,7 +289,7 @@ type AlertPolicy struct {
 	// Identifier. Required if the policy exists. The resource name for this
 	// policy. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/alertPolicies/[ALERT_POLICY_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/alertPolicies/[ALERT_POLICY_ID]
 	//
 	// `[ALERT_POLICY_ID]` is assigned by Cloud Monitoring when the policy
 	// is created. When calling the
@@ -362,7 +362,7 @@ type AlertPolicy struct {
 	// [google.monitoring.v3.NotificationChannelService.ListNotificationChannels]
 	// method. The format of the entries in this field is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/notificationChannels/[CHANNEL_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/notificationChannels/[CHANNEL_ID]
 	NotificationChannels []string `protobuf:"bytes,14,rep,name=notification_channels,json=notificationChannels,proto3" json:"notification_channels,omitempty"`
 	// A read-only record of the creation of the alerting policy. If provided
 	// in a call to create or update, this field will be ignored.
@@ -602,7 +602,7 @@ type AlertPolicy_Condition struct {
 	// Required if the condition exists. The unique resource name for this
 	// condition. Its format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/alertPolicies/[POLICY_ID]/conditions/[CONDITION_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/alertPolicies/[POLICY_ID]/conditions/[CONDITION_ID]
 	//
 	// `[CONDITION_ID]` is assigned by Cloud Monitoring when the
 	// condition is created as part of a new or updated alerting policy.
@@ -1678,12 +1678,12 @@ type AlertPolicy_Condition_SqlCondition struct {
 	// For example, the following query extracts all log entries containing an
 	// HTTP request:
 	//
-	//	SELECT
-	//	  timestamp, log_name, severity, http_request, resource, labels
-	//	FROM
-	//	  my-project.global._Default._AllLogs
-	//	WHERE
-	//	  http_request IS NOT NULL
+	//     SELECT
+	//       timestamp, log_name, severity, http_request, resource, labels
+	//     FROM
+	//       my-project.global._Default._AllLogs
+	//     WHERE
+	//       http_request IS NOT NULL
 	Query string `protobuf:"bytes,1,opt,name=query,proto3" json:"query,omitempty"`
 	// The schedule indicates how often the query should be run.
 	//
@@ -2224,7 +2224,7 @@ type AlertPolicy_AlertStrategy_NotificationChannelStrategy struct {
 	// notification_channels field of this AlertPolicy.
 	// The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/notificationChannels/[CHANNEL_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/notificationChannels/[CHANNEL_ID]
 	NotificationChannelNames []string `protobuf:"bytes,1,rep,name=notification_channel_names,json=notificationChannelNames,proto3" json:"notification_channel_names,omitempty"`
 	// The frequency at which to send reminder notifications for open
 	// incidents.

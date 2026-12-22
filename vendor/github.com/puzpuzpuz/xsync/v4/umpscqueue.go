@@ -14,7 +14,7 @@ func NewUMPSCQueue[T any]() *UMPSCQueue[T] {
 	return q
 }
 
-// A UMPSCQueue an unbounded multi-producer single-consumer concurrent queue. It is meant to serve
+// A UMPSCQueue is an unbounded multi-producer single-consumer concurrent queue. It is meant to serve
 // as a replacement for a channel. However, crucially, it has infinite capacity. This is a very bad
 // idea in many cases as it means that it never exhibits backpressure. In other words, if nothing
 // is consuming elements from the queue, it will eventually consume all available memory and crash
@@ -24,6 +24,37 @@ func NewUMPSCQueue[T any]() *UMPSCQueue[T] {
 //
 // Note however that because no locks are acquired, it is unsafe for multiple goroutines to consume
 // from the queue. Consumers must explicitly synchronize between themselves.
+//
+// UMPSCQueue instances must be created with NewUMPSCQueue function. A UMPSCQueue must not be copied
+// after first use.
+//
+// Enqueue never blocks. Dequeue blocks while the queue is empty: the consumer goroutine sleeps, it
+// doesn't spin. A blocked Dequeue can't be interrupted, as the queue has no close operation, no
+// non-blocking dequeue and no timeouts. To stop the consumer, enqueue a value that tells it to stop:
+//
+//	type message struct {
+//		payload string
+//		stop    bool
+//	}
+//
+//	q := xsync.NewUMPSCQueue[message]()
+//	go func() {
+//		for {
+//			m := q.Dequeue()
+//			if m.stop {
+//				return
+//			}
+//			process(m.payload)
+//		}
+//	}()
+//	// Later, when it's time to stop the consumer:
+//	q.Enqueue(message{stop: true})
+//
+// The queue is FIFO: if an Enqueue call returns before another one starts, its value is dequeued
+// first. So, a stop value enqueued once all producers are done is the last value to be dequeued.
+//
+// The queue allocates memory in segments of several thousand items each, starting with the first
+// one in NewUMPSCQueue. This makes it a poor fit for the programs that need lots of queues.
 type UMPSCQueue[T any] struct {
 	// Represents the current head of the queue. This is updated by writers as they materialize the
 	// segments of the queue.

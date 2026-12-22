@@ -66,6 +66,9 @@ package-victoria-metrics-arm64:
 package-victoria-metrics-ppc64le:
 	APP_NAME=victoria-metrics $(MAKE) package-via-docker-ppc64le
 
+package-victoria-metrics-s390x:
+	APP_NAME=victoria-metrics $(MAKE) package-via-docker-s390x
+
 package-victoria-metrics-386:
 	APP_NAME=victoria-metrics $(MAKE) package-via-docker-386
 

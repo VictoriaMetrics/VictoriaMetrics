@@ -1,6 +1,7 @@
 // Package writer provides interfaces for pluggable compression implementations
-// used by gzhttp. Custom gzip and zstd encoders can be provided by implementing
-// the GzipWriter/ZstdWriter interfaces and corresponding factory types.
+// used by gzhttp. Custom gzip, zstd and brotli encoders can be provided by
+// implementing the GzipWriter/ZstdWriter/BrotliWriter interfaces and
+// corresponding factory types.
 package writer
 
 import (
@@ -58,4 +59,23 @@ type ZstdWriterFactory struct {
 	// New must return a new ZstdWriter.
 	// level will always be within the return limits above.
 	New func(writer io.Writer, level int) ZstdWriter
+}
+
+// BrotliWriter implements the functions needed for brotli compression.
+// Flush must emit all data written so far, as a brotli flush does.
+type BrotliWriter interface {
+	Write(p []byte) (int, error)
+	Close() error
+	Flush() error
+}
+
+// BrotliWriterFactory contains the information needed for brotli implementations.
+// gzhttp has no brotli encoder of its own.
+type BrotliWriterFactory struct {
+	// Must return the minimum and maximum supported level.
+	Levels func() (min, max int)
+
+	// New must return a new BrotliWriter.
+	// level will always be within the return limits above.
+	New func(writer io.Writer, level int) BrotliWriter
 }

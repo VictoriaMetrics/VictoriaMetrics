@@ -18,7 +18,10 @@ groups:
             It might be crashlooping.
 
       - alert: UncleanShutdown
-        expr: vm_app_prev_shutdown_unclean == 1 and time() - vm_app_start_timestamp < 600
+        expr: |
+          (time() - vm_app_start_timestamp{prev_shutdown_unclean="true"} < 600)
+          or
+          (vm_app_prev_shutdown_unclean == 1 and time() - vm_app_start_timestamp{prev_shutdown_unclean=""} < 600)
         labels:
           severity: warning
         annotations:

@@ -27,6 +27,16 @@ func CalibrateScale(a []int64, ae int16, b []int64, be int16) (e int16) {
 		ae, be = be, ae
 	}
 
+	// Zeros and special values do not depend on exponent, no need to scale them.
+	// Return other side exponent in order to prevent bogus exponent from previous bug.
+	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12189
+	if isZerosOrSpecialValues(b) {
+		return ae
+	}
+	if isZerosOrSpecialValues(a) {
+		return be
+	}
+
 	upExp := ae - be
 	downExp := int16(0)
 	for _, v := range a {
@@ -68,6 +78,15 @@ func CalibrateScale(a []int64, ae int16, b []int64, be int16) (e int16) {
 		}
 	}
 	return be + downExp
+}
+
+func isZerosOrSpecialValues(va []int64) bool {
+	for _, v := range va {
+		if v != 0 && !isSpecialValue(v) {
+			return false
+		}
+	}
+	return true
 }
 
 func getDecimalMultiplier(exp uint16) int64 {
@@ -199,7 +218,8 @@ func AppendFloatToDecimal(dst []int64, src []float64) ([]int64, int16) {
 	ea = ea[:len(src)]
 
 	// Determine the minimum exponent across all src items.
-	minExp := int16(1<<15 - 1)
+	const undefinedExp = int16(1<<15 - 1)
+	minExp := undefinedExp
 	for i, f := range src {
 		v, exp := FromFloat(f)
 		va[i] = v
@@ -207,6 +227,16 @@ func AppendFloatToDecimal(dst []int64, src []float64) ([]int64, int16) {
 		if exp < minExp && !isSpecialValue(v) {
 			minExp = exp
 		}
+	}
+
+	if minExp == undefinedExp {
+		// Fast path - all values are special, no need in scaling them.
+		dst = append(dst, va...)
+		vae.va = va
+		vae.ea = ea
+		vaeBufPool.Put(vae)
+
+		return dst, 0
 	}
 
 	// Determine whether all the src items may be upscaled to minExp.

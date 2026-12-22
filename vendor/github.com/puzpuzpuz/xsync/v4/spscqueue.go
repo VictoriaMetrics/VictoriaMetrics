@@ -15,6 +15,10 @@ type SPSCQueueOf[I any] = SPSCQueue[I]
 // SPSCQueue instances must be created with NewSPSCQueue function.
 // A SPSCQueue must not be copied after first use.
 //
+// The queue has no blocking operations: TryEnqueue fails only if
+// the queue is full and TryDequeue fails only if it is empty. Retry
+// a failed call later, backing off between the attempts.
+//
 // Based on the data structure from the following article:
 // https://rigtorp.se/ringbuffer/
 type SPSCQueue[I any] struct {
@@ -37,7 +41,8 @@ func NewSPSCQueueOf[I any](capacity int) *SPSCQueue[I] {
 }
 
 // NewSPSCQueue creates a new SPSCQueue instance with the given
-// capacity.
+// capacity. Unlike in MPMCQueue, the capacity is not rounded up.
+// It panics if the capacity is not positive.
 func NewSPSCQueue[I any](capacity int) *SPSCQueue[I] {
 	if capacity < 1 {
 		panic("capacity must be positive number")
