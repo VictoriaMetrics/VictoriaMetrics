@@ -94,7 +94,8 @@ See more about [time filtering in InfluxDB](https://docs.influxdata.com/influxdb
 ## InfluxDB v2
 
 Migrating data from InfluxDB v2.x is not supported yet ([#32](https://github.com/VictoriaMetrics/vmctl/issues/32)).
-You may find useful a 3rd party solution for this - <https://github.com/jonppe/influx_to_victoriametrics>.
+You may find useful a 3rd party solution for this - <https://github.com/jonppe/influx_to_victoriametrics>
+or in Rust with a GUI - <https://github.com/isarrider/influx_2_victoriametrics>.
 
 ## Configuration
 
