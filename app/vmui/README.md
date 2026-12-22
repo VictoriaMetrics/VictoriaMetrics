@@ -2,7 +2,6 @@
 
 Web UI for VictoriaMetrics
 
-* [Docker image build](#docker-image-build)
 * [Static build](#static-build)
 * [Updating vmui embedded into VictoriaMetrics](#updating-vmui-embedded-into-victoriametrics)
 * [Predefined dashboards](#predefined-dashboards)
@@ -10,23 +9,6 @@ Web UI for VictoriaMetrics
 * [Timezone configuration](#timezone-configuration)
 
 ----
-
-### Docker image build
-
-Run the following command from the root of VictoriaMetrics repository in order to build `victoriametrics/vmui` Docker image:
-
-```
-make vmui-release
-```
-
-Then run the built image with:
-
-```
-docker run --rm --name vmui -p 8080:8080 victoriametrics/vmui
-```
-
-Then navigate to `http://localhost:8080` in order to see the web UI.
-
 
 ### Static build
 
