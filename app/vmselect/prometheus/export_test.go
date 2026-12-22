@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/protoparser/csvimport"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
 )
 
@@ -79,7 +80,11 @@ func TestExportCSVLine(t *testing.T) {
 	f(mn, []int64{1704067200000}, []float64{1}, []string{"__timestamp__:unix_ns"}, "1704067200000000000\n")
 	f(mn, []int64{1704067200000}, []float64{1}, []string{"__timestamp__:rfc3339"}, "2024-01-01T00:00:00Z\n")
 
+	f(mn, []int64{1704067200000}, []float64{1}, []string{"__timestamp__:custom:2006-01-02"}, "2024-01-01\n")
+	f(mn, []int64{1704067200000}, []float64{1}, []string{`__timestamp__:custom:2006 "01"`}, "\"2024 \"\"01\"\"\"\n")
+
 	f(mn, []int64{1000}, []float64{1}, []string{"__name__"}, "cpu_usage\n")
+	f(&storage.MetricName{MetricGroup: []byte(`a"b`)}, []int64{1000}, []float64{1}, []string{"__name__", "__value__"}, "\"a\"\"b\",1\n")
 	f(mn, []int64{1000}, []float64{1}, []string{"job"}, "node\n")
 	f(mn, []int64{1000}, []float64{1}, []string{"instance"}, "localhost:9090\n")
 	f(mn, []int64{1000}, []float64{1}, []string{"missing_label"}, "\n")
@@ -106,7 +111,7 @@ func TestExportCSVLine(t *testing.T) {
 	f(&storage.MetricName{
 		MetricGroup: []byte("m"),
 		Tags:        []storage.Tag{{Key: []byte("desc"), Value: []byte(`say "hello"`)}},
-	}, []int64{1000}, []float64{1}, []string{"desc"}, "\"say \\\"hello\\\"\"\n")
+	}, []int64{1000}, []float64{1}, []string{"desc"}, "\"say \"\"hello\"\"\"\n")
 
 	f(&storage.MetricName{
 		MetricGroup: []byte("m"),
@@ -129,4 +134,41 @@ func TestExportCSVLine(t *testing.T) {
 	if headerCommas != len(fieldNames)-1 {
 		t.Fatalf("expected %d commas in header, got %d", len(fieldNames)-1, headerCommas)
 	}
+}
+
+func TestExportCSVLineImportRoundTrip(t *testing.T) {
+	cds, err := csvimport.ParseColumnDescriptors("1:metric:m,2:time:unix_ms,3:label:host")
+	if err != nil {
+		t.Fatalf("cannot parse column descriptors: %s", err)
+	}
+	f := func(value string) {
+		t.Helper()
+		line := ExportCSVLine(&exportBlock{
+			mn: &storage.MetricName{
+				Tags: []storage.Tag{{Key: []byte("host"), Value: []byte(value)}},
+			},
+			timestamps: []int64{1000},
+			values:     []float64{1},
+		}, []string{"__value__", "__timestamp__:unix_ms", "host"})
+
+		var rows csvimport.Rows
+		rows.Unmarshal(line, cds)
+		if len(rows.Rows) != 1 || len(rows.Rows[0].Tags) != 1 {
+			t.Fatalf("cannot import %q exported as %q; got rows %+v", value, line, rows.Rows)
+		}
+		if got := rows.Rows[0].Tags[0].Value; got != value {
+			t.Fatalf("unexpected value after import of %q; got %q; want %q", line, got, value)
+		}
+	}
+
+	f("plain")
+	f("a,b")
+	f(`say "hi"`)
+	f(`"`)
+	f("it's, ok")
+	f(`<a>,b`)
+	f(`C:\temp,x`)
+	f("'quoted'")
+	f("a\r")
+	f(`","`)
 }

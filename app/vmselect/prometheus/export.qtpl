@@ -69,11 +69,7 @@
 					bb := quicktemplate.AcquireByteBuffer()
 					bb.B = time.Unix(timestamp/1000, (timestamp%1000)*1e6).AppendFormat(bb.B[:0], layout)
 				%}
-				{% if bytes.ContainsAny(bb.B, `"`+",\n") %}
-					{%qz bb.B %}
-				{% else %}
-					{%z= bb.B %}
-				{% endif %}
+				{%= exportCSVString(bb.B) %}
 				{% code
 					quicktemplate.ReleaseByteBuffer(bb)
 				%}
@@ -84,11 +80,25 @@
 		{% return %}
 	{% endif %}
 	{% code v := mn.GetTagValue(fieldName) %}
-	{% if bytes.ContainsAny(v, `"`+",\n") %}
-		{%qz= v %}
-	{% else %}
+	{%= exportCSVString(v) %}
+{% endfunc %}
+
+// The CSV importer reads a leading ' as a quote, wants quotes doubled and splits rows on line breaks, so they become \n.
+{% func exportCSVString(v []byte) %}
+	{% if !bytes.ContainsAny(v, `"`+",\n\r") && !bytes.HasPrefix(v, []byte("'")) %}
 		{%z= v %}
+		{% return %}
 	{% endif %}
+	{% code
+		// ReplaceAll copies even without a match, and this runs for every exported row.
+	%}
+	{% if bytes.IndexByte(v, '"') >= 0 %}
+		{% code v = bytes.ReplaceAll(v, []byte(`"`), []byte(`""`)) %}
+	{% endif %}
+	{% if bytes.IndexByte(v, '\n') >= 0 %}
+		{% code v = bytes.ReplaceAll(v, []byte("\n"), []byte(`\n`)) %}
+	{% endif %}
+	"{%z= v %}"
 {% endfunc %}
 
 {% func ExportPrometheusLine(xb *exportBlock) %}
