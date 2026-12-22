@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -2276,5 +2277,22 @@ users:
 					tc.size, attempts, tc.expectedAttempts)
 			}
 		}
+	}
+}
+
+func TestSetDefaultShutdownDelay(t *testing.T) {
+	f := flag.Lookup("http.shutdownDelay")
+	valueOrig, defValueOrig := f.Value.String(), f.DefValue
+	defer func() {
+		if err := f.Value.Set(valueOrig); err != nil {
+			t.Fatalf("cannot reset -http.shutdownDelay: %s", err)
+		}
+		f.DefValue = defValueOrig
+	}()
+
+	setDefaultShutdownDelay()
+
+	if f.DefValue != "5s" || f.Value.String() != "5s" {
+		t.Fatalf("unexpected -http.shutdownDelay; got default %q and value %q; want 5s", f.DefValue, f.Value.String())
 	}
 }
