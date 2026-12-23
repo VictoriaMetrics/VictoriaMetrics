@@ -2,13 +2,15 @@ export interface CardinalityRequestsParams {
   topN: number,
   match: string | null,
   date: string | null,
+  timezone: string,
   focusLabel: string | null,
 }
 
 export const getCardinalityInfo = (server: string, requestsParam: CardinalityRequestsParams) => {
   const match = requestsParam.match ? "&match[]=" + encodeURIComponent(requestsParam.match) : "";
   const focusLabel = requestsParam.focusLabel ? "&focusLabel=" + encodeURIComponent(requestsParam.focusLabel) : "";
-  return `${server}/api/v1/status/tsdb?topN=${requestsParam.topN}&date=${requestsParam.date}${match}${focusLabel}`;
+  const timezone = requestsParam.timezone ? `&timezone=${encodeURIComponent(requestsParam.timezone)}` : "";
+  return `${server}/api/v1/status/tsdb?topN=${requestsParam.topN}&date=${requestsParam.date}${timezone}${match}${focusLabel}`;
 };
 
 interface MetricNamesStatsParams {
