@@ -1,11 +1,19 @@
 package netstorage
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"math"
 	"reflect"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmstorage"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
 )
 
 func TestMergeSortBlocks(t *testing.T) {
@@ -351,4 +359,65 @@ func TestMergeResult(t *testing.T) {
 
 	// update covers origin
 	f([]int64{2, 3}, []int64{1, 4}, []int64{1, 4}, []float64{1, 1})
+}
+
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12251
+func TestExportBlocksStopsWorkersOnCancel(t *testing.T) {
+	t.Chdir(t.TempDir())
+	vmstorage.Init(1, time.Second, func(_ []storage.MetricRow) {})
+	defer vmstorage.Stop()
+
+	now := time.Now().UnixMilli()
+	var rows []storage.MetricRow
+	addSeries := func(prefix string, count int) {
+		for i := range count {
+			rows = append(rows, storage.MetricRow{
+				MetricNameRaw: storage.MarshalMetricNameRaw(nil, []prompb.Label{{Name: "__name__", Value: fmt.Sprintf("%s_%d", prefix, i)}}),
+				Timestamp:     now,
+				Value:         1,
+			})
+		}
+	}
+	addSeries("large", 100*gomaxprocs)
+	addSeries("small", 4*gomaxprocs)
+	if err := vmstorage.VMInsertAPI.WriteRows(rows); err != nil {
+		t.Fatalf("cannot write rows: %s", err)
+	}
+	vmstorage.DebugFlush()
+
+	f := func(prefix string, beforeCancel, afterCancel time.Duration) {
+		t.Helper()
+		tfs := []storage.TagFilter{{Value: []byte(prefix + "_.*"), IsRegexp: true}}
+		sq := storage.NewSearchQuery(now-1000, now+1000, [][]storage.TagFilter{tfs}, 0)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var calls, running atomic.Int64
+		err := ExportBlocks(ctx, nil, sq, func(_ *storage.MetricName, _ *storage.Block, _ storage.TimeRange, _ uint) error {
+			calls.Add(1)
+			running.Add(1)
+			defer running.Add(-1)
+			time.Sleep(beforeCancel)
+			cancel()
+			time.Sleep(afterCancel)
+			return nil
+		})
+		if n := running.Load(); n != 0 {
+			t.Fatalf("ExportBlocks returned while %d callbacks were running", n)
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("unexpected error: got %v; want %v", err, context.Canceled)
+		}
+		if n := calls.Load(); n > int64(gomaxprocs) {
+			t.Fatalf("queued blocks were processed after cancel: got %d calls; want at most %d", n, gomaxprocs)
+		}
+	}
+
+	// ExportBlocks must wait for running callbacks
+	f("large", 0, 100*time.Millisecond)
+
+	// ExportBlocks must skip blocks queued before the cancel
+	f("large", 100*time.Millisecond, 0)
+
+	// ExportBlocks must return an error if the cancel happens after all the blocks are queued
+	f("small", 100*time.Millisecond, 0)
 }
