@@ -1,6 +1,7 @@
 package netstorage
 
 import (
+	"errors"
 	"flag"
 	"math"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
 )
 
 func TestInitStopNodes(t *testing.T) {
@@ -331,6 +333,85 @@ func TestEqualSamplesPrefix(t *testing.T) {
 		Timestamps: []int64{1, 2},
 		Values:     []float64{5, math.Copysign(0, -1)},
 	}, 1)
+}
+
+func TestCollectTSDBStatuses(t *testing.T) {
+	status := func(n uint64) *storage.TSDBStatus {
+		return &storage.TSDBStatus{
+			TotalSeries:             n,
+			SeriesCountByMetricName: []storage.TopHeapEntry{{Name: "requests", Count: n}},
+		}
+	}
+	// Counts are in response order. Four nodes represent two two-node shards.
+	// A negative count fails the second tenant on that node.
+	f := func(dedup, deny bool, group string, rf int, counts []int, want uint64, wantPartial, wantErr bool) {
+		t.Helper()
+		n := len(counts)
+		g := &storageNodesGroup{name: group, nodesCount: n, replicationFactor: rf, groupsCount: 1}
+		if n == 4 {
+			g.nodesCount = 2
+			g.groupsCount = 2
+		}
+		snr := &storageNodesRequest{denyPartialResponse: deny, resultsCh: make(chan rpcResult, n)}
+		for i, count := range counts {
+			if n == 4 && i == 2 {
+				g = &storageNodesGroup{name: "b", nodesCount: 2, replicationFactor: 2, groupsCount: 2}
+			}
+			snr.sns = append(snr.sns, &storageNode{group: g})
+			// A failed second tenant must discard the first tenant's statistics too.
+			results := []any{&tsdbStatusResult{group: g, status: status(1)}}
+			r := &tsdbStatusResult{group: g}
+			if count < 0 {
+				r.err = errors.New("unavailable")
+			} else {
+				r.status = status(uint64(count - 1))
+			}
+			snr.resultsCh <- rpcResult{group: g, data: append(results, r)}
+		}
+		st, partial, err := snr.collectTSDBStatuses(10, dedup)
+		if (err != nil) != wantErr || partial != wantPartial {
+			t.Fatalf("got partial=%v, err=%v; want partial=%v, error=%v", partial, err, wantPartial, wantErr)
+		}
+		if err != nil {
+			return
+		}
+		if got := st.SeriesCountByMetricName; !reflect.DeepEqual(got, status(want).SeriesCountByMetricName) {
+			t.Fatalf("unexpected metric counts %v; want requests=%d", got, want)
+		}
+		if st.TotalSeries != want {
+			t.Fatalf("got %d series; want %d", st.TotalSeries, want)
+		}
+	}
+
+	// default
+	f(false, false, "a", 2, []int{3, 3, 5, 5}, 16, false, false)
+
+	// distinct shards
+	f(true, false, "a", 2, []int{3, 3, 5, 5}, 8, false, false)
+
+	// divergent replicas
+	f(true, false, "a", 2, []int{3, 9, 5, 1}, 8, false, false)
+
+	// unnamed
+	f(true, false, "", 2, []int{3, 4}, 7, false, false)
+
+	// no replication
+	f(true, false, "a", 1, []int{3, 4}, 7, false, false)
+
+	// partially replicated
+	f(true, false, "a", 2, []int{3, 4, 5}, 12, false, false)
+
+	// fallback
+	f(true, true, "a", 2, []int{-1, 4}, 4, false, false)
+
+	// missing shard
+	f(true, false, "a", 2, []int{-1, -1, 5, 5}, 5, true, false)
+
+	// deny partial
+	f(true, true, "a", 2, []int{-1, -1, 5, 5}, 0, false, true)
+
+	// all failed
+	f(true, false, "a", 2, []int{-1, -1}, 0, false, true)
 }
 
 func TestMergeResult(t *testing.T) {
