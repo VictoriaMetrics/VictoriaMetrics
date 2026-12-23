@@ -1736,6 +1736,10 @@ Limitations:
   isn't supported when `-offload.destination` is set.
 * [Snapshots](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#how-to-work-with-snapshots)
   and [backups](https://docs.victoriametrics.com/victoriametrics/vmbackup/) contain only the data stored on the local disk.
+* [Retention filters](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#retention-filters)
+  and [downsampling](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#downsampling) don't modify data in offloaded partitions,
+  since these partitions are read-only. They are still applied during querying.
+  The offloaded data is kept in object storage until [-retentionPeriod](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#retention).
 * Increasing `-offload.period` doesn't move partitions from `-offload.destination` back to the local disk.
 
 There are gauge metrics to monitor the offloaded data:
