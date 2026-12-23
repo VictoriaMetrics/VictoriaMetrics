@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"flag"
@@ -13,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -58,6 +60,7 @@ var (
 // AuthConfig represents auth config.
 type AuthConfig struct {
 	Users            []UserInfo   `yaml:"users,omitempty"`
+	AuthFiles        []string     `yaml:"auth_files,omitempty"`
 	UnauthorizedUser *UserInfo    `yaml:"unauthorized_user,omitempty"`
 	SSO              []*ssoConfig `yaml:"sso,omitempty"`
 
@@ -965,6 +968,9 @@ var (
 	// authConfigData needs to be updated each time authConfig is updated.
 	authConfigData atomic.Pointer[[]byte]
 
+	// authConfigFingerprint stores the hash of the auth config and all the files listed in auth_files.
+	authConfigFingerprint atomic.Pointer[[]byte]
+
 	// authConfig contains the currently loaded auth config
 	authConfig atomic.Pointer[AuthConfig]
 
@@ -987,8 +993,16 @@ func reloadAuthConfig() (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("failed to read -auth.config=%q: %w", *authConfigPath, err)
 	}
+	baseDir := ""
+	if !fscore.IsHTTPURL(*authConfigPath) {
+		absPath, err := filepath.Abs(*authConfigPath)
+		if err != nil {
+			return false, fmt.Errorf("cannot obtain abs path for -auth.config=%q: %w", *authConfigPath, err)
+		}
+		baseDir = filepath.Dir(absPath)
+	}
 
-	ok, err := reloadAuthConfigData(data)
+	ok, err := reloadAuthConfigDataWithBaseDir(data, baseDir)
 	if err != nil {
 		return false, fmt.Errorf("failed to parse -auth.config=%q: %w", *authConfigPath, err)
 	}
@@ -1003,8 +1017,39 @@ func reloadAuthConfig() (bool, error) {
 }
 
 func reloadAuthConfigData(data []byte) (bool, error) {
-	oldData := authConfigData.Load()
-	if oldData != nil && bytes.Equal(data, *oldData) {
+	return reloadAuthConfigDataWithBaseDir(data, "")
+}
+
+func reloadAuthConfigDataWithBaseDir(data []byte, baseDir string) (bool, error) {
+	var cfg struct {
+		AuthFiles []string `yaml:"auth_files,omitempty"`
+	}
+	if err := yaml.Unmarshal(envtemplate.ReplaceBytes(data), &cfg); err != nil {
+		return false, fmt.Errorf("failed to parse auth config: %w", err)
+	}
+	type authFile struct {
+		path string
+		data []byte
+	}
+	authFiles := make([]authFile, 0, len(cfg.AuthFiles))
+	h := sha256.New()
+	h.Write(data)
+	for _, filePath := range cfg.AuthFiles {
+		path := fscore.GetFilepath(baseDir, filePath)
+		fileData, err := fscore.ReadFileOrHTTP(path)
+		if err != nil {
+			return false, fmt.Errorf("cannot read auth file %q listed at `auth_files`: %w", path, err)
+		}
+		h.Write([]byte{0})
+		h.Write(fileData)
+		authFiles = append(authFiles, authFile{
+			path: path,
+			data: fileData,
+		})
+	}
+	fp := h.Sum(nil)
+	oldFP := authConfigFingerprint.Load()
+	if oldFP != nil && bytes.Equal(fp, *oldFP) {
 		// there are no updates in the config - skip reloading.
 		return false, nil
 	}
@@ -1013,6 +1058,15 @@ func reloadAuthConfigData(data []byte) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("failed to parse auth config: %w", err)
 	}
+	for _, f := range authFiles {
+		fileData := envtemplate.ReplaceBytes(f.data)
+		var users []UserInfo
+		if err := yaml.UnmarshalStrict(fileData, &users); err != nil {
+			return false, fmt.Errorf("cannot unmarshal auth file %q listed at `auth_files` as a list of users: %w", f.path, err)
+		}
+		ac.Users = append(ac.Users, users...)
+	}
+	ac.AuthFiles = nil
 
 	if err := normalizeSSOConfigs(ac.SSO); err != nil {
 		return false, fmt.Errorf("invalid SSO config: %w", err)
@@ -1055,6 +1109,7 @@ func reloadAuthConfigData(data []byte) (bool, error) {
 
 	authConfig.Store(ac)
 	authConfigData.Store(&data)
+	authConfigFingerprint.Store(&fp)
 	authUsers.Store(&m)
 	jwtAuthCache.Store(jwtc)
 
