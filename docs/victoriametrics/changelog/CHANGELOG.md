@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/#rules-backfilling): wait for space in the remote write queue during replay. Previously, replay could fail when a single query returned more time series than `-remoteWrite.maxQueueSize`. See [#11994](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11994).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

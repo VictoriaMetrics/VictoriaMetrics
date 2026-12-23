@@ -869,6 +869,9 @@ vmalert supports alerting and recording rules backfilling (aka `replay`). In rep
 can read the same rules configuration as normal, evaluate them on the given time range and backfill
 results via remote write to the configured storage. vmalert supports only the `prometheus` datasource type for backfilling.
 
+If the remote write queue fills up during replay, vmalert waits for space in the queue.
+This can slow down replay when the remote storage cannot keep up.
+
 Please note, that response caching may lead to unexpected results during and after backfilling process.
 In order to avoid this you need to reset cache contents or disable caching when using backfilling
 as described in [backfilling docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#backfilling).

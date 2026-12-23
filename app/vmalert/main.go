@@ -132,7 +132,7 @@ func main() {
 	}
 
 	if *replayFrom != "" {
-		rw, err := remotewrite.Init(context.Background())
+		rw, err := remotewrite.Init(context.Background(), true)
 		if err != nil {
 			logger.Fatalf("failed to init remoteWrite: %s", err)
 		}
@@ -236,7 +236,7 @@ func newManager(ctx context.Context) (*manager, error) {
 		querierBuilder: q,
 		labels:         labels,
 	}
-	rw, err := remotewrite.Init(ctx)
+	rw, err := remotewrite.Init(ctx, false)
 	if err != nil {
 		return nil, fmt.Errorf("failed to init remoteWrite: %w", err)
 	}

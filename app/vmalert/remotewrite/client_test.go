@@ -75,6 +75,44 @@ func TestClient_Push(t *testing.T) {
 	}
 }
 
+func TestClient_BlockOnFullQueue(t *testing.T) {
+	srv := newRWServer()
+	defer srv.Close()
+	c, err := NewClient(context.Background(), Config{
+		Addr:             srv.URL,
+		Concurrency:      1,
+		MaxQueueSize:     1,
+		MaxBatchSize:     3,
+		BlockOnFullQueue: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := GetDroppedRows()
+	var wg sync.WaitGroup
+	// Leave a partial batch for Close to flush.
+	const n = 4
+	for i := range n {
+		wg.Go(func() {
+			s := prompb.TimeSeries{Samples: []prompb.Sample{{Value: float64(i)}}}
+			if err := c.Push(s); err != nil {
+				t.Errorf("unexpected Push error: %s", err)
+			}
+		})
+	}
+	wg.Wait()
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.accepted(); got != n {
+		t.Fatalf("unexpected number of series: got %d; want %d", got, n)
+	}
+	if got := GetDroppedRows() - before; got != 0 {
+		t.Fatalf("unexpected number of dropped rows: got %d; want 0", got)
+	}
+}
+
 func TestClient_run_maxBatchSizeDuringShutdown(t *testing.T) {
 	const batchSize = 20
 

@@ -69,8 +69,9 @@ func InitSecretFlags() {
 }
 
 // Init creates Client object from given flags.
+// If blockOnFullQueue is true, Push waits for space in the queue.
 // Returns nil if addr flag wasn't set.
-func Init(ctx context.Context) (*Client, error) {
+func Init(ctx context.Context, blockOnFullQueue bool) (*Client, error) {
 	if *addr == "" {
 		return nil, nil
 	}
@@ -97,12 +98,13 @@ func Init(ctx context.Context) (*Client, error) {
 	}
 
 	return NewClient(ctx, Config{
-		Addr:          *addr,
-		AuthCfg:       authCfg,
-		Concurrency:   *concurrency,
-		MaxQueueSize:  *maxQueueSize,
-		MaxBatchSize:  *maxBatchSize,
-		FlushInterval: *flushInterval,
-		Transport:     tr,
+		Addr:             *addr,
+		AuthCfg:          authCfg,
+		Concurrency:      *concurrency,
+		MaxQueueSize:     *maxQueueSize,
+		BlockOnFullQueue: blockOnFullQueue,
+		MaxBatchSize:     *maxBatchSize,
+		FlushInterval:    *flushInterval,
+		Transport:        tr,
 	})
 }
