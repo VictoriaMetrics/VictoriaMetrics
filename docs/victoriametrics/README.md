@@ -1576,6 +1576,7 @@ The flag can be disabled at any time. The already created parts remain readable 
 
 > Parts created with `-storage.useTimestampsRef` cannot be queried and merged by VictoriaMetrics versions without support for this flag.
 > If you need to downgrade, then disable the flag and run [forced merge](#forced-merge) for every per-month partition.
+> Disable `-storage.shareTimestampsBlocks` too if the older version [doesn't support it](#sharing-identical-timestamps).
 > Forced merge runs in background and skips partitions with already running merges or without enough free disk space.
 > So wait until it is finished and make sure that all the partitions are merged before the downgrade.
 > Alternatively, restore the data from the [backup](#backups) made before enabling the flag.
