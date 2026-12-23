@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 )
 
@@ -70,8 +71,8 @@ func TestBlockStreamSharedTimestamps(t *testing.T) {
 	path3 := filepath.Join(t.TempDir(), "part3")
 	bsr.MustInitFromFilePart(path2)
 	testMergeToFilePart(t, path3, &bsr)
-	if n := fs.MustFileSize(filepath.Join(path3, timestampsFilename)); n < (seriesCount-1)*size {
-		t.Fatalf("unexpected size of timestamps after disabling the sharing; got %d bytes; want at least %d bytes", n, (seriesCount-1)*size)
+	if n := fs.MustFileSize(filepath.Join(path3, timestampsFilename)); n != seriesCount*size {
+		t.Fatalf("unexpected size of timestamps after disabling the sharing; got %d bytes; want %d bytes", n, seriesCount*size)
 	}
 	testCheckRowsInFilePart(t, path3, rows)
 
@@ -190,6 +191,7 @@ func testCheckRows(bsr *blockStreamReader, rows []rawRow) error {
 		if err := b.UnmarshalData(); err != nil {
 			return fmt.Errorf("cannot unmarshal block: %w", err)
 		}
+		values := decimal.AppendDecimalToFloat(nil, b.values, b.bh.Scale)
 		if len(b.timestamps) > len(rows) {
 			return fmt.Errorf("too many rows")
 		}
@@ -198,6 +200,9 @@ func testCheckRows(bsr *blockStreamReader, rows []rawRow) error {
 			if b.bh.TSID.MetricID != r.TSID.MetricID || timestamp != r.Timestamp {
 				return fmt.Errorf("unexpected row; got (metricID=%d, timestamp=%d); want (metricID=%d, timestamp=%d)",
 					b.bh.TSID.MetricID, timestamp, r.TSID.MetricID, r.Timestamp)
+			}
+			if values[i] != r.Value {
+				return fmt.Errorf("unexpected value for metricID=%d at timestamp=%d; got %v; want %v", r.TSID.MetricID, r.Timestamp, values[i], r.Value)
 			}
 		}
 		rows = rows[len(b.timestamps):]
