@@ -167,6 +167,9 @@ func (bsr *blockStreamReader) MustInitFromFilePart(path string) {
 
 	// There is no need in opening timestampsReaderAt in parallel with the files above,
 	// since it opens the file on the first read. So it costs nothing for parts without shared timestamps blocks.
+	//
+	// Do not advise random reads for it, since blocks for every time series are sorted by time.
+	// This means that their shared timestamps blocks are usually read in the order of increasing offsets, so the readahead is useful.
 	bsr.timestampsReaderAt = fs.MustOpenReaderAt(timestampsPath)
 }
 
@@ -174,13 +177,17 @@ func (bsr *blockStreamReader) MustInitFromFilePart(path string) {
 //
 // It closes *Reader files passed to Init.
 func (bsr *blockStreamReader) MustClose() {
+	// Close timestampsReaderAt before timestampsReader, since both of them read the same file.
+	// timestampsReader drops the file from the OS page cache on close,
+	// while the OS cannot drop pages, which are still mapped into memory by timestampsReaderAt.
+	bsr.timestampsReaderAt.MustClose()
+
 	// Close files in parallel in order to speed up this process on storage systems with high latency
 	// such as NFS or Ceph.
 	cs := []fs.MustCloser{
 		bsr.timestampsReader,
 		bsr.valuesReader,
 		bsr.indexReader,
-		bsr.timestampsReaderAt,
 	}
 	fs.MustCloseParallel(cs)
 
