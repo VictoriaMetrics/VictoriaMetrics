@@ -51,6 +51,7 @@ func benchmarkMergeFilePartsIdenticalTimestamps(b *testing.B, targets int) {
 		var bsw blockStreamWriter
 		bsw.MustInitFromFilePart(path, false, 1)
 		var ph partHeader
+		ph.Reset()
 		values := make([]int64, rowsPerSeries)
 		for metric := range metricsPerTarget {
 			for target := range targets {
