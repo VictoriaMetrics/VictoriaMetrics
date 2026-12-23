@@ -390,3 +390,31 @@ func mustCreateEmptyMetainfo(path, name string) {
 		panic(fmt.Errorf("cannot create metainfo: %w", err))
 	}
 }
+
+func TestQueueReadBlockAfterTruncatedChunk(t *testing.T) {
+	path := t.TempDir()
+
+	const headerSize = 8
+	const maxBlockSize = 32
+	const chunkFileSize = headerSize + maxBlockSize // One block per chunk.
+
+	block := []byte("incomplete")
+	q := mustOpenInternal(path, "foobar", chunkFileSize, maxBlockSize, 0)
+	oldest := q.chunkFilePath(0)
+	q.MustWriteBlock(block)
+	q.MustWriteBlock([]byte("valid"))
+	q.MustClose()
+
+	// Keep the header and half of the block contents.
+	if err := os.Truncate(oldest, headerSize+int64(len(block)/2)); err != nil {
+		t.Fatalf("cannot truncate %q: %s", oldest, err)
+	}
+
+	q = mustOpenInternal(path, "foobar", chunkFileSize, maxBlockSize, 0)
+	defer q.MustClose()
+
+	buf, ok := q.MustReadBlockNonblocking([]byte("prefix"))
+	if !ok || string(buf) != "prefixvalid" {
+		t.Fatalf("unexpected block; got %q, %v; want %q, true", buf, ok, "prefixvalid")
+	}
+}
