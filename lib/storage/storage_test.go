@@ -48,7 +48,7 @@ func TestUpdateCurrHourMetricIDs(t *testing.T) {
 
 	t.Run("empty_pending_metric_ids_stale_curr_hour", func(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 
 		hour := fasttime.UnixHour()
 		if hour%24 == 0 {
@@ -81,7 +81,7 @@ func TestUpdateCurrHourMetricIDs(t *testing.T) {
 	})
 	t.Run("empty_pending_metric_ids_valid_curr_hour", func(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 
 		hour := fasttime.UnixHour()
 		hmOrig := &hourMetricIDs{
@@ -111,7 +111,7 @@ func TestUpdateCurrHourMetricIDs(t *testing.T) {
 	})
 	t.Run("nonempty_pending_metric_ids_stale_curr_hour", func(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 
 		pendingHourEntries := &uint64set.Set{}
 		pendingHourEntries.Add(343)
@@ -150,7 +150,7 @@ func TestUpdateCurrHourMetricIDs(t *testing.T) {
 	})
 	t.Run("nonempty_pending_metric_ids_valid_curr_hour", func(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 
 		pendingHourEntries := &uint64set.Set{}
 		pendingHourEntries.Add(343)
@@ -193,7 +193,7 @@ func TestUpdateCurrHourMetricIDs(t *testing.T) {
 	})
 	t.Run("nonempty_pending_metric_ids_valid_curr_hour_start_of_day", func(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 
 		pendingHourEntries := &uint64set.Set{}
 		pendingHourEntries.Add(343)
@@ -237,7 +237,7 @@ func TestUpdateCurrHourMetricIDs(t *testing.T) {
 	})
 	t.Run("nonempty_pending_metric_ids_from_previous_hour_new_day", func(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 
 		hour := fasttime.UnixHour()
 		hour -= hour % 24
@@ -316,7 +316,7 @@ func TestStorageOpenClose(t *testing.T) {
 	}
 	for range 10 {
 		s := MustOpenStorage(path, opts)
-		s.MustClose()
+		s.Close()
 	}
 	fs.MustRemoveDir(path)
 }
@@ -332,7 +332,7 @@ func TestStorageRandTimestamps(t *testing.T) {
 			if err := testStorageRandTimestamps(s); err != nil {
 				t.Fatalf("error on iteration %d: %s", i, err)
 			}
-			s.MustClose()
+			s.Close()
 			s = MustOpenStorage(path, opts)
 		}
 	})
@@ -359,7 +359,7 @@ func TestStorageRandTimestamps(t *testing.T) {
 			}
 		}
 	})
-	s.MustClose()
+	s.Close()
 	fs.MustRemoveDir(path)
 }
 
@@ -527,7 +527,7 @@ func TestStorageDeletePendingSeries(t *testing.T) {
 	// Verify all metrics are present
 	assertCountRows(numMonths/2 + numMonths)
 
-	s.MustClose()
+	s.Close()
 }
 
 func TestStorageDeleteSeries(t *testing.T) {
@@ -552,7 +552,7 @@ func testStorageDeleteSeries(t *testing.T, concurrency int, disablePerDayIndex b
 	s := MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: disablePerDayIndex,
 	})
-	defer s.MustClose()
+	defer s.Close()
 
 	errs := make([]error, concurrency)
 	var wg sync.WaitGroup
@@ -745,7 +745,7 @@ func TestStorageDeleteSeries_EmptyFilters(t *testing.T) {
 	}
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
 
@@ -804,7 +804,7 @@ func TestStorageDeleteSeries_TooManyTimeseries(t *testing.T) {
 		rng := rand.New(rand.NewSource(1))
 		mrs := testGenerateMetricRowsWithPrefix(rng, uint64(opts.numMetrics), "metric", opts.tr)
 		s := MustOpenStorage(t.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 		s.AddRows(mrs, defaultPrecisionBits)
 		s.DebugFlush()
 
@@ -859,7 +859,7 @@ func TestStorageDeleteSeries_AddAgainInOneBatch(t *testing.T) {
 	defer testRemoveAll(t)
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 
 	var mn MetricName
 	mn.MetricGroup = []byte("metric")
@@ -971,7 +971,7 @@ func TestStorageDeleteSeries_CachesAreUpdatedOrReset(t *testing.T) {
 	}
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	s.AddRows([]MetricRow{mr1Month1, mr2Month2, mr3Month1, mr3Month2}, defaultPrecisionBits)
 	s.DebugFlush()
 
@@ -1404,7 +1404,7 @@ func TestStorageDeleteSeriesFromPrevAndCurrIndexDB(t *testing.T) {
 	s.DebugFlush()
 	deleteSeries(s, numSeries, 3*numSeries)
 
-	s.MustClose()
+	s.Close()
 }
 
 func TestStorageRegisterMetricNamesSerial(t *testing.T) {
@@ -1413,7 +1413,7 @@ func TestStorageRegisterMetricNamesSerial(t *testing.T) {
 	if err := testStorageRegisterMetricNames(s); err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
-	s.MustClose()
+	s.Close()
 	fs.MustRemoveDir(path)
 }
 
@@ -1436,7 +1436,7 @@ func TestStorageRegisterMetricNamesConcurrent(t *testing.T) {
 			t.Fatalf("timeout")
 		}
 	}
-	s.MustClose()
+	s.Close()
 	fs.MustRemoveDir(path)
 }
 
@@ -1572,7 +1572,7 @@ func TestStorageAddRowsSerial(t *testing.T) {
 	if err := testStorageAddRows(rng, s); err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
-	s.MustClose()
+	s.Close()
 	fs.MustRemoveDir(path)
 }
 
@@ -1601,7 +1601,7 @@ func TestStorageAddRowsConcurrent(t *testing.T) {
 			t.Fatalf("timeout")
 		}
 	}
-	s.MustClose()
+	s.Close()
 	fs.MustRemoveDir(path)
 }
 
@@ -1692,7 +1692,7 @@ func testStorageAddRows(rng *rand.Rand, s *Storage) error {
 	}
 	s1.tb.PutPartitions(ptws)
 
-	s1.MustClose()
+	s1.Close()
 
 	// Delete the snapshot and make sure it is no longer visible.
 	if err := s.DeleteSnapshot(snapshotName); err != nil {
@@ -1743,7 +1743,7 @@ func TestStorageSnapshots_CreateListDelete(t *testing.T) {
 
 	root := t.Name()
 	s := MustOpenStorage(root, OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
 
@@ -1827,6 +1827,43 @@ func TestStorageSnapshots_CreateListDelete(t *testing.T) {
 	assertPathDoesNotExist(indexSnapshot)
 }
 
+func TestStorageCloseWithSnapshot(t *testing.T) {
+	root := t.TempDir()
+	s := MustOpenStorage(root, OpenOptions{CreateSnapshotOnShutdown: true})
+	timestamp := time.Now().UnixMilli()
+	var mn MetricName
+	mn.MetricGroup = []byte("shutdown_snapshot")
+	mn.Tags = []Tag{{Key: []byte("source"), Value: []byte("test")}}
+	rows := []MetricRow{{
+		MetricNameRaw: mn.marshalRaw(nil),
+		Timestamp:     timestamp,
+		Value:         42,
+	}}
+	s.AddRows(rows, defaultPrecisionBits)
+
+	if err := s.Close(); err != nil {
+		t.Fatalf("cannot create shutdown snapshot: %v", err)
+	}
+	snapshotsDir := filepath.Join(root, snapshotsDirname)
+	entries, err := os.ReadDir(snapshotsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("expected one shutdown snapshot; got %d", len(entries))
+	}
+	snapshot := MustOpenStorage(filepath.Join(snapshotsDir, entries[0].Name()), OpenOptions{})
+	defer snapshot.Close()
+	tfs := NewTagFilters()
+	if err := tfs.Add(nil, mn.MetricGroup, false, false); err != nil {
+		t.Fatalf("cannot create tag filter: %v", err)
+	}
+	tr := TimeRange{MinTimestamp: timestamp, MaxTimestamp: timestamp}
+	if err := testAssertSearchResult(snapshot, tr, tfs, rows); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStorageDeleteStaleSnapshots(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	path := "TestStorageDeleteStaleSnapshots"
@@ -1869,7 +1906,7 @@ func TestStorageDeleteStaleSnapshots(t *testing.T) {
 	if len(snapshots) != 0 {
 		t.Fatalf("expecting zero snapshots; got %q", snapshots)
 	}
-	s.MustClose()
+	s.Close()
 	fs.MustRemoveDir(path)
 }
 
@@ -1903,7 +1940,7 @@ func TestStorageRowsNotAdded(t *testing.T) {
 		var gotMetrics Metrics
 		path := fmt.Sprintf("%s/%s", t.Name(), opts.name)
 		s := MustOpenStorage(path, OpenOptions{Retention: opts.retention, MaxBackfillAge: opts.maxBackfillAge})
-		defer s.MustClose()
+		defer s.Close()
 		s.AddRows(opts.mrs, defaultPrecisionBits)
 		s.DebugFlush()
 		s.UpdateMetrics(&gotMetrics)
@@ -2052,7 +2089,7 @@ func TestStorageRowsNotAdded_SeriesLimitExceeded(t *testing.T) {
 		}
 
 		assertCounts("Slow Path")
-		s.MustClose()
+		s.Close()
 
 		// Open the storage again and insert the same metrics again.
 		// This time tsidCache should have the metric names and the fast path
@@ -2061,7 +2098,7 @@ func TestStorageRowsNotAdded_SeriesLimitExceeded(t *testing.T) {
 		s.AddRows(mrs, defaultPrecisionBits)
 		s.DebugFlush()
 		assertCounts("Fast Path")
-		s.MustClose()
+		s.Close()
 
 		// Open the storage again, drop tsidCache, and insert the same metrics
 		// again. This time tsidCache should not have the metric names so they
@@ -2071,7 +2108,7 @@ func TestStorageRowsNotAdded_SeriesLimitExceeded(t *testing.T) {
 		s.AddRows(mrs, defaultPrecisionBits)
 		s.DebugFlush()
 		assertCounts("Slower Path")
-		s.MustClose()
+		s.Close()
 	}
 
 	const (
@@ -2127,7 +2164,7 @@ func TestStorageSearchMetricNames_VariousTimeRanges(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{
 			FutureRetention: time.Duration(math.MaxInt64),
 		})
-		defer s.MustClose()
+		defer s.Close()
 		s.AddRows(mrs, defaultPrecisionBits)
 		s.DebugFlush()
 
@@ -2192,7 +2229,7 @@ func TestStorageSearchMetricNames_TooManyTimeseries(t *testing.T) {
 		t.Helper()
 
 		s := MustOpenStorage(t.Name()+"/"+opts.path, OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 		s.AddRows(mrs, defaultPrecisionBits)
 		s.DebugFlush()
 
@@ -2387,7 +2424,7 @@ func TestStorageSearchLabelNames_VariousTimeRanges(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{
 			FutureRetention: time.Duration(math.MaxInt64),
 		})
-		defer s.MustClose()
+		defer s.Close()
 		s.AddRows(mrs, defaultPrecisionBits)
 		s.DebugFlush()
 
@@ -2438,7 +2475,7 @@ func TestStorageSearchLabelValues_VariousTimeRanges(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{
 			FutureRetention: time.Duration(math.MaxInt64),
 		})
-		defer s.MustClose()
+		defer s.Close()
 		s.AddRows(mrs, defaultPrecisionBits)
 		s.DebugFlush()
 
@@ -2480,7 +2517,7 @@ func TestStorageSearchTagValueSuffixes_VariousTimeRanges(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{
 			FutureRetention: time.Duration(math.MaxInt64),
 		})
-		defer s.MustClose()
+		defer s.Close()
 		s.AddRows(mrs, defaultPrecisionBits)
 		s.DebugFlush()
 
@@ -2521,7 +2558,7 @@ func TestStorageSearchGraphitePaths_VariousTimeRanges(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{
 			FutureRetention: time.Duration(math.MaxInt64),
 		})
-		defer s.MustClose()
+		defer s.Close()
 		s.AddRows(mrs, defaultPrecisionBits)
 		s.DebugFlush()
 
@@ -2641,7 +2678,7 @@ func TestStorageSearchLabelValues_SingleFilterOnLabelName(t *testing.T) {
 	}
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
 
@@ -2716,7 +2753,7 @@ func TestStorageSearchLabelValues_EmptyValuesAreNotReturned(t *testing.T) {
 	}
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
 
@@ -2758,7 +2795,7 @@ func TestStorageGetSeriesCount(t *testing.T) {
 		}
 
 		s := MustOpenStorage(t.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 		for _, tr := range trs {
 			for timestamp := tr.MinTimestamp; timestamp <= tr.MaxTimestamp; timestamp += msecPerDay {
 				for j := range mrs {
@@ -2843,7 +2880,7 @@ func TestStorageGetTSDBStatus(t *testing.T) {
 	}
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
 
@@ -2948,7 +2985,7 @@ func testStorageSearchWithoutIndex(t *testing.T, opts *testStorageSearchWithoutI
 		for tr, want := range opts.wantPerTimeRange {
 			opts.assertSearchResult(t, s, tr, want)
 		}
-		s.MustClose()
+		s.Close()
 	})
 
 	// The data is inserted and the search is performed when per-day index is
@@ -2965,7 +3002,7 @@ func testStorageSearchWithoutIndex(t *testing.T, opts *testStorageSearchWithoutI
 			}
 			opts.assertSearchResult(t, s, tr, want)
 		}
-		s.MustClose()
+		s.Close()
 	})
 
 	// The data is inserted when per-day index are enabled.
@@ -2976,7 +3013,7 @@ func testStorageSearchWithoutIndex(t *testing.T, opts *testStorageSearchWithoutI
 		})
 		s.AddRows(opts.mrs, defaultPrecisionBits)
 		s.DebugFlush()
-		s.MustClose()
+		s.Close()
 
 		s = MustOpenStorage(t.Name(), OpenOptions{
 			DisablePerDayIndex: true,
@@ -2984,7 +3021,7 @@ func testStorageSearchWithoutIndex(t *testing.T, opts *testStorageSearchWithoutI
 		for tr := range opts.wantPerTimeRange {
 			opts.assertSearchResult(t, s, tr, opts.wantEmpty)
 		}
-		s.MustClose()
+		s.Close()
 	})
 
 	// The data is inserted when per-day index is disabled.
@@ -2995,7 +3032,7 @@ func testStorageSearchWithoutIndex(t *testing.T, opts *testStorageSearchWithoutI
 		})
 		s.AddRows(opts.mrs, defaultPrecisionBits)
 		s.DebugFlush()
-		s.MustClose()
+		s.Close()
 
 		s = MustOpenStorage(t.Name(), OpenOptions{
 			DisablePerDayIndex: false,
@@ -3003,7 +3040,7 @@ func testStorageSearchWithoutIndex(t *testing.T, opts *testStorageSearchWithoutI
 		for tr := range opts.wantPerTimeRange {
 			opts.assertSearchResult(t, s, tr, opts.wantEmpty)
 		}
-		s.MustClose()
+		s.Close()
 	})
 }
 
@@ -3390,7 +3427,7 @@ func testStorageAddRowsWithZeroDate(t *testing.T, disablePerDayIndex bool) {
 	s := MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: disablePerDayIndex,
 	})
-	defer s.MustClose()
+	defer s.Close()
 
 	const numDays = 4
 	var metricNamesAll []string
@@ -3668,7 +3705,7 @@ func testStorageVariousDataPatterns(t *testing.T, disablePerDayIndex, registerOn
 		wantCounts.metrics.RowsAddedTotal += rowsAddedTotal
 		assertCounts(t, s, wantCounts, strict)
 
-		s.MustClose()
+		s.Close()
 	}
 
 	t.Run("sameBatchMetrics/sameRowMetrics/sameBatchDates/sameRowDates", func(t *testing.T) {
@@ -4027,7 +4064,7 @@ func TestStorageMetricTracker(t *testing.T) {
 
 	var gotMetrics Metrics
 	s := MustOpenStorage(t.Name(), OpenOptions{TrackMetricNamesStats: true})
-	defer s.MustClose()
+	defer s.Close()
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
 	s.UpdateMetrics(&gotMetrics)
@@ -4077,7 +4114,7 @@ func TestStorageSearchTagValueSuffixes_maxTagValueSuffixes(t *testing.T) {
 	mrs := testGenerateMetricRowsWithPrefix(rng, numMetrics, "metric.", tr)
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
 
@@ -4160,7 +4197,7 @@ func TestStorageMetrics_IndexDBBlockCaches(t *testing.T) {
 	mrs := testGenerateMetricRowsWithPrefix(rng, 1000, "metric", tr)
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 
 	// Check metrics right after the storage was opened.
 	assertMetrics(s)
@@ -4318,7 +4355,7 @@ func TestStorage_futureTimestamps(t *testing.T) {
 		assertData(t, s, tr, want.mrs)
 
 		// Reopen storage.
-		s.MustClose()
+		s.Close()
 		s = MustOpenStorage(t.Name(), OpenOptions{
 			FutureRetention: futureRetention,
 		})
@@ -4346,7 +4383,7 @@ func TestStorage_futureTimestamps(t *testing.T) {
 		assertLabelValues(t, s, tr, []string{})
 		assertData(t, s, tr, nil)
 
-		s.MustClose()
+		s.Close()
 	}
 
 	t.Run("future-1h", func(t *testing.T) {
@@ -4407,7 +4444,7 @@ func TestStorageAddFlushSearchMetricNamesConcurrently(t *testing.T) {
 	defer testRemoveAll(t)
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 
 	const numMetrics = 100
 	f := func(workerID int, tr TimeRange) error {
@@ -4542,7 +4579,7 @@ func TestStorageSwitchingBetweenGlobalAndPerDayIndexes(t *testing.T) {
 	assertAllMetricNames(s, mns1)
 
 	// Restart storage with per-day index disabled.
-	s.MustClose()
+	s.Close()
 	s = MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: true,
 	})
@@ -4552,7 +4589,7 @@ func TestStorageSwitchingBetweenGlobalAndPerDayIndexes(t *testing.T) {
 	assertAllMetricNames(s, mns2)
 
 	// Restart storage with per-day index enabled.
-	s.MustClose()
+	s.Close()
 	s = MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: false,
 	})
@@ -4562,7 +4599,7 @@ func TestStorageSwitchingBetweenGlobalAndPerDayIndexes(t *testing.T) {
 	assertAllMetricNames(s, slices.Concat(mns1, mns3))
 
 	// Restart storage with per-day index disabled.
-	s.MustClose()
+	s.Close()
 	s = MustOpenStorage(t.Name(), OpenOptions{
 		DisablePerDayIndex: true,
 	})
@@ -4571,5 +4608,5 @@ func TestStorageSwitchingBetweenGlobalAndPerDayIndexes(t *testing.T) {
 	s.DebugFlush()
 	assertAllMetricNames(s, slices.Concat(mns2, mns4))
 
-	s.MustClose()
+	s.Close()
 }

@@ -206,16 +206,27 @@ func (tb *table) addPartitionWrapperLocked(pt *partition) *partitionWrapper {
 	return ptw
 }
 
+func (tb *table) stopWorkers() {
+	// Prevent new force merges from registering after shutdown starts.
+	tb.ptwsLock.Lock()
+	select {
+	case <-tb.stopCh:
+	default:
+		close(tb.stopCh)
+	}
+	tb.ptwsLock.Unlock()
+	tb.retentionWatcherWG.Wait()
+	tb.historicalMergeWatcherWG.Wait()
+	tb.forceMergeWG.Wait()
+}
+
 // MustClose closes the table.
 //
 // This func must be called only when there are no goroutines using the
 // table, such as ones that ingest or retrieve time series samples or index
 // data.
 func (tb *table) MustClose() {
-	close(tb.stopCh)
-	tb.retentionWatcherWG.Wait()
-	tb.historicalMergeWatcherWG.Wait()
-	tb.forceMergeWG.Wait()
+	tb.stopWorkers()
 
 	tb.ptwsLock.Lock()
 	ptws := tb.ptws
@@ -290,11 +301,19 @@ func (tb *table) UpdateMetrics(m *TableMetrics) {
 //
 // Partitions are merged sequentially in order to reduce load on the system.
 func (tb *table) ForceMergePartitions(partitionNamePrefix string) error {
+	tb.ptwsLock.Lock()
+	select {
+	case <-tb.stopCh:
+		tb.ptwsLock.Unlock()
+		return errForciblyStopped
+	default:
+		tb.forceMergeWG.Add(1)
+	}
+	tb.ptwsLock.Unlock()
+	defer tb.forceMergeWG.Done()
+
 	ptws := tb.GetAllPartitions(nil)
 	defer tb.PutPartitions(ptws)
-
-	tb.forceMergeWG.Add(1)
-	defer tb.forceMergeWG.Done()
 
 	for _, ptw := range ptws {
 		if !strings.HasPrefix(ptw.pt.name, partitionNamePrefix) {

@@ -343,20 +343,24 @@ func getFilePartsConcurrency() int {
 	return n
 }
 
+// StopWorkers stops background workers and waits for them to exit.
+func (tb *Table) StopWorkers() {
+	tb.partsLock.Lock()
+	select {
+	case <-tb.stopCh:
+	default:
+		close(tb.stopCh)
+	}
+	tb.partsLock.Unlock()
+	tb.wg.Wait()
+}
+
 // MustClose closes the table.
 //
 // This func must be called only when there are no goroutines using the
 // table, such as ones that ingest or retrieve index data.
 func (tb *Table) MustClose() {
-	// Notify background workers to stop.
-	// The tb.partsLock is acquired in order to guarantee that tb.wg.Add() isn't called
-	// after tb.stopCh is closed and tb.wg.Wait() is called below.
-	tb.partsLock.Lock()
-	close(tb.stopCh)
-	tb.partsLock.Unlock()
-
-	// Wait for background workers to stop.
-	tb.wg.Wait()
+	tb.StopWorkers()
 
 	// Flush the remaining in-memory items to files.
 	tb.flushInmemoryItemsToFiles()

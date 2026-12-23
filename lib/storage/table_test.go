@@ -36,7 +36,7 @@ func TestGetPartition(t *testing.T) {
 	defer testRemoveAll(t)
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 
 	var ptw *partitionWrapper
 	timestamp := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
@@ -65,7 +65,7 @@ func TestGetPartition_concurrent(t *testing.T) {
 	defer testRemoveAll(t)
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 
 	begin := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
 	limit := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()

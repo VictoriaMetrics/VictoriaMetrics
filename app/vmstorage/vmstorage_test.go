@@ -67,7 +67,7 @@ func TestGetMaxMetrics(t *testing.T) {
 func TestGetSearchMaxMetrics(t *testing.T) {
 	s := storage.MustOpenStorage(t.TempDir(), storage.OpenOptions{})
 	vms := &VMStorage{s: s, maxUniqueTimeseries: 2, maxUniqueTimeSeriesCalculated: 2}
-	defer s.MustClose()
+	defer s.Close()
 	timestamp := time.Now().UnixMilli()
 	var rows []storage.MetricRow
 	for _, name := range []string{"metric1", "metric2", "metric3"} {

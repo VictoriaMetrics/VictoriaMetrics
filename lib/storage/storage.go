@@ -68,6 +68,7 @@ type Storage struct {
 	futureRetentionMsecs        int64
 	maxBackfillAgeMsecs         int64
 	denyQueriesOutsideRetention bool
+	createSnapshotOnShutdown    bool
 
 	// lock file for exclusive access to the storage on the given path.
 	flockF *os.File
@@ -168,6 +169,7 @@ type OpenOptions struct {
 	FutureRetention             time.Duration
 	MaxBackfillAge              time.Duration
 	DenyQueriesOutsideRetention bool
+	CreateSnapshotOnShutdown    bool
 	MaxHourlySeries             int
 	MaxDailySeries              int
 	DisablePerDayIndex          bool
@@ -205,6 +207,7 @@ func MustOpenStorage(path string, opts OpenOptions) *Storage {
 		futureRetentionMsecs:        futureRetention.Milliseconds(),
 		maxBackfillAgeMsecs:         maxBackfillAge.Milliseconds(),
 		denyQueriesOutsideRetention: opts.DenyQueriesOutsideRetention,
+		createSnapshotOnShutdown:    opts.CreateSnapshotOnShutdown,
 		stopCh:                      make(chan struct{}),
 		idbPrefillStartSeconds:      idbPrefillStart.Milliseconds() / 1000,
 	}
@@ -849,16 +852,38 @@ func (s *Storage) resetAndSaveTSIDCache() {
 	s.mustSaveCache(s.tsidCache, tsidCacheFilename)
 }
 
-// MustClose closes the storage.
+// Close closes the storage.
 //
 // It is expected that the s is no longer used during the close.
-func (s *Storage) MustClose() {
+func (s *Storage) Close() error {
 	close(s.stopCh)
 
 	s.freeDiskSpaceWatcherWG.Wait()
 	s.legacyRetentionWatcherWG.Wait()
 	s.currHourMetricIDsUpdaterWG.Wait()
 	s.nextDayMetricIDsUpdaterWG.Wait()
+
+	var err error
+	if s.createSnapshotOnShutdown {
+		// Stop merges before making snapshot, since the snapshot flush skips parts owned by merges.
+		s.tb.stopWorkers()
+		ptws := s.tb.GetAllPartitions(nil)
+		for _, ptw := range ptws {
+			ptw.pt.stopWorkers()
+			ptw.pt.idb.tb.StopWorkers()
+		}
+		s.tb.PutPartitions(ptws)
+
+		if legacy := s.legacyIndexDBs.Load(); legacy != nil {
+			if db := legacy.getIDBPrev(); db != nil {
+				db.tb.StopWorkers()
+			}
+			if db := legacy.getIDBCurr(); db != nil {
+				db.tb.StopWorkers()
+			}
+		}
+		_, err = s.CreateSnapshot(context.Background())
+	}
 
 	s.tb.MustClose()
 
@@ -895,6 +920,7 @@ func (s *Storage) MustClose() {
 	if sl := s.dailySeriesLimiter; sl != nil {
 		sl.MustStop()
 	}
+	return err
 }
 
 func (s *Storage) mustLoadNextDayMetricIDs(timestamp uint64) *nextDayMetricIDs {

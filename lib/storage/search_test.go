@@ -91,7 +91,7 @@ func TestSearch(t *testing.T) {
 	defer testRemoveAll(t)
 
 	st := MustOpenStorage(t.Name(), OpenOptions{})
-	defer st.MustClose()
+	defer st.Close()
 
 	// Add rows to storage.
 	const rowsCount = 2e4
@@ -165,7 +165,7 @@ func TestSearch_StaleMarkersWithLargeValues(t *testing.T) {
 	defer testRemoveAll(t)
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 
 	metricNameRaw := MarshalMetricNameRaw(nil, []prompb.Label{{Name: "__name__", Value: "gauge"}})
 	ts := timestampFromTime(time.Now()) - 3600*1000
@@ -260,7 +260,7 @@ func TestSearch_VariousTimeRanges(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{
 			FutureRetention: time.Duration(math.MaxInt64),
 		})
-		defer s.MustClose()
+		defer s.Close()
 		s.AddRows(mrs, defaultPrecisionBits)
 		s.DebugFlush()
 
@@ -281,7 +281,7 @@ func TestStorageAddFlushSearchDataConcurrently(t *testing.T) {
 	defer testRemoveAll(t)
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 
 	const numMetrics = 100
 	f := func(workerID int, tr TimeRange) error {

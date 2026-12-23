@@ -73,7 +73,7 @@ func BenchmarkIndexDBAddTSIDs(b *testing.B) {
 	b.StopTimer()
 
 	s.tb.PutPartition(ptw)
-	s.MustClose()
+	s.Close()
 	fs.MustRemoveDir(path)
 }
 
@@ -253,7 +253,7 @@ func BenchmarkHeadPostingForMatchers(b *testing.B) {
 	})
 
 	s.tb.PutPartition(ptw)
-	s.MustClose()
+	s.Close()
 	fs.MustRemoveDir(path)
 }
 
@@ -309,6 +309,6 @@ func BenchmarkIndexDBGetTSIDs(b *testing.B) {
 	b.StopTimer()
 
 	s.tb.PutPartition(ptw)
-	s.MustClose()
+	s.Close()
 	fs.MustRemoveDir(path)
 }

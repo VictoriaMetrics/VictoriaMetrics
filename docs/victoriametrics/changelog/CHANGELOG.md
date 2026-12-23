@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmstorage` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): introduce `-createSnapshotOnShutdown` command-line flag to instruct the instance to create a local snapshot during graceful shutdown. The snapshot should contain all data stored by the instance before it exits, so we can use this snapshot to create a backup and restore it on another host without data loss. See [#12172](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12172).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

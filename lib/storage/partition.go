@@ -823,19 +823,23 @@ func incRefForParts(pws []*partWrapper) {
 	}
 }
 
+func (pt *partition) stopWorkers() {
+	// Serialize stopping with worker registration to avoid Add racing with Wait.
+	pt.partsLock.Lock()
+	select {
+	case <-pt.stopCh:
+	default:
+		close(pt.stopCh)
+	}
+	pt.partsLock.Unlock()
+	pt.wg.Wait()
+}
+
 // MustClose closes the pt, so the app may safely exit.
 //
 // The pt must be detached from table before calling pt.MustClose.
 func (pt *partition) MustClose() {
-	// Notify the background workers to stop.
-	// The pt.partsLock is acquired in order to guarantee that pt.wg.Add() isn't called
-	// after pt.stopCh is closed and pt.wg.Wait() is called below.
-	pt.partsLock.Lock()
-	close(pt.stopCh)
-	pt.partsLock.Unlock()
-
-	// Wait for background workers to stop.
-	pt.wg.Wait()
+	pt.stopWorkers()
 
 	// Flush the remaining in-memory rows to files.
 	pt.flushInmemoryRowsToFiles()

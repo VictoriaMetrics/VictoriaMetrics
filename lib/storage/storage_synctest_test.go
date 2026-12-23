@@ -32,7 +32,7 @@ func testStorageSearchTSIDs_corruptedIndex(t *testing.T, disablePerDayIndex bool
 		s := MustOpenStorage(t.Name(), OpenOptions{
 			DisablePerDayIndex: disablePerDayIndex,
 		})
-		defer s.MustClose()
+		defer s.Close()
 
 		now := time.Now().UTC()
 		tr := TimeRange{
@@ -145,7 +145,7 @@ func testStorageSearchMetricNames_corruptedIndex(t *testing.T, disablePerDayInde
 		s := MustOpenStorage(t.Name(), OpenOptions{
 			DisablePerDayIndex: disablePerDayIndex,
 		})
-		defer s.MustClose()
+		defer s.Close()
 
 		now := time.Now().UTC()
 		tr := TimeRange{
@@ -332,7 +332,7 @@ func testStorageAddRows_nextIndexDBPrefill(t *testing.T, disablePerDayIndex bool
 			time.Sleep(nextMonth.Sub(ct.Add(prefillStart)))
 
 			s := MustOpenStorage(t.Name(), opts)
-			defer s.MustClose()
+			defer s.Close()
 
 			const numSeries = 1000
 			addRows := func() {
@@ -495,7 +495,7 @@ func testStorageAddRows_nextDayIndexPrefill(t *testing.T, disablePerDayIndex boo
 		s := MustOpenStorage(t.Name(), OpenOptions{
 			DisablePerDayIndex: disablePerDayIndex,
 		})
-		defer s.MustClose()
+		defer s.Close()
 		s.AddRows(mrs0, defaultPrecisionBits)
 		s.DebugFlush()
 		if got, want := countMetricIDs(t, s, "metric0", today), numSeries; got != want {
@@ -700,7 +700,7 @@ func TestStorageNextDayMetricIDs_updatedAsynchronously(t *testing.T) {
 
 		const numSeries = 1000
 		s := MustOpenStorage(t.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 		ptw := s.tb.MustGetPartition(time.Now().UnixMilli())
 		idbID := ptw.pt.idb.id
 		s.tb.PutPartition(ptw)
@@ -768,13 +768,13 @@ func TestStorageNextDayMetricIDs_loadFromStoreToFile(t *testing.T) {
 
 		// Close the storage to persist nextDayMetricIDs to a file and then open
 		// it again to ensure that nextDayMetricIDs is populated correctly.
-		s.MustClose()
+		s.Close()
 		s = MustOpenStorage(t.Name(), OpenOptions{})
 		assertNextDayMetricIDs(t, s, idbID, date, numNextDayMetricIDs)
 
 		// Close storage and open it again at the last moment of the day.
 		// nextDayMetricIDs must still be populated.
-		s.MustClose()
+		s.Close()
 		sleepUntil(t, 2000, 1, 1, 23, 59, 59, 999_999_999)
 		s = MustOpenStorage(t.Name(), OpenOptions{})
 		assertNextDayMetricIDs(t, s, idbID, date, numNextDayMetricIDs)
@@ -783,28 +783,28 @@ func TestStorageNextDayMetricIDs_loadFromStoreToFile(t *testing.T) {
 		// nextDayMetricIDs must still be populated because nextDayMetricIDs
 		// needs to be preserved during the first hour of the day in order to
 		// speed up data ingestion.
-		s.MustClose()
+		s.Close()
 		sleepUntil(t, 2000, 1, 2, 0, 0, 0, 0)
 		s = MustOpenStorage(t.Name(), OpenOptions{})
 		assertNextDayMetricIDs(t, s, idbID, date, numNextDayMetricIDs)
 
 		// Close storage and open it again at the last moment of the first hour
 		// of the next day. nextDayMetricIDs must still be populated.
-		s.MustClose()
+		s.Close()
 		sleepUntil(t, 2000, 1, 2, 0, 59, 59, 999_999_999)
 		s = MustOpenStorage(t.Name(), OpenOptions{})
 		assertNextDayMetricIDs(t, s, idbID, date, numNextDayMetricIDs)
 
 		// Close storage and open it again at the first second of the second
 		// hour of the next day. nextDayMetricIDs must be reset.
-		s.MustClose()
+		s.Close()
 		sleepUntil(t, 2000, 1, 2, 1, 0, 0, 0)
 		s = MustOpenStorage(t.Name(), OpenOptions{})
 		assertNextDayMetricIDs(t, s, idbID, date+1, 0)
 
 		// Close the storage and open it again at the last hour.
 		// Insert data again to populate nextDayMetricIDs.
-		s.MustClose()
+		s.Close()
 		sleepUntil(t, 2000, 1, 2, 23, 30, 0, 0)
 		s = MustOpenStorage(t.Name(), OpenOptions{})
 		mrs = testGenerateMetricRowsWithPrefix(rng, numSeries, "metric", TimeRange{
@@ -821,7 +821,7 @@ func TestStorageNextDayMetricIDs_loadFromStoreToFile(t *testing.T) {
 		// While it is the last hour of the day, the current date and the date
 		// in nextDayMetricIDs do not match and therefore nextDayMetricIDs must
 		// not be populated.
-		s.MustClose()
+		s.Close()
 		sleepUntil(t, 2000, 1, 3, 23, 30, 0, 0)
 		s = MustOpenStorage(t.Name(), OpenOptions{})
 		assertNextDayMetricIDs(t, s, idbID, date+2, 0)
@@ -842,13 +842,13 @@ func TestStorageNextDayMetricIDs_loadFromStoreToFile(t *testing.T) {
 		// nextDayMetricIDs is not from yesterday but the day before yesterday
 		// and therefore nextDayMetricIDs must not be populated but it's date
 		// must still be day before the current date.
-		s.MustClose()
+		s.Close()
 		sleepUntil(t, 2000, 1, 5, 0, 30, 0, 0)
 		s = MustOpenStorage(t.Name(), OpenOptions{})
 		assertNextDayMetricIDs(t, s, idbID, date+3, 0)
 
 		// Close the storage to conclude the test.
-		s.MustClose()
+		s.Close()
 	})
 }
 
@@ -865,7 +865,7 @@ func TestStorageNextDayMetricIDs_update(t *testing.T) {
 
 		const numSeries = 1000
 		s := MustOpenStorage(t.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 		ptw := s.tb.MustGetPartition(time.Now().UnixMilli())
 		idbID := ptw.pt.idb.id
 		s.tb.PutPartition(ptw)
@@ -966,7 +966,7 @@ func TestStorageLastPartitionMetrics(t *testing.T) {
 		s := MustOpenStorage(t.Name(), OpenOptions{
 			FutureRetention: 2 * 365 * 24 * time.Hour,
 		})
-		defer s.MustClose()
+		defer s.Close()
 		assertLastPartitionEmpty(t, s)
 
 		// Insert rows with future timestamps. Current partition must be empty.
@@ -1060,7 +1060,7 @@ func TestStorage_futureAndHistoricalRetention(t *testing.T) {
 				day = time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, time.UTC)
 			}
 
-			s.MustClose()
+			s.Close()
 			nextMonth := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 			time.Sleep(nextMonth.Sub(now))
 			now = nextMonth
@@ -1070,7 +1070,7 @@ func TestStorage_futureAndHistoricalRetention(t *testing.T) {
 			})
 		}
 
-		s.MustClose()
+		s.Close()
 	})
 }
 
@@ -1092,7 +1092,7 @@ func TestStorage_defaultFutureRetention(t *testing.T) {
 		// synctests start at 2000-01-01T00:00:00Z
 
 		s := MustOpenStorage(t.Name(), OpenOptions{})
-		defer s.MustClose()
+		defer s.Close()
 
 		// Ingest samples for this and several days in the future. 10 samples
 		// per hour.
@@ -1183,7 +1183,7 @@ func TestStorage_partitionsOutsideRetentionAreRemoved(t *testing.T) {
 
 		// Reopen storage with smaller future retention. Future partitions
 		// outside the new future retention must be removed.
-		s.MustClose()
+		s.Close()
 		s = MustOpenStorage(t.Name(), OpenOptions{
 			Retention:       retention,
 			FutureRetention: 45 * 24 * time.Hour,
@@ -1206,7 +1206,7 @@ func TestStorage_partitionsOutsideRetentionAreRemoved(t *testing.T) {
 
 		// Reopen storage with smaller retention. Historical partitions
 		// outside the new future retention must be removed.
-		s.MustClose()
+		s.Close()
 		s = MustOpenStorage(t.Name(), OpenOptions{
 			Retention:       45 * 24 * time.Hour,
 			FutureRetention: 45 * 24 * time.Hour,
@@ -1227,7 +1227,7 @@ func TestStorage_partitionsOutsideRetentionAreRemoved(t *testing.T) {
 		assertPtExists(t, "2000_06", false)
 		assertPtExists(t, "2000_07", false)
 
-		s.MustClose()
+		s.Close()
 	})
 }
 
@@ -1433,13 +1433,13 @@ func TestStorage_denyQueriesOutsideRetention(t *testing.T) {
 		assertGraphitePaths(t, s, trOutsideRight, emptyGraphitePaths, false)
 
 		// Restart storage with DenyQueriesOutsideRetention on.
-		s.MustClose()
+		s.Close()
 		s = MustOpenStorage(t.Name(), OpenOptions{
 			Retention:                   retention,
 			FutureRetention:             futureRetention,
 			DenyQueriesOutsideRetention: true,
 		})
-		defer s.MustClose()
+		defer s.Close()
 
 		assertData(t, s, trInside, wantMRs, false)
 		assertData(t, s, trMatches, wantMRs, false)
@@ -1539,7 +1539,7 @@ func TestStorageAddRows_MaxBackfillAge(t *testing.T) {
 		// MaxBackfillAge must be the same as Retention.
 		// Also advance time a bit so that the storage will not use the same
 		// nanosecond for creating a new part for storing the samples.
-		s.MustClose()
+		s.Close()
 		time.Sleep(time.Nanosecond)
 		s = MustOpenStorage(t.Name(), OpenOptions{
 			Retention:      retention1y,
@@ -1550,7 +1550,7 @@ func TestStorageAddRows_MaxBackfillAge(t *testing.T) {
 
 		// Restart storage with MaxBackfillAge bigger than Retention. In this
 		// case, MaxBackfillAge must be the same as Retention.
-		s.MustClose()
+		s.Close()
 		time.Sleep(time.Nanosecond)
 		s = MustOpenStorage(t.Name(), OpenOptions{
 			Retention:      retention1y,
@@ -1560,7 +1560,7 @@ func TestStorageAddRows_MaxBackfillAge(t *testing.T) {
 		f(s, retention1y, 1)
 
 		// Restart storage with MaxBackfillAge smaller than Retention.
-		s.MustClose()
+		s.Close()
 		time.Sleep(time.Nanosecond)
 		s = MustOpenStorage(t.Name(), OpenOptions{
 			Retention:      retention1y,
@@ -1569,7 +1569,7 @@ func TestStorageAddRows_MaxBackfillAge(t *testing.T) {
 		f(s, retention1y, 1)
 		f(s, retention1y-time.Millisecond, 1)
 
-		s.MustClose()
+		s.Close()
 	})
 }
 
@@ -1581,7 +1581,7 @@ func TestStorageAddRows_currHourMetricIDs(t *testing.T) {
 			s := MustOpenStorage(t.Name(), OpenOptions{
 				DisablePerDayIndex: disablePerDayIndex,
 			})
-			defer s.MustClose()
+			defer s.Close()
 
 			now := time.Now().UTC()
 			currHourTR := TimeRange{

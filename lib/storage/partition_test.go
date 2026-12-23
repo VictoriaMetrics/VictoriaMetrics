@@ -228,7 +228,7 @@ func TestMergeInMemoryPartsFinal_pwsRefCount(t *testing.T) {
 	}
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
-	defer s.MustClose()
+	defer s.Close()
 	ptw := s.tb.MustGetPartition(time.Now().UnixMilli())
 	defer s.tb.PutPartition(ptw)
 	pt := ptw.pt
