@@ -372,20 +372,22 @@ func (s *Storage) legacyCreateSnapshot(ctx context.Context, snapshotName, srcDir
 	idbSnapshot := filepath.Join(srcDir, indexdbDirname, snapshotsDirname, snapshotName)
 	if idbPrev := legacyIDBs.getIDBPrev(); idbPrev != nil {
 		if idbPrev.offloaded {
-			return fmt.Errorf("cannot snapshot offloaded legacy indexDB %q", idbPrev.name)
-		}
-		prevSnapshot := filepath.Join(idbSnapshot, idbPrev.name)
-		if err := idbPrev.tb.LegacyCreateSnapshotAt(ctx, prevSnapshot); err != nil {
-			return err
+			logger.Warnf("skipping legacy indexDB %q offloaded to object storage during snapshot creation", idbPrev.name)
+		} else {
+			prevSnapshot := filepath.Join(idbSnapshot, idbPrev.name)
+			if err := idbPrev.tb.LegacyCreateSnapshotAt(ctx, prevSnapshot); err != nil {
+				return err
+			}
 		}
 	}
 	if idbCurr := legacyIDBs.getIDBCurr(); idbCurr != nil {
 		if idbCurr.offloaded {
-			return fmt.Errorf("cannot snapshot offloaded legacy indexDB %q", idbCurr.name)
-		}
-		currSnapshot := filepath.Join(idbSnapshot, idbCurr.name)
-		if err := idbCurr.tb.LegacyCreateSnapshotAt(ctx, currSnapshot); err != nil {
-			return err
+			logger.Warnf("skipping legacy indexDB %q offloaded to object storage during snapshot creation", idbCurr.name)
+		} else {
+			currSnapshot := filepath.Join(idbSnapshot, idbCurr.name)
+			if err := idbCurr.tb.LegacyCreateSnapshotAt(ctx, currSnapshot); err != nil {
+				return err
+			}
 		}
 	}
 	// idbSnapshot is missing if all the legacy indexDBs are offloaded.
