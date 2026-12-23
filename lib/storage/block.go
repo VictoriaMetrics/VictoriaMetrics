@@ -225,6 +225,9 @@ func (b *Block) hasResolvedTimestamps() bool {
 
 // marshalResolvedTimestamps converts b.resolvedTimestamps into regular marshaled timestamps, which do not depend on other blocks.
 func (b *Block) marshalResolvedTimestamps() {
+	if len(b.resolvedTimestamps) != int(b.bh.RowsCount) {
+		logger.Panicf("BUG: timestamps must be read from other blocks before marshaling the block; got %d timestamps; want %d", len(b.resolvedTimestamps), b.bh.RowsCount)
+	}
 	b.timestampsData, b.bh.TimestampsMarshalType, b.bh.MinTimestamp = encoding.MarshalTimestamps(b.timestampsData[:0], b.resolvedTimestamps, b.bh.PrecisionBits)
 	b.bh.TimestampsBlockSize = uint32(len(b.timestampsData))
 	b.resolvedTimestamps = b.resolvedTimestamps[:0]

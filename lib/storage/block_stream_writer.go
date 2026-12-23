@@ -354,6 +354,8 @@ func (bsw *blockStreamWriter) writeTimestampsRef(b *Block, rs *timestampsRefSeri
 		return
 	}
 
+	// It is OK to search for data among both regular timestamps blocks and references, since the encoding is stored
+	// in the block header instead of the timestamps block. So identical bytes are always decoded according to the header, which points to them.
 	offset, isShared := bsw.getSharedTimestampsBlockOffset(data)
 	tb := timestampsRefBlock{
 		offset:      offset,
