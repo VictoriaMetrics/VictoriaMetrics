@@ -673,7 +673,7 @@ type InternalChecker struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// A unique resource name for this InternalChecker. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/internalCheckers/[INTERNAL_CHECKER_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/internalCheckers/[INTERNAL_CHECKER_ID]
 	//
 	// `[PROJECT_ID_OR_NUMBER]` is the Cloud Monitoring Metrics Scope project for
 	// the Uptime check config associated with the internal checker.
@@ -846,7 +846,7 @@ type UptimeCheckConfig struct {
 	// Identifier. A unique resource name for this Uptime check configuration. The
 	// format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/uptimeCheckConfigs/[UPTIME_CHECK_ID]
+	//      projects/[PROJECT_ID_OR_NUMBER]/uptimeCheckConfigs/[UPTIME_CHECK_ID]
 	//
 	// `[PROJECT_ID_OR_NUMBER]` is the Workspace host project associated with the
 	// Uptime check.
@@ -1092,15 +1092,14 @@ type UptimeCheckConfig_MonitoredResource struct {
 	// resource](https://cloud.google.com/monitoring/api/resources) associated
 	// with the configuration.
 	// The following monitored resource types are valid for this field:
-	//
-	//	`uptime_url`,
-	//	`gce_instance`,
-	//	`gae_app`,
-	//	`aws_ec2_instance`,
-	//	`aws_elb_load_balancer`
-	//	`k8s_service`
-	//	`servicedirectory_service`
-	//	`cloud_run_revision`
+	//   `uptime_url`,
+	//   `gce_instance`,
+	//   `gae_app`,
+	//   `aws_ec2_instance`,
+	//   `aws_elb_load_balancer`
+	//   `k8s_service`
+	//   `servicedirectory_service`
+	//   `cloud_run_revision`
 	MonitoredResource *monitoredres.MonitoredResource `protobuf:"bytes,3,opt,name=monitored_resource,json=monitoredResource,proto3,oneof"`
 }
 

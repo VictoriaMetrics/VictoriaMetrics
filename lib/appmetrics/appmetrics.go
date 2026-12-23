@@ -63,7 +63,11 @@ func writePrometheusMetrics(w io.Writer) {
 	metrics.WriteGaugeUint64(w, "vm_gogc", uint64(cgroup.GetGOGC()))
 
 	// Export start time and uptime in seconds
-	metrics.WriteGaugeUint64(w, "vm_app_start_timestamp", uint64(startTime.Unix()))
+	startTimestampName := "vm_app_start_timestamp"
+	if uncleanShutdownEnabled.Load() && uncleanShutdown == 1 {
+		startTimestampName = `vm_app_start_timestamp{prev_shutdown_unclean="true"}`
+	}
+	metrics.WriteGaugeUint64(w, startTimestampName, uint64(startTime.Unix()))
 	metrics.WriteGaugeUint64(w, "vm_app_uptime_seconds", uint64(time.Since(startTime).Seconds()))
 	if uncleanShutdownEnabled.Load() {
 		metrics.WriteGaugeUint64(w, "vm_app_prev_shutdown_unclean", uncleanShutdown)

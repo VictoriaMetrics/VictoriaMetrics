@@ -1774,6 +1774,7 @@ The [Enterprise version of vmauth](https://docs.victoriametrics.com/victoriametr
 
 By default, system-wide [TLS Root CA](https://en.wikipedia.org/wiki/Root_certificate) is used to verify client certificates if the `-mtls` command-line flag is specified.
 It is possible to specify a custom TLS Root CA via the `-mtlsCAFile` command-line flag.
+Clients can be restricted to the given list of DNS SANs via the `-mtlsAllowedSANsFile` command-line flag. See [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#mtls-protection) for details.
 
 See also [automatic issuing of TLS certificates](#automatic-issuing-of-tls-certificates) and [mTLS-based request routing](#mtls-based-request-routing).
 

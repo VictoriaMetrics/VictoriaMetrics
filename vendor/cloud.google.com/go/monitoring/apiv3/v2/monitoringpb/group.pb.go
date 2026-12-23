@@ -67,7 +67,7 @@ type Group struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Output only. The name of this group. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
 	//
 	// When creating a group, this field is ignored and a new name is created
 	// consisting of the project specified in the call to `CreateGroup`
@@ -77,7 +77,7 @@ type Group struct {
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// The name of the group's parent, if it has one. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/groups/[GROUP_ID]
 	//
 	// For groups with no parent, `parent_name` is the empty string, `""`.
 	ParentName string `protobuf:"bytes,3,opt,name=parent_name,json=parentName,proto3" json:"parent_name,omitempty"`
