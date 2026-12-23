@@ -100,6 +100,9 @@ func (ps *pendingSeries) periodicFlusher() {
 type writeRequest struct {
 	lastFlushTime atomic.Uint64
 
+	lastBufferTrimTime uint64
+	peakBufferUsage    writeRequestBufferUsage
+
 	// The queue to send blocks to.
 	fq *persistentqueue.FastQueue
 
@@ -125,7 +128,26 @@ type writeRequest struct {
 	metadatabuf []byte
 }
 
+// writeRequestBufferUsage records the peak number of elements used in each
+// buffer between trim checks. A temporary empty flush should not cause a
+// regularly used buffer to be allocated again on the next scrape.
+type writeRequestBufferUsage struct {
+	tss, mms, labels, samples, buf, metadatabuf int
+}
+
 func (wr *writeRequest) reset() {
+	wr.resetAt(fasttime.UnixTimestamp())
+}
+
+func (wr *writeRequest) resetAt(now uint64) {
+	peak := &wr.peakBufferUsage
+	peak.tss = max(peak.tss, len(wr.tss))
+	peak.mms = max(peak.mms, len(wr.mms))
+	peak.labels = max(peak.labels, len(wr.labels))
+	peak.samples = max(peak.samples, len(wr.samples))
+	peak.buf = max(peak.buf, len(wr.buf))
+	peak.metadatabuf = max(peak.metadatabuf, len(wr.metadatabuf))
+
 	// Do not reset lastFlushTime, fq, isVMRemoteWrite, significantFigures and roundDigits, since they are reused.
 
 	wr.wr.Timeseries = nil
@@ -143,6 +165,31 @@ func (wr *writeRequest) reset() {
 	wr.samples = wr.samples[:0]
 	wr.buf = wr.buf[:0]
 	wr.metadatabuf = wr.metadatabuf[:0]
+
+	// The periodic flusher also resets empty requests, so idle buffers can
+	// be reclaimed even if no further data arrives for this pendingSeries.
+	// Check infrequently to keep buffers used by regular scrapes warm.
+	if wr.lastBufferTrimTime == 0 {
+		wr.lastBufferTrimTime = now
+	}
+	if now < wr.lastBufferTrimTime+30 {
+		return
+	}
+	wr.lastBufferTrimTime = now
+	wr.tss = trimWriteRequestBuffer(wr.tss, peak.tss)
+	wr.mms = trimWriteRequestBuffer(wr.mms, peak.mms)
+	wr.labels = trimWriteRequestBuffer(wr.labels, peak.labels)
+	wr.samples = trimWriteRequestBuffer(wr.samples, peak.samples)
+	wr.buf = trimWriteRequestBuffer(wr.buf, peak.buf)
+	wr.metadatabuf = trimWriteRequestBuffer(wr.metadatabuf, peak.metadatabuf)
+	wr.peakBufferUsage = writeRequestBufferUsage{}
+}
+
+func trimWriteRequestBuffer[T any](buf []T, peak int) []T {
+	if cap(buf)/4 > peak {
+		return nil
+	}
+	return buf
 }
 
 // mustFlushOnStop force pushes wr data into wr.fq
