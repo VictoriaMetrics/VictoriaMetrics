@@ -1538,7 +1538,10 @@ for storing identical timestamps only once per `part` independently of their loc
 * Intervals between timestamps are irregular. Timestamps with constant intervals are already compressed to almost zero bytes.
   For example, this is the case for metrics scraped by [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/), so the flag doesn't help there.
 
-The flag is applied to newly created parts, including the parts created during background merges. The existing parts aren't changed until they are merged.
+The flag is applied to parts created on disk, including the parts created during background merges. The existing parts aren't changed until they are merged.
+Parts, which are still in memory, aren't affected. Their timestamps are shared when they are merged into parts on disk.
+VictoriaMetrics remembers from 128K to 256K of the most recently used blocks with distinct timestamps while creating the `part`. This limits memory usage to 16MiB per merge.
+Older timestamps are stored again if they are met later in the same `part`.
 The number of shared blocks can be monitored via `vm_timestamps_blocks_merged_total` [metric](#monitoring), while the saved disk space - via `vm_timestamps_bytes_saved_total` metric.
 These metrics take into account all the merges, so the same data may be counted multiple times.
 
@@ -1546,7 +1549,9 @@ The flag can be disabled at any time. The already created parts remain readable 
 
 > Parts created with `-storage.shareTimestampsBlocks` cannot be merged by VictoriaMetrics versions without support for this flag.
 > Such versions crash with `invalid TimestampsBlockOffset` error during background merge. If you need to downgrade, then disable the flag
-> and run [forced merge](#forced-merge) for every per-month partition, or restore the data from the [backup](#backups) made before enabling the flag.
+> and run [forced merge](#forced-merge) for every per-month partition. Forced merge runs in background and skips partitions with already running merges
+> or without enough free disk space. So wait until it is finished and make sure that all the partitions are merged before the downgrade.
+> Alternatively, restore the data from the [backup](#backups) made before enabling the flag.
 
 ## IndexDB
 
