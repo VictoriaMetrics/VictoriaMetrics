@@ -80,33 +80,6 @@ func TestClusterIndexCleanup(t *testing.T) {
 	testIndexCleanup(tc, opts)
 }
 
-func indexCleanupTestData(prefix string, start, end int64) ([]string, []map[string]string) {
-	const (
-		msecsPerDay = 24 * 3600 * 1000
-		numSamples  = 100
-		stepMilli   = msecsPerDay / numSamples
-	)
-
-	minDate := start / msecsPerDay
-	maxDate := end / msecsPerDay
-	numDays := maxDate - minDate + 1
-	samples := make([]string, 0, numSamples*numDays)
-	wantSeries := make([]map[string]string, 0, numDays)
-
-	for date := minDate; date <= maxDate; date++ {
-		t := time.UnixMilli(date * msecsPerDay)
-		metricName := fmt.Sprintf("%s_%04d_%02d_%02d", prefix, t.Year(), t.Month(), t.Day())
-		wantSeries = append(wantSeries, map[string]string{"__name__": metricName})
-		for i := range numSamples {
-			value := i
-			timestamp := t.UnixMilli() + int64(i*stepMilli)
-			sample := fmt.Sprintf(`%s %d %d`, metricName, value, timestamp)
-			samples = append(samples, sample)
-		}
-	}
-	return samples, wantSeries
-}
-
 func testIndexCleanup(tc *apptest.TestCase, opts testIndexCleanupOpts) {
 	t := tc.T()
 
@@ -183,4 +156,31 @@ func testIndexCleanup(tc *apptest.TestCase, opts testIndexCleanupOpts) {
 	apptest.AssertSeries(tc, sut, "past.*", "", pastStart, futureEnd, pastSeries[20+4:])
 	apptest.AssertSeries(tc, sut, "future.*", "", pastStart, futureEnd, futureSeries[:futureRetentionDays-2])
 	opts.stopSUT()
+}
+
+func indexCleanupTestData(prefix string, start, end int64) ([]string, []map[string]string) {
+	const (
+		msecsPerDay = 24 * 3600 * 1000
+		numSamples  = 100
+		stepMilli   = msecsPerDay / numSamples
+	)
+
+	minDate := start / msecsPerDay
+	maxDate := end / msecsPerDay
+	numDays := maxDate - minDate + 1
+	samples := make([]string, 0, numSamples*numDays)
+	wantSeries := make([]map[string]string, 0, numDays)
+
+	for date := minDate; date <= maxDate; date++ {
+		t := time.UnixMilli(date * msecsPerDay)
+		metricName := fmt.Sprintf("%s_%04d_%02d_%02d", prefix, t.Year(), t.Month(), t.Day())
+		wantSeries = append(wantSeries, map[string]string{"__name__": metricName})
+		for i := range numSamples {
+			value := i
+			timestamp := t.UnixMilli() + int64(i*stepMilli)
+			sample := fmt.Sprintf(`%s %d %d`, metricName, value, timestamp)
+			samples = append(samples, sample)
+		}
+	}
+	return samples, wantSeries
 }
