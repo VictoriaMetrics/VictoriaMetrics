@@ -17,16 +17,32 @@ func BenchmarkMergeFilePartsIdenticalTimestamps(b *testing.B) {
 		for _, enabled := range []bool{false, true} {
 			b.Run(fmt.Sprintf("targets=%d/share=%v", targets, enabled), func(b *testing.B) {
 				SetShareTimestampsBlocks(enabled)
-				benchmarkMergeFilePartsIdenticalTimestamps(b, targets)
+				benchmarkMergeFileParts(b, targets, 0)
 			})
 		}
 	}
 }
 
-// benchmarkMergeFilePartsIdenticalTimestamps measures the merge of parts with time series pushed by the given number of targets.
+func BenchmarkMergeFilePartsSimilarTimestamps(b *testing.B) {
+	defer SetShareTimestampsBlocks(false)
+	defer SetUseTimestampsRef(false)
+
+	SetShareTimestampsBlocks(true)
+	for _, targets := range []int{10, 300} {
+		for _, enabled := range []bool{false, true} {
+			b.Run(fmt.Sprintf("targets=%d/ref=%v", targets, enabled), func(b *testing.B) {
+				SetUseTimestampsRef(enabled)
+				benchmarkMergeFileParts(b, targets, 1)
+			})
+		}
+	}
+}
+
+// benchmarkMergeFileParts measures the merge of parts with time series pushed by the given number of targets.
 //
-// Every target pushes multiple metrics with identical timestamps at irregular intervals.
-func benchmarkMergeFilePartsIdenticalTimestamps(b *testing.B, targets int) {
+// Every target pushes multiple metrics at irregular intervals. Timestamps for metrics from the same target
+// differ by up to maxJitter milliseconds. They are identical if maxJitter is zero.
+func benchmarkMergeFileParts(b *testing.B, targets int, maxJitter int64) {
 	const partsCount = 4
 	const metricsPerTarget = 5
 	const rowsPerSeries = maxRowsPerBlock
@@ -62,8 +78,15 @@ func benchmarkMergeFilePartsIdenticalTimestamps(b *testing.B, targets int) {
 					InstanceID:    uint32(target),
 					MetricID:      uint64(metric*targets + target + 1),
 				}
+				blockTimestamps := timestamps[target]
+				if maxJitter > 0 {
+					blockTimestamps = make([]int64, len(blockTimestamps))
+					for j, ts := range timestamps[target] {
+						blockTimestamps[j] = ts + rng.Int63n(maxJitter+1)
+					}
+				}
 				var block Block
-				block.Init(&tsid, timestamps[target], values, 0, 64)
+				block.Init(&tsid, blockTimestamps, values, 0, 64)
 				bsw.WriteExternalBlock(&block, &ph, &rowsCount)
 			}
 		}
