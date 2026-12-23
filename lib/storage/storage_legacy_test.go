@@ -12,8 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 )
 
 func TestLegacyStorage_SearchMetricNames(t *testing.T) {
@@ -403,6 +404,43 @@ func TestLegacyStorage_SearchData(t *testing.T) {
 		want := slices.Concat(legacyData, new1Data)
 		assertSearchResults(s, tr1, want)
 		assertSearchResults(s, tr2, new2Data)
+	}
+	testSearchOpWithLegacyIndexDBs(t, accountID, projectID, legacyData, newData, assertLegacyData, assertNewData)
+}
+
+func TestLegacyStorage_SearchTenants(t *testing.T) {
+	const (
+		accountID  = 12
+		projectID  = 34
+		numMetrics = 1000
+	)
+	tr := TimeRange{
+		MinTimestamp: time.Date(2023, 6, 1, 0, 0, 0, 0, time.UTC).UnixMilli(),
+		MaxTimestamp: time.Date(2024, 5, 31, 23, 59, 59, 999_999_999, time.UTC).UnixMilli(),
+	}
+	rng := rand.New(rand.NewSource(1))
+	legacyData := testGenerateMetricRowsWithPrefixForTenantID(rng, accountID, projectID, numMetrics, "legacy", tr)
+	newData := testGenerateMetricRowsWithPrefixForTenantID(rng, 0, 0, numMetrics, "new", tr)
+
+	assertSearchResults := func(s *Storage, want []string) {
+		t.Helper()
+		got, err := s.SearchTenants(noDeadlineContext, nil, tr)
+		if err != nil {
+			t.Fatalf("SearchTenants() failed unexpectedly: %v", err)
+		}
+		slices.Sort(got)
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Fatalf("unexpected tenants (-want, +got):\n%s", diff)
+		}
+	}
+
+	assertLegacyData := func(s *Storage) {
+		t.Helper()
+		assertSearchResults(s, []string{"12:34"})
+	}
+	assertNewData := func(s *Storage) {
+		t.Helper()
+		assertSearchResults(s, []string{"0:0", "12:34"})
 	}
 	testSearchOpWithLegacyIndexDBs(t, accountID, projectID, legacyData, newData, assertLegacyData, assertNewData)
 }
