@@ -367,18 +367,28 @@ func (rr *timestampsRefReader) reset() {
 	rr.refTimestamps = rr.refTimestamps[:0]
 }
 
+// getTimestampsRefReader returns the reader for decoding timestamps from r.
+//
+// r must be opened from the file. It mustn't be reused for reading other files after it is closed.
 func getTimestampsRefReader(r fs.MustReadAtCloser) *timestampsRefReader {
 	v := timestampsRefReaderPool.Get()
 	if v == nil {
 		v = &timestampsRefReader{}
 	}
 	rr := v.(*timestampsRefReader)
-	rr.r = r
+	if rr.r != r {
+		// The cached blocks belong to another file.
+		rr.reset()
+		rr.r = r
+	}
 	return rr
 }
 
+// putTimestampsRefReader returns rr to the pool.
+//
+// rr continues holding the recently decoded reference blocks, since adjacent blocks of the same time series
+// usually refer to the same blocks. The memory is freed by Go GC if rr isn't used for some time, since it is stored in sync.Pool.
 func putTimestampsRefReader(rr *timestampsRefReader) {
-	rr.reset()
 	timestampsRefReaderPool.Put(rr)
 }
 
