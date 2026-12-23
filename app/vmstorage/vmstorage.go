@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/flagutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
@@ -171,6 +172,15 @@ func (vms *VMStorage) getMaxMetrics(searchQueryLimit int) int {
 	return searchQueryLimit
 }
 
+const (
+	// TODO: scale by host CPU
+	packWorkers = 4
+
+	// maxPackedBlocksSize must be smaller than maxMetricBlockSize at app/vmselect/netstorage by at least
+	// the maximum size of a single marshaled storage.MetricBlock.
+	maxPackedBlocksSize = 512 * 1024
+)
+
 type marshalFunc func(dst []byte, src *storage.MetricBlock) []byte
 
 // marshalDefault is the default implementation of the MetricBlock marshaling.
@@ -178,19 +188,40 @@ func marshalDefault(dst []byte, src *storage.MetricBlock) []byte {
 	return src.Marshal(dst)
 }
 
+// packedBlocksPool contains buffers with either marshaled or compressed blocks.
+var packedBlocksPool bytesutil.ByteBufferPool
+
+func compressBlocks(dst, src []byte) []byte {
+	return encoding.CompressZSTDLevel(dst, src, 1)
+}
+
 // blockIterator implements vmselectapi.BlockIterator
 type blockIterator struct {
 	sr      storage.Search
 	mb      storage.MetricBlock
 	marshal marshalFunc
+
+	workersStarted bool
+
+	resultsCh chan *bytesutil.ByteBuffer
+	stopCh    chan struct{}
+	wg        sync.WaitGroup
 }
 
 var blockIteratorsPool sync.Pool
 
 func (bi *blockIterator) MustClose() {
+	if bi.workersStarted {
+		close(bi.stopCh)
+		bi.wg.Wait()
+	}
 	bi.sr.MustClose()
 	bi.mb.MetricName = nil
 	bi.mb.Block.Reset()
+	bi.marshal = nil
+	bi.workersStarted = false
+	bi.resultsCh = nil
+	bi.stopCh = nil
 	blockIteratorsPool.Put(bi)
 }
 
@@ -203,14 +234,84 @@ func getBlockIterator() *blockIterator {
 }
 
 func (bi *blockIterator) NextBlock(ctx context.Context, dst []byte) ([]byte, bool) {
-	if !bi.sr.NextMetricBlock(ctx) {
+	if !bi.workersStarted {
+		bi.workersStarted = true
+		bb := packedBlocksPool.Get()
+		if !bi.collectBlocksBatch(ctx, bb) {
+			// Fast path: all the blocks fit a single batch, so there is no need in starting workers.
+			ok := len(bb.B) > 0
+			if ok {
+				dst = compressBlocks(dst, bb.B)
+			}
+			packedBlocksPool.Put(bb)
+			return dst, ok
+		}
+		bi.startWorkers(ctx, bb)
+	}
+	bb, ok := <-bi.resultsCh
+	if !ok {
 		return dst, false
 	}
-	mb := &bi.mb
-	mb.MetricName = bi.sr.MetricBlockRef.MetricName
-	bi.sr.MetricBlockRef.BlockRef.MustReadBlock(&mb.Block)
-	dst = bi.marshal(dst[:0], mb)
+	dst = append(dst, bb.B...)
+	packedBlocksPool.Put(bb)
 	return dst, true
+}
+
+func (bi *blockIterator) collectBlocksBatch(ctx context.Context, bb *bytesutil.ByteBuffer) bool {
+	mb := &bi.mb
+	for bi.sr.NextMetricBlock(ctx) {
+		mb.MetricName = bi.sr.MetricBlockRef.MetricName
+		bi.sr.MetricBlockRef.BlockRef.MustReadBlock(&mb.Block)
+		bb.B = bi.marshal(bb.B, mb)
+		if len(bb.B) >= maxPackedBlocksSize {
+			return true
+		}
+	}
+	return false
+}
+
+func (bi *blockIterator) startWorkers(ctx context.Context, bb *bytesutil.ByteBuffer) {
+	bi.resultsCh = make(chan *bytesutil.ByteBuffer, packWorkers)
+	bi.stopCh = make(chan struct{})
+	workCh := make(chan *bytesutil.ByteBuffer)
+
+	var workersWG sync.WaitGroup
+	for range packWorkers {
+		workersWG.Go(func() {
+			buf := packedBlocksPool.Get()
+			for bb := range workCh {
+				buf.B = compressBlocks(buf.B[:0], bb.B)
+				select {
+				case bi.resultsCh <- buf:
+				case <-bi.stopCh:
+					return
+				}
+				buf = bb
+			}
+			packedBlocksPool.Put(buf)
+		})
+	}
+	bi.wg.Go(func() {
+		defer func() {
+			close(workCh)
+			workersWG.Wait()
+			close(bi.resultsCh)
+		}()
+		hasMore := true
+		for len(bb.B) > 0 {
+			select {
+			case workCh <- bb:
+			case <-bi.stopCh:
+				return
+			}
+			if !hasMore {
+				return
+			}
+			bb = packedBlocksPool.Get()
+			hasMore = bi.collectBlocksBatch(ctx, bb)
+		}
+		packedBlocksPool.Put(bb)
+	})
 }
 
 func (bi *blockIterator) Error() error {
