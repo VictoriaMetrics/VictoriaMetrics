@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -315,11 +316,30 @@ func (scfg *scrapeConfig) run(globalStopCh <-chan struct{}) {
 		select {
 		case <-scfg.stopCh:
 			return
-		case cfg = <-scfg.cfgCh:
+		case cfgNew := <-scfg.cfgCh:
+			modifiedJobs := getModifiedJobs(cfg, cfgNew)
+			swsPrev = slices.DeleteFunc(swsPrev, func(sw *ScrapeWork) bool {
+				return modifiedJobs[sw.jobNameOriginal] != nil
+			})
+			cfg = cfgNew
 		case <-tickerCh:
 		}
 		updateScrapeWork(cfg)
 	}
+}
+
+func getModifiedJobs(prevCfg, cfg *Config) map[string]*ScrapeConfig {
+	prevJobs := make(map[string]*ScrapeConfig, len(prevCfg.ScrapeConfigs))
+	for _, sc := range prevCfg.ScrapeConfigs {
+		prevJobs[sc.JobName] = sc
+	}
+	modifiedJobs := make(map[string]*ScrapeConfig)
+	for _, sc := range cfg.ScrapeConfigs {
+		if prev := prevJobs[sc.JobName]; prev != nil && prev != sc {
+			modifiedJobs[sc.JobName] = sc
+		}
+	}
+	return modifiedJobs
 }
 
 type scraperGroup struct {
