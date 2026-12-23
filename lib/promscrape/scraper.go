@@ -317,7 +317,10 @@ func (scfg *scrapeConfig) run(globalStopCh <-chan struct{}) {
 		case <-scfg.stopCh:
 			return
 		case cfgNew := <-scfg.cfgCh:
-			swsPrev = dropScrapeWorksForChangedJobs(swsPrev, cfg, cfgNew)
+			modifiedJobs := getModifiedJobs(cfg, cfgNew)
+			swsPrev = slices.DeleteFunc(swsPrev, func(sw *ScrapeWork) bool {
+				return modifiedJobs[sw.jobNameOriginal] != nil
+			})
 			cfg = cfgNew
 		case <-tickerCh:
 		}
@@ -325,22 +328,18 @@ func (scfg *scrapeConfig) run(globalStopCh <-chan struct{}) {
 	}
 }
 
-func dropScrapeWorksForChangedJobs(sws []*ScrapeWork, prevCfg, cfg *Config) []*ScrapeWork {
-	if len(sws) == 0 {
-		return sws
-	}
-	jobs := make(map[string]*ScrapeConfig, len(cfg.ScrapeConfigs))
-	for _, sc := range cfg.ScrapeConfigs {
-		jobs[sc.JobName] = sc
-	}
+func getModifiedJobs(prevCfg, cfg *Config) map[string]*ScrapeConfig {
+	prevJobs := make(map[string]*ScrapeConfig, len(prevCfg.ScrapeConfigs))
 	for _, sc := range prevCfg.ScrapeConfigs {
-		if jobs[sc.JobName] != sc {
-			delete(jobs, sc.JobName)
+		prevJobs[sc.JobName] = sc
+	}
+	modifiedJobs := make(map[string]*ScrapeConfig)
+	for _, sc := range cfg.ScrapeConfigs {
+		if prev := prevJobs[sc.JobName]; prev != nil && prev != sc {
+			modifiedJobs[sc.JobName] = sc
 		}
 	}
-	return slices.DeleteFunc(sws, func(sw *ScrapeWork) bool {
-		return jobs[sw.jobNameOriginal] == nil
-	})
+	return modifiedJobs
 }
 
 type scraperGroup struct {
