@@ -81,6 +81,11 @@ type timestampsRefIndex struct {
 	// tsid is the current time series. The remaining fields below are related to it.
 	tsid TSID
 
+	// curr contains regular blocks for the current time series. It is nil if the current time series has no such blocks yet.
+	//
+	// It is always present in series, since series are dropped only when adding a block to curr.
+	curr *timestampsRefSeries
+
 	// ref is the last used reference for the current time series. It is nil if there is no such reference.
 	//
 	// The next block of the same series most likely needs the same reference, so there is no need in searching for it again.
@@ -136,6 +141,7 @@ func (ri *timestampsRefIndex) reset() {
 // startSeries prepares ri for processing blocks for the series with the given tsid.
 func (ri *timestampsRefIndex) startSeries(tsid *TSID) {
 	ri.tsid = *tsid
+	ri.curr = nil
 	ri.ref = nil
 	ri.bytesPerRow = 0
 	ri.failures = 0
@@ -143,14 +149,16 @@ func (ri *timestampsRefIndex) startSeries(tsid *TSID) {
 
 // add registers the regular block with the given timestamps, which is written to the part according to bh.
 func (ri *timestampsRefIndex) add(bh *blockHeader, timestamps []int64) {
-	var rs *timestampsRefSeries
-	if n := len(ri.series); n > 0 && ri.series[n-1].tsid.MetricID == bh.TSID.MetricID {
-		rs = ri.series[n-1]
+	rs := ri.curr
+	if rs != nil {
+		// References used by the current series could be moved after rs. Move rs back to the end, so it isn't dropped below.
+		ri.markAsUsed(rs)
 	} else {
 		rs = &timestampsRefSeries{
 			tsid: bh.TSID,
 		}
 		ri.series = append(ri.series, rs)
+		ri.curr = rs
 	}
 	rs.blocks = append(rs.blocks, timestampsRefSeriesBlock{
 		timestampsRefBlock: newTimestampsRefBlock(bh),
@@ -188,7 +196,10 @@ func newTimestampsRefBlock(bh *blockHeader) timestampsRefBlock {
 // markAsUsed moves rs to the end of ri.series, so it is dropped last.
 func (ri *timestampsRefIndex) markAsUsed(rs *timestampsRefSeries) {
 	n := slices.Index(ri.series, rs)
-	if n < 0 || n == len(ri.series)-1 {
+	if n < 0 {
+		logger.Panicf("BUG: the series with metricID=%d is missing in the index", rs.tsid.MetricID)
+	}
+	if n == len(ri.series)-1 {
 		return
 	}
 	copy(ri.series[n:], ri.series[n+1:])
@@ -344,6 +355,8 @@ func (ri *timestampsRefIndex) findBestSeries(timestamps []int64, maxBitsPerRow f
 			add(ri.series[i])
 		}
 	}
+	// Drop references to series from the previous search, so they can be freed by Go GC after they are dropped from the index.
+	clear(candidates[len(candidates):cap(candidates)])
 	ri.candidates = candidates
 
 	var rsBest *timestampsRefSeries
