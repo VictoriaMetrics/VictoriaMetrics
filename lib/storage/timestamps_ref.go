@@ -258,7 +258,7 @@ const packedDiffException = 3
 func canPackDiffs(diffs []int64) bool {
 	exceptions := 0
 	for _, diff := range diffs {
-		if diff < -1 || diff > 1 {
+		if getPackedDiffCode(diff) == packedDiffException {
 			exceptions++
 		}
 	}
@@ -272,15 +272,24 @@ func canPackDiffs(diffs []int64) bool {
 // So such diffs cannot take less than one bit per diff if every diff occupies a separate byte.
 // Packing multiple diffs into a single byte removes this limit.
 //
-// Every diff takes two bits: 0 means 0, 1 means -1, 2 means 1, while packedDiffException means that the diff
-// must be read from the list of varints located after the packed data.
+// Every diff takes two bits, which contain zigzag-encoded diff: 0 means 0, 1 means -1, 2 means 1, while packedDiffException means
+// that the diff must be read from the list of varints located after the packed data.
+//
+// The function avoids branches depending on diff values, since they are unpredictable for noisy diffs.
 func marshalPackedDiffs(dst []byte, diffs []int64) []byte {
+	exceptions := 0
 	for i := 0; i < len(diffs); i += 4 {
 		x := byte(0)
 		for j, diff := range diffs[i:min(i+4, len(diffs))] {
-			x |= getPackedDiffCode(diff) << (2 * j)
+			code := getPackedDiffCode(diff)
+			x |= code << (2 * j)
+			// (code & (code >> 1)) equals to 1 only for packedDiffException
+			exceptions += int(code & (code >> 1))
 		}
 		dst = append(dst, x)
+	}
+	if exceptions == 0 {
+		return dst
 	}
 	for _, diff := range diffs {
 		if getPackedDiffCode(diff) == packedDiffException {
@@ -291,16 +300,8 @@ func marshalPackedDiffs(dst []byte, diffs []int64) []byte {
 }
 
 func getPackedDiffCode(diff int64) byte {
-	switch diff {
-	case 0:
-		return 0
-	case -1:
-		return 1
-	case 1:
-		return 2
-	default:
-		return packedDiffException
-	}
+	zigzag := uint64(diff<<1) ^ uint64(diff>>63)
+	return byte(min(zigzag, packedDiffException))
 }
 
 // unmarshalPackedDiffs unpacks len(dst) diffs from src to dst and returns the tail left after that.
@@ -312,21 +313,17 @@ func unmarshalPackedDiffs(dst []int64, src []byte) ([]byte, error) {
 	packed := src[:packedLen]
 	src = src[packedLen:]
 	for i := range dst {
-		switch packed[i/4] >> (2 * (i % 4)) & 3 {
-		case 0:
-			dst[i] = 0
-		case 1:
-			dst[i] = -1
-		case 2:
-			dst[i] = 1
-		default:
+		code := int64(packed[i/4]>>(2*(i%4))) & 3
+		if code == packedDiffException {
 			diff, n := encoding.UnmarshalVarInt64(src)
 			if n <= 0 {
 				return src, fmt.Errorf("cannot unmarshal the exception for the packed diff %d", i)
 			}
 			src = src[n:]
 			dst[i] = diff
+			continue
 		}
+		dst[i] = (code >> 1) ^ -(code & 1)
 	}
 	return src, nil
 }
