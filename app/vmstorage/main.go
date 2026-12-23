@@ -61,6 +61,11 @@ var (
 		"Bigger intervals may help increase the lifetime of flash storage with limited write cycles (e.g. Raspberry PI). "+
 		"Smaller intervals increase disk IO load. Minimum supported value is 1s")
 
+	shareTimestampsBlocks = flag.Bool("storage.shareTimestampsBlocks", false, "Whether to store identical timestamps only once per data part. "+
+		"This reduces disk space usage when many time series have identical irregular timestamps, for example, when they are pushed by the same client. "+
+		"Data parts created with this flag cannot be merged by VictoriaMetrics versions without support for this flag, so it isn't safe to downgrade to such versions. "+
+		"See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#sharing-identical-timestamps")
+
 	logNewSeries = flag.Bool("logNewSeries", false, "Whether to log new series. This option is for debug purposes only. It can lead to performance issues "+
 		"when big number of new series are ingested into VictoriaMetrics")
 	denyQueriesOutsideRetention = flag.Bool("denyQueriesOutsideRetention", false, "Whether to deny queries outside the configured -retentionPeriod and -futureRetention. "+
@@ -123,6 +128,7 @@ func DataPath() string {
 // Init initializes vmstorage.
 func Init(vmselectMaxConcurrentRequests int, vmselectMaxQueueDuration time.Duration, resetCacheIfNeeded func(mrs []storage.MetricRow)) {
 	storage.SetDedupInterval(*minScrapeInterval)
+	storage.SetShareTimestampsBlocks(*shareTimestampsBlocks)
 	storage.SetDataFlushInterval(*inmemoryDataFlushInterval)
 	storage.LegacySetRetentionTimezoneOffset(*retentionTimezoneOffset)
 	storage.SetFreeDiskSpaceLimit(minFreeDiskSpaceBytes.N)

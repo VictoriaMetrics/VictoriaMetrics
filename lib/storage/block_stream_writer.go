@@ -5,7 +5,10 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/cespare/xxhash/v2"
+
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/filestream"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
@@ -39,7 +42,41 @@ type blockStreamWriter struct {
 	// since such metrics have identical timestamps.
 	prevTimestampsData        []byte
 	prevTimestampsBlockOffset uint64
+
+	// shareTimestamps enables searching for identical timestamps blocks across all the recently written blocks
+	// via timestampsIndex instead of checking only the previous block.
+	//
+	// It is enabled only for file-based parts. In-memory parts live for a few seconds and are created
+	// at high rate during data ingestion, so it isn't worth spending CPU time on them.
+	// Their timestamps blocks are shared later, when they are merged into file-based parts.
+	shareTimestamps bool
+
+	// timestampsIndex contains recently written timestamps blocks if shareTimestamps is set.
+	timestampsIndex timestampsBlockIndex
+
+	// timestampsReader is used for reading the already written timestamps blocks if shareTimestamps is set.
+	timestampsReader writtenDataReader
+
+	// sharedTimestampsData is a buffer for the already written timestamps block.
+	sharedTimestampsData []byte
 }
+
+// writtenDataReader reads the data, which has been already written to the file.
+type writtenDataReader interface {
+	MustReadAt(p []byte, off int64)
+}
+
+// SetShareTimestampsBlocks enables or disables storing identical timestamps blocks only once per file-based part.
+//
+// The resulting parts can be always read by the current version independently of this setting.
+// They can be queried by versions without the support for this setting, but such versions cannot merge them.
+//
+// This function must be called before initializing the storage.
+func SetShareTimestampsBlocks(enabled bool) {
+	shareTimestampsBlocks = enabled
+}
+
+var shareTimestampsBlocks bool
 
 // Init initializes bsw with the given writers.
 func (bsw *blockStreamWriter) reset() {
@@ -64,6 +101,11 @@ func (bsw *blockStreamWriter) reset() {
 
 	bsw.prevTimestampsData = bsw.prevTimestampsData[:0]
 	bsw.prevTimestampsBlockOffset = 0
+
+	bsw.shareTimestamps = false
+	bsw.timestampsIndex.reset()
+	bsw.timestampsReader = nil
+	bsw.sharedTimestampsData = bsw.sharedTimestampsData[:0]
 }
 
 // MustInitFromInmemoryPart initializes bsw from inmemory part.
@@ -108,6 +150,11 @@ func (bsw *blockStreamWriter) MustInitFromFilePart(path string, nocache bool, co
 	pfc.Add(metaindexPath, &bsw.metaindexWriter, false)
 
 	pfc.Run()
+
+	if shareTimestampsBlocks {
+		bsw.shareTimestamps = true
+		bsw.timestampsReader = bsw.timestampsWriter.(writtenDataReader)
+	}
 }
 
 // MustClose closes the bsw.
@@ -140,11 +187,14 @@ func (bsw *blockStreamWriter) WriteExternalBlock(b *Block, ph *partHeader, rowsM
 	b.deduplicateSamplesDuringMerge()
 	headerData, timestampsData, valuesData := b.MarshalData(bsw.timestampsBlockOffset, bsw.valuesBlockOffset)
 
-	usePrevTimestamps := len(bsw.prevTimestampsData) > 0 && bytes.Equal(timestampsData, bsw.prevTimestampsData)
-	if usePrevTimestamps {
-		// The current timestamps block equals to the previous timestamps block.
-		// Update headerData so it points to the previous timestamps block. This saves disk space.
-		headerData, timestampsData, valuesData = b.MarshalData(bsw.prevTimestampsBlockOffset, bsw.valuesBlockOffset)
+	sharedBlockOffset, isShared := bsw.getSharedTimestampsBlockOffset(timestampsData)
+	if isShared {
+		// The current timestamps block equals to the already written timestamps block.
+		// Update headerData so it points to the already written block. This saves disk space.
+		//
+		// It is OK if the blocks have different first timestamps, since MinTimestamp is stored in the block header,
+		// while timestampsData contains only deltas between timestamps.
+		headerData, timestampsData, valuesData = b.MarshalData(sharedBlockOffset, bsw.valuesBlockOffset)
 		timestampsBlocksMerged.Add(1)
 		timestampsBytesSaved.Add(uint64(len(timestampsData)))
 	}
@@ -155,15 +205,59 @@ func (bsw *blockStreamWriter) WriteExternalBlock(b *Block, ph *partHeader, rowsM
 	bsw.indexData = append(bsw.indexData, headerData...)
 	bsw.mr.RegisterBlockHeader(&b.bh)
 
-	if !usePrevTimestamps {
-		bsw.prevTimestampsData = append(bsw.prevTimestampsData[:0], timestampsData...)
-		bsw.prevTimestampsBlockOffset = bsw.timestampsBlockOffset
+	if !isShared {
 		fs.MustWriteData(bsw.timestampsWriter, timestampsData)
 		bsw.timestampsBlockOffset += uint64(len(timestampsData))
 	}
 	fs.MustWriteData(bsw.valuesWriter, valuesData)
 	bsw.valuesBlockOffset += uint64(len(valuesData))
 	updatePartHeader(b, ph)
+}
+
+// getSharedTimestampsBlockOffset returns the offset of the already written timestamps block with the given timestampsData.
+//
+// If there is no such block, then timestampsData is remembered at bsw.timestampsBlockOffset, and false is returned.
+// The caller must write timestampsData at this offset in this case.
+func (bsw *blockStreamWriter) getSharedTimestampsBlockOffset(timestampsData []byte) (uint64, bool) {
+	if len(bsw.prevTimestampsData) > 0 && bytes.Equal(timestampsData, bsw.prevTimestampsData) {
+		// Fast path - the block equals to the previous block.
+		return bsw.prevTimestampsBlockOffset, true
+	}
+
+	blockOffset := bsw.timestampsBlockOffset
+	isShared := false
+	if bsw.shareTimestamps && len(timestampsData) >= minSharedTimestampsBlockSize {
+		// Slow path - search for the block among all the recently written blocks.
+		h := xxhash.Sum64(timestampsData)
+		if loc, ok := bsw.timestampsIndex.get(h); ok && bsw.isTimestampsBlockAt(loc, timestampsData) {
+			blockOffset = loc.offset
+			isShared = true
+		} else {
+			bsw.timestampsIndex.add(h, timestampsBlockLocation{
+				offset: blockOffset,
+				size:   uint32(len(timestampsData)),
+			})
+		}
+	}
+
+	// Remember the block for the fast path above, even if it is shared,
+	// since adjacent blocks frequently have identical timestamps.
+	bsw.prevTimestampsData = append(bsw.prevTimestampsData[:0], timestampsData...)
+	bsw.prevTimestampsBlockOffset = blockOffset
+
+	return blockOffset, isShared
+}
+
+// isTimestampsBlockAt returns true if the already written timestamps block at the given loc equals to timestampsData.
+//
+// It compares block contents, since different blocks may have identical hashes.
+func (bsw *blockStreamWriter) isTimestampsBlockAt(loc timestampsBlockLocation, timestampsData []byte) bool {
+	if int(loc.size) != len(timestampsData) {
+		return false
+	}
+	bsw.sharedTimestampsData = bytesutil.ResizeNoCopyMayOverallocate(bsw.sharedTimestampsData, len(timestampsData))
+	bsw.timestampsReader.MustReadAt(bsw.sharedTimestampsData, int64(loc.offset))
+	return bytes.Equal(bsw.sharedTimestampsData, timestampsData)
 }
 
 var (
