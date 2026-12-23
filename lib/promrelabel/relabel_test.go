@@ -349,6 +349,15 @@ func TestParsedRelabelConfigsApply(t *testing.T) {
   replacement: "."
 `, `{xxx="a-b-c"}`, false, `{xxx="a.b.c"}`)
 
+	// replace_all-uppercase-action
+	f(`
+- action: Replace_All
+  source_labels: ["xxx"]
+  target_label: "xxx"
+  regex: "^a$"
+  replacement: "b"
+`, `{xxx="aaa"}`, false, `{xxx="aaa"}`)
+
 	// replace_all-regex-hit
 	f(`
 - action: replace_all
@@ -773,6 +782,13 @@ func TestParsedRelabelConfigsApply(t *testing.T) {
   regex: "\\."
   replacement: "-"
 `, `{foo.bar.baz="yyy",foobar="aaa"}`, true, `{foo-bar-baz="yyy",foobar="aaa"}`)
+
+	// labelmap_all-uppercase-action
+	f(`
+- action: LabelMap_All
+  regex: "^a$"
+  replacement: "b"
+`, `{aaa="v"}`, true, `{aaa="v"}`)
 
 	// labelmap_all-regexp
 	f(`

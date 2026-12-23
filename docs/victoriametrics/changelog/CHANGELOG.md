@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: all VictoriaMetrics components: keep the `regex` option as written when the `action` of a [relabeling](https://docs.victoriametrics.com/victoriametrics/relabeling/) rule is `replace_all` or `labelmap_all` spelled in any letter case other than lowercase, such as `Replace_All`. Previously a leading `^` and a trailing `$` were stripped from the regex of such a rule, so `regex: "^a$"` replaced every `a` inside the value instead of a value equal to `a`.
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
