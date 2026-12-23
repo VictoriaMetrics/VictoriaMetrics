@@ -1023,7 +1023,11 @@ func ExportBlocks(ctx context.Context, qt *querytracer.Tracer, sq *storage.Searc
 	for workerID := range gomaxprocs {
 		wg.Go(func() {
 			for xw := range workCh {
-				if err := f(&xw.mn, &xw.b, tr, uint(workerID)); err != nil {
+				err := ctx.Err()
+				if err == nil {
+					err = f(&xw.mn, &xw.b, tr, uint(workerID))
+				}
+				if err != nil {
 					errGlobalLock.Lock()
 					if errGlobal == nil {
 						errGlobal = err
@@ -1043,6 +1047,8 @@ func ExportBlocks(ctx context.Context, qt *querytracer.Tracer, sq *storage.Searc
 	for sr.NextMetricBlock(ctx) {
 		blocksRead++
 		if err := ctx.Err(); err != nil {
+			close(workCh)
+			wg.Wait()
 			return fmt.Errorf("context error while fetching data block #%d from storage: %w", blocksRead, searchutil.AnnotateContextError(ctx))
 		}
 		if mustStop.Load() {
@@ -1050,6 +1056,8 @@ func ExportBlocks(ctx context.Context, qt *querytracer.Tracer, sq *storage.Searc
 		}
 		xw := exportWorkPool.Get().(*exportWork)
 		if err := xw.mn.Unmarshal(sr.MetricBlockRef.MetricName); err != nil {
+			close(workCh)
+			wg.Wait()
 			return fmt.Errorf("cannot unmarshal metricName for block #%d: %w", blocksRead, err)
 		}
 		br := sr.MetricBlockRef.BlockRef

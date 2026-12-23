@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/): fix a possible crash and goroutine leak when a request to `/api/v1/export/native`, or to `/api/v1/export` or `/api/v1/export/csv` with `reduce_mem_usage=1`, is canceled or times out. See [#12251](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12251).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
