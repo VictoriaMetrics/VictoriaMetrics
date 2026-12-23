@@ -5,7 +5,6 @@ import (
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/chunkedbuffer"
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fasttime"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/filestream"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
@@ -19,8 +18,6 @@ type inmemoryPart struct {
 	valuesData     chunkedbuffer.Buffer
 	indexData      chunkedbuffer.Buffer
 	metaindexData  chunkedbuffer.Buffer
-
-	creationTime uint64
 }
 
 // Reset resets mp.
@@ -31,8 +28,6 @@ func (mp *inmemoryPart) Reset() {
 	mp.valuesData.Reset()
 	mp.indexData.Reset()
 	mp.metaindexData.Reset()
-
-	mp.creationTime = 0
 }
 
 // MustStoreToDisk stores the mp to the given path on disk.
@@ -66,7 +61,6 @@ func (mp *inmemoryPart) InitFromRows(rows []rawRow) {
 	rrm := getRawRowsMarshaler()
 	rrm.marshalToInmemoryPart(mp, rows)
 	putRawRowsMarshaler(rrm)
-	mp.creationTime = fasttime.UnixTimestamp()
 }
 
 // NewPart creates new part from mp.
