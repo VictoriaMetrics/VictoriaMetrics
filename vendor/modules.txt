@@ -236,6 +236,11 @@ github.com/aws/aws-sdk-go-v2/feature/ec2/imds/internal/config
 # github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.23.41
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/feature/s3/manager
+# github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.6.9
+## explicit; go 1.25
+github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager
+github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager/internal/io
+github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager/types
 # github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.19
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/internal/configsources

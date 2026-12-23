@@ -113,6 +113,8 @@ type indexDB struct {
 	// indexDB instances.
 	s *Storage
 
+	offloaded bool
+
 	// noRegisterNewSeries indicates whether the indexDB receives new entries or
 	// not.
 	noRegisterNewSeries atomic.Bool
@@ -163,12 +165,25 @@ func getTagFiltersCacheSize() uint64 {
 var maxMetricIDsForDirectLabelsLookup int = 100e3
 
 func mustOpenIndexDB(id uint64, tr TimeRange, name, path string, s *Storage, isReadOnly *atomic.Bool, noRegisterNewSeries bool) *indexDB {
+	tfssCache := lrucache.NewCache(getTagFiltersCacheSize)
+	tb := mergeset.MustOpenTable(path, dataFlushInterval, tfssCache.Reset, 0, mergeTagToMetricIDsRows, isReadOnly)
+	return newIndexDB(id, tr, name, tb, tfssCache, s, noRegisterNewSeries)
+}
+
+// mustOpenRemoteIndexDB opens a read-only indexDB stored at path in s.objFS.
+func mustOpenRemoteIndexDB(id uint64, tr TimeRange, name, path string, s *Storage) *indexDB {
+	tfssCache := lrucache.NewCache(getTagFiltersCacheSize)
+	tb := mergeset.MustOpenRemoteTable(s.objFS, path)
+	idb := newIndexDB(id, tr, name, tb, tfssCache, s, true)
+	idb.offloaded = true
+	return idb
+}
+
+func newIndexDB(id uint64, tr TimeRange, name string, tb *mergeset.Table, tfssCache *lrucache.Cache, s *Storage, noRegisterNewSeries bool) *indexDB {
 	if s == nil {
 		logger.Panicf("BUG: Storage must not be nil")
 	}
 
-	tfssCache := lrucache.NewCache(getTagFiltersCacheSize)
-	tb := mergeset.MustOpenTable(path, dataFlushInterval, tfssCache.Reset, 0, mergeTagToMetricIDsRows, isReadOnly)
 	db := &indexDB{
 		legacyMinMissingTimestampByKey: make(map[TenantToken]int64),
 		id:                             id,
@@ -2207,7 +2222,10 @@ func (db *indexDB) searchTSIDsByMetricIDs(ctx context.Context, qt *querytracer.T
 				// for the given time series is ingested next time.
 				if db.s.wasMetricIDMissingBefore(metricID) {
 					db.missingTSIDsForMetricID.Add(1)
-					metricIDsToDelete.Add(metricID)
+					if !db.offloaded {
+						// The offloaded indexDB cannot be modified and doesn't receive new series.
+						metricIDsToDelete.Add(metricID)
+					}
 				}
 				continue
 			}
@@ -2364,7 +2382,10 @@ func (db *indexDB) searchMetricNamesByMetricIDs(ctx context.Context, qt *querytr
 				// for the given time series is ingested next time.
 				if db.s.wasMetricIDMissingBefore(metricID) {
 					db.missingMetricNamesForMetricID.Add(1)
-					metricIDsToDelete.Add(metricID)
+					if !db.offloaded {
+						// The offloaded indexDB cannot be modified and doesn't receive new series.
+						metricIDsToDelete.Add(metricID)
+					}
 				}
 				continue
 			}
