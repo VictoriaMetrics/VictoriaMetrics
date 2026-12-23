@@ -426,6 +426,8 @@ func (tb *table) MustGetIndexDBIDByHour(hour uint64) uint64 {
 //
 // It is used for checking whether the given time range is fully covered
 // by the retention, e.g. for -denyQueriesOutsideRetention.
+//
+// TODO(@rtm0): Move to Storage.
 func (tb *table) getMinMaxRetentionTimestamps() (int64, int64) {
 	return tb.getMinMaxTimestampsForAge(tb.s.retentionMsecs)
 }
@@ -436,10 +438,13 @@ func (tb *table) getMinMaxRetentionTimestamps() (int64, int64) {
 // The minimum timestamp is bound by -maxBackfillAge instead of -retentionPeriod,
 // since -maxBackfillAge can be configured to reject backfilled rows with historical
 // timestamps stricter than the full -retentionPeriod window.
+//
+// TODO(@rtm0): Move to Storage.
 func (tb *table) getMinMaxIngestionTimestamps() (int64, int64) {
 	return tb.getMinMaxTimestampsForAge(tb.s.maxBackfillAgeMsecs)
 }
 
+// TODO(@rtm0): Move to Storage.
 func (tb *table) getMinMaxTimestampsForAge(minAgeMsecs int64) (int64, int64) {
 	now := int64(fasttime.UnixTimestamp() * 1000)
 	minTimestamp := now - minAgeMsecs
@@ -575,6 +580,19 @@ func (tb *table) historicalMergeWatcher() {
 			f()
 		}
 	}
+}
+
+func (tb *table) partitionIndexCleaner() {
+	startTime := time.Now()
+	logger.Infof("cleaning up partition indexDBs...")
+
+	ptws := tb.GetAllPartitions(nil)
+	defer tb.PutPartitions(ptws)
+	for _, ptw := range ptws {
+		ptw.pt.idb.CleanUpPerDayIndexes()
+	}
+
+	logger.Infof("cleaned up partition indexDBs in %.3f seconds", time.Since(startTime).Seconds())
 }
 
 // MustGetPartition returns a partition that corresponds to the given timestamp.

@@ -42,10 +42,11 @@ var (
 		"See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#multi-tenancy")
 	vmselectDisableRPCCompression = flag.Bool("rpc.disableCompression", false, "Whether to disable compression of the data sent from vmstorage to vmselect. "+
 		"This reduces CPU usage at the cost of higher network bandwidth usage")
-	snapshotAuthKey   = flagutil.NewPassword("snapshotAuthKey", "authKey, which must be passed in query string to /snapshot* pages. It overrides -httpAuth.*")
-	forceMergeAuthKey = flagutil.NewPassword("forceMergeAuthKey", "authKey, which must be passed in query string to /internal/force_merge pages. It overrides -httpAuth.*")
-	forceFlushAuthKey = flagutil.NewPassword("forceFlushAuthKey", "authKey, which must be passed in query string to /internal/force_flush pages. It overrides -httpAuth.*")
-	_                 = flag.Duration("snapshotCreateTimeout", 0, "Deprecated: this flag does nothing")
+	snapshotAuthKey          = flagutil.NewPassword("snapshotAuthKey", "authKey, which must be passed in query string to /snapshot* pages. It overrides -httpAuth.*")
+	forceMergeAuthKey        = flagutil.NewPassword("forceMergeAuthKey", "authKey, which must be passed in query string to /internal/force_merge pages. It overrides -httpAuth.*")
+	forceIndexCleanupAuthKey = flagutil.NewPassword("forceIndexCleaupAuthKey", "authKey, which must be passed in query string to /internal/force_index_cleanup pages. It overrides -httpAuth.*")
+	forceFlushAuthKey        = flagutil.NewPassword("forceFlushAuthKey", "authKey, which must be passed in query string to /internal/force_flush pages. It overrides -httpAuth.*")
+	_                        = flag.Duration("snapshotCreateTimeout", 0, "Deprecated: this flag does nothing")
 
 	_ = flag.Duration("finalMergeDelay", 0, "Deprecated: this flag does nothing")
 	_ = flag.Int("bigMergeConcurrency", 0, "Deprecated: this flag does nothing")
@@ -272,6 +273,20 @@ func (vms *VMStorage) requestHandler(w http.ResponseWriter, r *http.Request) boo
 		}()
 		return true
 	}
+	if path == "/internal/force_index_cleanup" {
+		if !httpserver.CheckAuthFlag(w, r, forceIndexCleanupAuthKey) {
+			return true
+		}
+		if !httpserver.CheckCSRF(w, r) {
+			return true
+		}
+
+		if err := vms.s.ForceIndexCleanup(); err != nil {
+			err := fmt.Errorf("error in forced index cleanup: %w", err)
+			jsonResponseError(w, err)
+		}
+		return true
+	}
 	if path == "/internal/force_flush" {
 		if !httpserver.CheckAuthFlag(w, r, forceFlushAuthKey) {
 			return true
@@ -464,6 +479,8 @@ func (vms *VMStorage) writeStorageMetrics(w io.Writer) {
 
 	metrics.WriteCounterUint64(w, `vm_indexdb_items_added_total`, idbm.ItemsAdded)
 	metrics.WriteCounterUint64(w, `vm_indexdb_items_added_size_bytes_total`, idbm.ItemsAddedSizeBytes)
+	metrics.WriteCounterUint64(w, `vm_indexdb_items_dropped_total{reason="merge"}`, idbm.ItemsDropped)
+	metrics.WriteCounterUint64(w, `vm_indexdb_items_dropped_size_bytes_total{reason="merge"}`, idbm.ItemsDroppedSizeBytes)
 	metrics.WriteCounterUint64(w, `vm_indexdb_items_dropped_total{reason="too_long_item"}`, idbm.TooLongItemsDroppedTotal)
 
 	metrics.WriteGaugeUint64(w, `vm_pending_rows{type="storage"}`, tm.PendingRows)
@@ -643,6 +660,7 @@ func (vms *VMStorage) writeStorageMetrics(w io.Writer) {
 	metrics.WriteCounterUint64(w, `vm_metrics_metadata_storage_size_bytes`, m.MetadataStorageCurrentSizeBytes)
 	metrics.WriteCounterUint64(w, `vm_metrics_metadata_storage_max_size_bytes`, m.MetadataStorageMaxSizeBytes)
 
+	metrics.WriteGaugeUint64(w, `vm_active_index_cleanups`, m.ActiveIndexCleanups)
 }
 
 func jsonResponseError(w http.ResponseWriter, err error) {

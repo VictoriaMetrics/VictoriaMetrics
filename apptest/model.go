@@ -68,6 +68,11 @@ type StorageMerger interface {
 	ForceMerge(t *testing.T)
 }
 
+// StorageIndexCleaner defines a method that forces the index cleanup.
+type StorageIndexCleaner interface {
+	ForceIndexCleanup(t *testing.T)
+}
+
 // PrometheusWriteQuerier encompasses the methods for writing, flushing and
 // querying the data.
 type PrometheusWriteQuerier interface {
@@ -75,6 +80,7 @@ type PrometheusWriteQuerier interface {
 	PrometheusQuerier
 	StorageFlusher
 	StorageMerger
+	StorageIndexCleaner
 }
 
 // QueryOpts contains various params used for querying or ingesting data

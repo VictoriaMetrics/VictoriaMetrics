@@ -34,6 +34,13 @@ func (c *Vmcluster) ForceMerge(t *testing.T) {
 	}
 }
 
+// ForceIndexCleanup is a test helper function that forces the index cleanup.
+func (c *Vmcluster) ForceIndexCleanup(t *testing.T) {
+	for _, s := range c.Vmstorages {
+		s.ForceIndexCleanup(t)
+	}
+}
+
 // EnsureBlockingIngestion configures vmisertClient to block until data ingested
 // via vminsert is received and processed by all vmstorages. Callers still need
 // to call ForceFlush() to ensure that the ingested data is seacheable.

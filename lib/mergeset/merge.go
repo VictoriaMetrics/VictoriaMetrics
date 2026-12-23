@@ -10,6 +10,12 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 )
 
+// DropItemCallback returns true if an item matches some criteria.
+//
+// The callback is called during merge on every item and if it returns true the
+// item will not be included into resulting part (i.e. dropped).
+type DropItemCallback func(item []byte) bool
+
 // PrepareBlockCallback can transform the passed items allocated at the given data.
 //
 // The callback is called during merge before flushing full block of the given items
@@ -19,22 +25,31 @@ import (
 // The callback can reuse data and items for storing the result.
 type PrepareBlockCallback func(data []byte, items []Item) ([]byte, []Item)
 
-// mergeBlockStreams merges bsrs and writes result to bsw.
+// mergeBlockStreams merges bsrs and writes result to bsw. If all bsrs are empty
+// (i.e. initialized from an empty part) the resulting part will be an empty
+// part. The bsrs list cannot be empty though.
 //
 // It also fills ph.
 //
-// prepareBlock is optional.
+// dropItem and prepareBlock callbacks are optional.
+//
+// If dropItem callback is provided, it will be called on every item during the
+// merge and if the callback returns true the item will be dropped from the
+// merge result. The number and the total size of dropped items is added to
+// itemsDropped and itemsDroppedSizeBytes. If all items are dropped during the
+// merge, the resulting part will be empty.
 //
 // The function immediately returns when stopCh is closed.
 //
-// It also atomically adds the number of items merged to itemsMerged.
-func mergeBlockStreams(ph *partHeader, bsw *blockStreamWriter, bsrs []*blockStreamReader, prepareBlock PrepareBlockCallback, stopCh <-chan struct{},
-	itemsMerged *atomic.Uint64) error {
+// The function atomically adds the number of items merged to itemsMerged.
+// itemsMerged does not include dropped items.
+func mergeBlockStreams(ph *partHeader, bsw *blockStreamWriter, bsrs []*blockStreamReader, dropItem DropItemCallback, prepareBlock PrepareBlockCallback, stopCh <-chan struct{},
+	itemsMerged, itemsDropped, itemsDroppedSizeBytes *atomic.Uint64) error {
 	bsm := bsmPool.Get().(*blockStreamMerger)
-	if err := bsm.Init(bsrs, prepareBlock); err != nil {
+	if err := bsm.Init(bsrs, dropItem, prepareBlock); err != nil {
 		return fmt.Errorf("cannot initialize blockStreamMerger: %w", err)
 	}
-	err := bsm.Merge(bsw, ph, stopCh, itemsMerged)
+	err := bsm.Merge(bsw, ph, stopCh, itemsMerged, itemsDropped, itemsDroppedSizeBytes)
 	bsm.reset()
 	bsmPool.Put(bsm)
 	bsw.MustClose()
@@ -51,6 +66,7 @@ var bsmPool = &sync.Pool{
 }
 
 type blockStreamMerger struct {
+	dropItem     DropItemCallback
 	prepareBlock PrepareBlockCallback
 
 	bsrHeap bsrHeap
@@ -67,6 +83,7 @@ type blockStreamMerger struct {
 }
 
 func (bsm *blockStreamMerger) reset() {
+	bsm.dropItem = nil
 	bsm.prepareBlock = nil
 
 	for i := range bsm.bsrHeap {
@@ -78,9 +95,14 @@ func (bsm *blockStreamMerger) reset() {
 	bsm.phFirstItemCaught = false
 }
 
-func (bsm *blockStreamMerger) Init(bsrs []*blockStreamReader, prepareBlock PrepareBlockCallback) error {
+func (bsm *blockStreamMerger) Init(bsrs []*blockStreamReader, dropItem DropItemCallback, prepareBlock PrepareBlockCallback) error {
 	bsm.reset()
+	bsm.dropItem = dropItem
 	bsm.prepareBlock = prepareBlock
+
+	if len(bsrs) == 0 {
+		return fmt.Errorf("the list of blockStreamReaders cannot be empty")
+	}
 	for _, bsr := range bsrs {
 		if bsr.Next() {
 			bsm.bsrHeap = append(bsm.bsrHeap, bsr)
@@ -91,27 +113,34 @@ func (bsm *blockStreamMerger) Init(bsrs []*blockStreamReader, prepareBlock Prepa
 		}
 	}
 	heap.Init(&bsm.bsrHeap)
-
-	if len(bsm.bsrHeap) == 0 {
-		return fmt.Errorf("bsrHeap cannot be empty")
-	}
+	// It is ok for bsm.bsrHeap to be empty. This can happen if all bsrs are
+	// empty (i.e. initialized from empty parts).
 
 	return nil
 }
 
 var errForciblyStopped = fmt.Errorf("forcibly stopped")
 
-func (bsm *blockStreamMerger) Merge(bsw *blockStreamWriter, ph *partHeader, stopCh <-chan struct{}, itemsMerged *atomic.Uint64) error {
+func (bsm *blockStreamMerger) Merge(bsw *blockStreamWriter, ph *partHeader, stopCh <-chan struct{}, itemsMerged, itemsDropped, itemsDroppedSizeBytes *atomic.Uint64) error {
 	// Use local variables for tracking the number of merged items
 	// and periodically propagate the collected stats to the caller, so it could be reflected in the exposed metrics.
 	//
 	// This minimizes expensive updates of itemsMerged var from concurrently running goroutines,
 	// and improves concurrent merge scalability on multi-CPU systems - see https://github.com/VictoriaMetrics/VictoriaMetrics/issues/8682 .
-	var updateStatsDeadline uint64
-	var localItemsMerged uint64
+	var (
+		updateStatsDeadline        uint64
+		localItemsMerged           uint64
+		localItemsDropped          uint64
+		localItemsDroppedSizeBytes uint64
+	)
 	updateStats := func() {
 		itemsMerged.Add(localItemsMerged)
+		itemsDropped.Add(localItemsDropped)
+		itemsDroppedSizeBytes.Add(localItemsDroppedSizeBytes)
+
 		localItemsMerged = 0
+		localItemsDropped = 0
+		localItemsDroppedSizeBytes = 0
 	}
 	defer updateStats()
 
@@ -158,7 +187,14 @@ again:
 		if compareEveryItem && string(item) > nextItem {
 			break
 		}
-		if !bsm.ib.Add(item) {
+
+		// TODO(@rtm0): dropItem() can be called twice for the same item if it
+		// returns false (means the item must not be dropped) and the
+		// inmemoryBlock could not accept the item (see below)
+		if bsm.dropItem != nil && bsm.dropItem(item) {
+			localItemsDropped++
+			localItemsDroppedSizeBytes += uint64(len(item))
+		} else if !bsm.ib.Add(item) {
 			// The bsm.ib is full. Flush it to bsw and continue.
 			bsm.flushIB(bsw, ph, &localItemsMerged)
 			continue

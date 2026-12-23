@@ -124,6 +124,10 @@ type Storage struct {
 	nextDayMetricIDsUpdaterWG  sync.WaitGroup
 	legacyRetentionWatcherWG   sync.WaitGroup
 	freeDiskSpaceWatcherWG     sync.WaitGroup
+	indexCleanerWG             sync.WaitGroup
+
+	indexCleanupLimitCh  chan struct{}
+	forcedIndexCleanupCh chan chan error
 
 	// The snapshotLock prevents from concurrent creation of snapshots,
 	// since this may result in snapshots without recently added data,
@@ -332,6 +336,10 @@ func MustOpenStorage(path string, opts OpenOptions) *Storage {
 	s.startNextDayMetricIDsUpdater()
 	s.startLegacyRetentionWatcher()
 	s.startFreeDiskSpaceWatcher()
+
+	s.indexCleanupLimitCh = make(chan struct{}, 1)
+	s.forcedIndexCleanupCh = make(chan chan error)
+	s.startIndexCleaner()
 
 	return s
 }
@@ -618,6 +626,8 @@ type Metrics struct {
 
 	DeletedMetricsCount uint64
 
+	ActiveIndexCleanups uint64
+
 	TableMetrics TableMetrics
 }
 
@@ -739,6 +749,8 @@ func (s *Storage) UpdateMetrics(m *Metrics) {
 		cnt -= dmisCountLegacyCurr
 		m.DeletedMetricsCount += cnt
 	}
+
+	m.ActiveIndexCleanups = uint64(len(s.indexCleanupLimitCh))
 }
 
 // SetFreeDiskSpaceLimit sets the minimum free disk space size of current storage path
@@ -792,6 +804,70 @@ func (s *Storage) startFreeDiskSpaceWatcher() {
 			}
 		}
 	})
+}
+
+func (s *Storage) startIndexCleaner() {
+	s.indexCleanerWG.Go(func() {
+		d := timeutil.AddJitterToDuration(24 * time.Hour)
+		ticker := time.NewTicker(d)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-s.stopCh:
+				return
+			case <-ticker.C:
+				f, err := s.indexCleaner()
+				if err != nil {
+					logger.Warnf("could not start scheduled background index cleanup: %s", err)
+				} else {
+					f()
+				}
+			case errCh := <-s.forcedIndexCleanupCh:
+				f, err := s.indexCleaner()
+				errCh <- err
+				if err == nil {
+					// TODO(@rtm0): Reset ticker?
+					f()
+				}
+			}
+
+		}
+	})
+}
+
+func (s *Storage) indexCleaner() (func(), error) {
+	select {
+	case s.indexCleanupLimitCh <- struct{}{}:
+	default:
+		return nil, fmt.Errorf("index cleaner is already in progress")
+	}
+
+	f := func() {
+		startTime := time.Now()
+		logger.Infof("cleaning up indexDBs...")
+
+		s.legacyIndexCleaner()
+		s.tb.partitionIndexCleaner()
+
+		logger.Infof("cleaned up indexDBs in %.3f seconds", time.Since(startTime).Seconds())
+
+		<-s.indexCleanupLimitCh
+	}
+	return f, nil
+}
+
+// ForceIndexCleanup forces an on-demand index cleanup.
+//
+// Under normal circumstances, index cleanup runs automatically roughly every
+// 24h. Use this method if you don't want to wait or in tests where waiting for
+// 24h is not an option.
+//
+// The function returns an error if the index cleanup operation is already in
+// progress.
+func (s *Storage) ForceIndexCleanup() error {
+	errCh := make(chan error)
+	s.forcedIndexCleanupCh <- errCh
+	return <-errCh
 }
 
 func (s *Storage) notifyReadWriteMode() {
@@ -855,6 +931,7 @@ func (s *Storage) resetAndSaveTSIDCache() {
 func (s *Storage) MustClose() {
 	close(s.stopCh)
 
+	s.indexCleanerWG.Wait()
 	s.freeDiskSpaceWatcherWG.Wait()
 	s.legacyRetentionWatcherWG.Wait()
 	s.currHourMetricIDsUpdaterWG.Wait()
