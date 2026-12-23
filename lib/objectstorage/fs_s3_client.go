@@ -98,7 +98,7 @@ func newS3Client(ctx context.Context, bucket string, opts S3Options) (*s3Client,
 		t.IdleConnTimeout = 90 * time.Second
 		t.ResponseHeaderTimeout = 20 * time.Second
 		t.TLSClientConfig = tlsCfg
-		t.DialContext = netutil.NewStatDialFunc("vm_objectstorage_s3")
+		t.DialContext = netutil.NewStatDialFunc("vm_objectstorage")
 	})
 
 	if opts.Endpoint != "" {
