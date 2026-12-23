@@ -675,44 +675,6 @@ func transformHistogramShare(tfa *transformFuncArg) ([]*timeseries, error) {
 	// Group metrics by all tags excluding "le"
 	m := groupLeTimeseries(tss)
 
-	// Calculate share for les
-	share := func(i int, les []float64, xss []leTimeseries) (q, lower, upper float64) {
-		leReq := les[i]
-		if math.IsNaN(leReq) || len(xss) == 0 {
-			return nan, nan, nan
-		}
-		if leReq < 0 {
-			return 0, 0, 0
-		}
-		if math.IsInf(leReq, 1) {
-			return 1, 1, 1
-		}
-		fixBrokenBuckets(i, xss)
-		var vPrev, lePrev float64
-		for _, xs := range xss {
-			v := xs.ts.Values[i]
-			le := xs.le
-			if leReq >= le {
-				vPrev = v
-				lePrev = le
-				continue
-			}
-			// precondition: lePrev <= leReq < le
-			vLast := xss[len(xss)-1].ts.Values[i]
-			lower = vPrev / vLast
-			if math.IsInf(le, 1) {
-				return lower, lower, 1
-			}
-			if lePrev == leReq {
-				return lower, lower, lower
-			}
-			upper = v / vLast
-			q = lower + (v-vPrev)/vLast*(leReq-lePrev)/(le-lePrev)
-			return q, lower, upper
-		}
-		// precondition: leReq > leLast
-		return 1, 1, 1
-	}
 	rvs := make([]*timeseries, 0, len(m))
 	for _, xss := range m {
 		sort.Slice(xss, func(i, j int) bool {
@@ -732,7 +694,7 @@ func transformHistogramShare(tfa *transformFuncArg) ([]*timeseries, error) {
 			tsUpper.MetricName.AddTag(boundsLabel, "upper")
 		}
 		for i := range dst.Values {
-			q, lower, upper := share(i, les, xss)
+			q, lower, upper := histogramShare(i, les[i], xss, true)
 			dst.Values[i] = q
 			if len(boundsLabel) > 0 {
 				tsLower.Values[i] = lower
@@ -779,37 +741,9 @@ func transformHistogramFraction(tfa *transformFuncArg) ([]*timeseries, error) {
 			return nan
 		}
 		fixBrokenBuckets(i, xss)
-		share := func(leReq float64) float64 {
-			if leReq < 0 {
-				return 0
-			}
-			if math.IsInf(leReq, 1) {
-				return 1
-			}
-			var vPrev, lePrev float64
-			for _, xs := range xss {
-				v := xs.ts.Values[i]
-				le := xs.le
-				if leReq >= le {
-					vPrev = v
-					lePrev = le
-					continue
-				}
-				// precondition: lePrev <= leReq < le
-				vLast := xss[len(xss)-1].ts.Values[i]
-				lower := vPrev / vLast
-				if math.IsInf(le, 1) {
-					return lower
-				}
-				if lePrev == leReq {
-					return lower
-				}
-				q = lower + (v-vPrev)/vLast*(leReq-lePrev)/(le-lePrev)
-				return q
-			}
-			return 1
-		}
-		return share(upperle) - share(lowerle)
+		lower, _, _ := histogramShare(i, lowerle, xss, false)
+		upper, _, _ := histogramShare(i, upperle, xss, false)
+		return upper - lower
 	}
 	rvs := make([]*timeseries, 0, len(m))
 	for _, xss := range m {
@@ -825,6 +759,53 @@ func transformHistogramFraction(tfa *transformFuncArg) ([]*timeseries, error) {
 		rvs = append(rvs, dst)
 	}
 	return rvs, nil
+}
+
+// histogramShare expects sorted buckets with duplicate bounds merged.
+// Pass fixBuckets=false if the caller already repaired the cumulative bucket counts.
+func histogramShare(i int, leReq float64, xss []leTimeseries, fixBuckets bool) (q, lower, upper float64) {
+	if math.IsNaN(leReq) || len(xss) == 0 {
+		return nan, nan, nan
+	}
+	if math.IsInf(leReq, -1) || (leReq < 0 && xss[0].le > 0) {
+		return 0, 0, 0
+	}
+	if math.IsInf(leReq, 1) {
+		return 1, 1, 1
+	}
+	if fixBuckets {
+		fixBrokenBuckets(i, xss)
+	}
+	var vPrev, lePrev float64
+	if xss[0].le <= 0 {
+		// The first bucket is unbounded on the left when its upper bound is non-positive.
+		lePrev = math.Inf(-1)
+	}
+	for _, xs := range xss {
+		v := xs.ts.Values[i]
+		le := xs.le
+		if leReq >= le {
+			vPrev = v
+			lePrev = le
+			continue
+		}
+		vLast := xss[len(xss)-1].ts.Values[i]
+		lower = vPrev / vLast
+		if math.IsInf(le, 1) {
+			return lower, lower, 1
+		}
+		if lePrev == leReq {
+			return lower, lower, lower
+		}
+		upper = v / vLast
+		if math.IsInf(lePrev, -1) {
+			// Match PromQL: an infinite-width first bucket cannot be interpolated.
+			return upper, lower, upper
+		}
+		q = lower + (v-vPrev)/vLast*(leReq-lePrev)/(le-lePrev)
+		return q, lower, upper
+	}
+	return 1, 1, 1
 }
 
 func transformHistogramAvg(tfa *transformFuncArg) ([]*timeseries, error) {

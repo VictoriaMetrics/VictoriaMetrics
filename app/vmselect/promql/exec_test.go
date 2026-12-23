@@ -10614,6 +10614,90 @@ func TestExecSuccess(t *testing.T) {
 	})
 }
 
+func TestHistogramNegativeBounds(t *testing.T) {
+	t.Parallel()
+	timestampsExpected := []int64{1000e3, 1200e3, 1400e3, 1600e3, 1800e3, 2000e3}
+	mixed := `(label_set(2, "le", "-2"), label_set(6, "le", "-1"), label_set(8, "le", "1"), label_set(10, "le", "+Inf"))`
+	negative := `(label_set(2, "le", "-2"), label_set(6, "le", "-1"), label_set(10, "le", "+Inf"))`
+	positive := `(label_set(2, "le", "1"), label_set(6, "le", "2"), label_set(10, "le", "+Inf"))`
+	incomplete := `(label_set(2, "le", "-2"), label_set(6, "le", "-1"))`
+	zero := `(label_set(2, "le", "0"), label_set(10, "le", "+Inf"))`
+	for _, tc := range []struct {
+		q    string
+		want float64
+	}{
+		{`histogram_fraction(-2, -1, ` + negative + `)`, 0.4},
+		{`histogram_share(-1, ` + negative + `)`, 0.6},
+		{`histogram_share(-1.5, ` + mixed + `)`, 0.4},
+		{`histogram_share(0, ` + mixed + `)`, 0.7},
+		{`histogram_fraction(-1.5, 0, ` + mixed + `)`, 0.3},
+		{`histogram_fraction(-Inf, -2, ` + mixed + `)`, 0.2},
+		{`histogram_fraction(-1, +Inf, ` + mixed + `)`, 0.4},
+		{`histogram_fraction(-Inf, +Inf, ` + mixed + `)`, 1},
+		{`histogram_share(-3, ` + mixed + `)`, 0.2},
+		{`histogram_share(-Inf, ` + mixed + `)`, 0},
+		{`histogram_share(-1, ` + zero + `)`, 0.2},
+		{`histogram_share(-1, ` + incomplete + `)`, 1},
+		{`histogram_share(-3, ` + positive + `)`, 0},
+		{`histogram_fraction(1, 2, ` + positive + `)`, 0.4},
+		{`histogram_share(0.5, ` + positive + `)`, 0.1},
+	} {
+		t.Run(tc.q, func(t *testing.T) {
+			r := netstorage.Result{
+				Values:     []float64{tc.want, tc.want, tc.want, tc.want, tc.want, tc.want},
+				Timestamps: timestampsExpected,
+			}
+			ec := &EvalConfig{
+				Context:            t.Context(),
+				Start:              1000e3,
+				End:                2000e3,
+				Step:               200e3,
+				MaxPointsPerSeries: 1e4,
+				MaxSeries:          1000,
+				RoundDigits:        100,
+			}
+			result, err := Exec(nil, ec, tc.q, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testResultsEqual(t, result, []netstorage.Result{r})
+		})
+	}
+	t.Run("bounds-label", func(t *testing.T) {
+		q := `sort(histogram_share(-1.5, ` + mixed + `, "bound"))`
+		ec := &EvalConfig{
+			Context:            t.Context(),
+			Start:              1000e3,
+			End:                2000e3,
+			Step:               200e3,
+			MaxPointsPerSeries: 1e4,
+			MaxSeries:          1000,
+			RoundDigits:        100,
+		}
+		result, err := Exec(nil, ec, q, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []netstorage.Result{
+			{
+				MetricName: storage.MetricName{Tags: []storage.Tag{{Key: []byte("bound"), Value: []byte("lower")}}},
+				Values:     []float64{0.2, 0.2, 0.2, 0.2, 0.2, 0.2},
+				Timestamps: timestampsExpected,
+			},
+			{
+				Values:     []float64{0.4, 0.4, 0.4, 0.4, 0.4, 0.4},
+				Timestamps: timestampsExpected,
+			},
+			{
+				MetricName: storage.MetricName{Tags: []storage.Tag{{Key: []byte("bound"), Value: []byte("upper")}}},
+				Values:     []float64{0.6, 0.6, 0.6, 0.6, 0.6, 0.6},
+				Timestamps: timestampsExpected,
+			},
+		}
+		testResultsEqual(t, result, want)
+	})
+}
+
 func TestExecError(t *testing.T) {
 	f := func(q string) {
 		t.Helper()
