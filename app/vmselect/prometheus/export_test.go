@@ -118,6 +118,16 @@ func TestExportCSVLine(t *testing.T) {
 		Tags:        []storage.Tag{{Key: []byte("desc"), Value: []byte("line1\nline2")}},
 	}, []int64{1000}, []float64{1}, []string{"desc"}, "\"line1\\nline2\"\n")
 
+	f(&storage.MetricName{
+		MetricGroup: []byte("m"),
+		Tags:        []storage.Tag{{Key: []byte("desc"), Value: []byte("a\n\"b\"")}},
+	}, []int64{1000}, []float64{1}, []string{"desc"}, "\"a\\n\"\"b\"\"\"\n")
+
+	f(&storage.MetricName{
+		MetricGroup: []byte("m"),
+		Tags:        []storage.Tag{{Key: []byte("desc"), Value: []byte(`it's <a> C:\temp`)}},
+	}, []int64{1000}, []float64{1}, []string{"desc"}, "it's <a> C:\\temp\n")
+
 	// header and data line field counts must match
 	fieldNames := []string{"__name__", "job", "instance", "__value__", "__timestamp__:unix_s"}
 	header := ExportCSVHeader(fieldNames)

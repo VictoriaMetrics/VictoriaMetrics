@@ -197,7 +197,7 @@ func streamexportCSVField(qw422016 *qt422016.Writer, mn *storage.MetricName, fie
 				bb.B = time.Unix(timestamp/1000, (timestamp%1000)*1e6).AppendFormat(bb.B[:0], layout)
 
 //line app/vmselect/prometheus/export.qtpl:72
-				streamexportCSVString(qw422016, bb.B)
+				streamescapeCSVValue(qw422016, bb.B)
 //line app/vmselect/prometheus/export.qtpl:74
 				quicktemplate.ReleaseByteBuffer(bb)
 
@@ -219,7 +219,7 @@ func streamexportCSVField(qw422016 *qt422016.Writer, mn *storage.MetricName, fie
 	v := mn.GetTagValue(fieldName)
 
 //line app/vmselect/prometheus/export.qtpl:83
-	streamexportCSVString(qw422016, v)
+	streamescapeCSVValue(qw422016, v)
 //line app/vmselect/prometheus/export.qtpl:84
 }
 
@@ -249,10 +249,10 @@ func exportCSVField(mn *storage.MetricName, fieldName string, timestamp int64, v
 //line app/vmselect/prometheus/export.qtpl:84
 }
 
-// The CSV importer reads a leading ' as a quote, wants quotes doubled and splits rows on line breaks, so they become \n.
+// The CSV importer reads a leading ' as a quote, trims a trailing \r and splits rows on \n even inside quotes, so \n is written as a backslash and n.
 
 //line app/vmselect/prometheus/export.qtpl:87
-func streamexportCSVString(qw422016 *qt422016.Writer, v []byte) {
+func streamescapeCSVValue(qw422016 *qt422016.Writer, v []byte) {
 //line app/vmselect/prometheus/export.qtpl:88
 	if !bytes.ContainsAny(v, `"`+",\n\r") && !bytes.HasPrefix(v, []byte("'")) {
 //line app/vmselect/prometheus/export.qtpl:89
@@ -261,513 +261,526 @@ func streamexportCSVString(qw422016 *qt422016.Writer, v []byte) {
 		return
 //line app/vmselect/prometheus/export.qtpl:91
 	}
+//line app/vmselect/prometheus/export.qtpl:91
+	qw422016.N().S(`"`)
 //line app/vmselect/prometheus/export.qtpl:93
-	// ReplaceAll copies even without a match, and this runs for every exported row.
+	for len(v) > 0 {
+//line app/vmselect/prometheus/export.qtpl:94
+		n := bytes.IndexAny(v, "\"\n")
 
 //line app/vmselect/prometheus/export.qtpl:95
-	if bytes.IndexByte(v, '"') >= 0 {
+		if n < 0 {
 //line app/vmselect/prometheus/export.qtpl:96
-		v = bytes.ReplaceAll(v, []byte(`"`), []byte(`""`))
-
+			qw422016.N().Z(v)
 //line app/vmselect/prometheus/export.qtpl:97
-	}
+			break
 //line app/vmselect/prometheus/export.qtpl:98
-	if bytes.IndexByte(v, '\n') >= 0 {
+		}
 //line app/vmselect/prometheus/export.qtpl:99
-		v = bytes.ReplaceAll(v, []byte("\n"), []byte(`\n`))
-
+		qw422016.N().Z(v[:n])
 //line app/vmselect/prometheus/export.qtpl:100
-	}
-//line app/vmselect/prometheus/export.qtpl:100
-	qw422016.N().S(`"`)
+		switch v[n] {
 //line app/vmselect/prometheus/export.qtpl:101
-	qw422016.N().Z(v)
+		case '"':
 //line app/vmselect/prometheus/export.qtpl:101
-	qw422016.N().S(`"`)
-//line app/vmselect/prometheus/export.qtpl:102
-}
-
-//line app/vmselect/prometheus/export.qtpl:102
-func writeexportCSVString(qq422016 qtio422016.Writer, v []byte) {
-//line app/vmselect/prometheus/export.qtpl:102
-	qw422016 := qt422016.AcquireWriter(qq422016)
-//line app/vmselect/prometheus/export.qtpl:102
-	streamexportCSVString(qw422016, v)
-//line app/vmselect/prometheus/export.qtpl:102
-	qt422016.ReleaseWriter(qw422016)
-//line app/vmselect/prometheus/export.qtpl:102
-}
-
-//line app/vmselect/prometheus/export.qtpl:102
-func exportCSVString(v []byte) string {
-//line app/vmselect/prometheus/export.qtpl:102
-	qb422016 := qt422016.AcquireByteBuffer()
-//line app/vmselect/prometheus/export.qtpl:102
-	writeexportCSVString(qb422016, v)
-//line app/vmselect/prometheus/export.qtpl:102
-	qs422016 := string(qb422016.B)
-//line app/vmselect/prometheus/export.qtpl:102
-	qt422016.ReleaseByteBuffer(qb422016)
-//line app/vmselect/prometheus/export.qtpl:102
-	return qs422016
-//line app/vmselect/prometheus/export.qtpl:102
-}
-
-//line app/vmselect/prometheus/export.qtpl:104
-func StreamExportPrometheusLine(qw422016 *qt422016.Writer, xb *exportBlock) {
+			qw422016.N().S(`""`)
+//line app/vmselect/prometheus/export.qtpl:103
+		case '\n':
+//line app/vmselect/prometheus/export.qtpl:103
+			qw422016.N().S(`\n`)
 //line app/vmselect/prometheus/export.qtpl:105
-	if len(xb.timestamps) == 0 {
-//line app/vmselect/prometheus/export.qtpl:105
-		return
-//line app/vmselect/prometheus/export.qtpl:105
-	}
+		}
 //line app/vmselect/prometheus/export.qtpl:106
-	bb := quicktemplate.AcquireByteBuffer()
+		v = v[n+1:]
 
 //line app/vmselect/prometheus/export.qtpl:107
-	writeprometheusMetricName(bb, xb.mn)
+	}
+//line app/vmselect/prometheus/export.qtpl:107
+	qw422016.N().S(`"`)
+//line app/vmselect/prometheus/export.qtpl:109
+}
 
-//line app/vmselect/prometheus/export.qtpl:108
-	for i, ts := range xb.timestamps {
 //line app/vmselect/prometheus/export.qtpl:109
-		qw422016.N().Z(bb.B)
+func writeescapeCSVValue(qq422016 qtio422016.Writer, v []byte) {
 //line app/vmselect/prometheus/export.qtpl:109
-		qw422016.N().S(` `)
-//line app/vmselect/prometheus/export.qtpl:110
-		qw422016.N().F(xb.values[i])
-//line app/vmselect/prometheus/export.qtpl:110
-		qw422016.N().S(` `)
+	qw422016 := qt422016.AcquireWriter(qq422016)
+//line app/vmselect/prometheus/export.qtpl:109
+	streamescapeCSVValue(qw422016, v)
+//line app/vmselect/prometheus/export.qtpl:109
+	qt422016.ReleaseWriter(qw422016)
+//line app/vmselect/prometheus/export.qtpl:109
+}
+
+//line app/vmselect/prometheus/export.qtpl:109
+func escapeCSVValue(v []byte) string {
+//line app/vmselect/prometheus/export.qtpl:109
+	qb422016 := qt422016.AcquireByteBuffer()
+//line app/vmselect/prometheus/export.qtpl:109
+	writeescapeCSVValue(qb422016, v)
+//line app/vmselect/prometheus/export.qtpl:109
+	qs422016 := string(qb422016.B)
+//line app/vmselect/prometheus/export.qtpl:109
+	qt422016.ReleaseByteBuffer(qb422016)
+//line app/vmselect/prometheus/export.qtpl:109
+	return qs422016
+//line app/vmselect/prometheus/export.qtpl:109
+}
+
 //line app/vmselect/prometheus/export.qtpl:111
-		qw422016.N().DL(ts)
-//line app/vmselect/prometheus/export.qtpl:111
-		qw422016.N().S(`
-`)
+func StreamExportPrometheusLine(qw422016 *qt422016.Writer, xb *exportBlock) {
+//line app/vmselect/prometheus/export.qtpl:112
+	if len(xb.timestamps) == 0 {
+//line app/vmselect/prometheus/export.qtpl:112
+		return
 //line app/vmselect/prometheus/export.qtpl:112
 	}
 //line app/vmselect/prometheus/export.qtpl:113
+	bb := quicktemplate.AcquireByteBuffer()
+
+//line app/vmselect/prometheus/export.qtpl:114
+	writeprometheusMetricName(bb, xb.mn)
+
+//line app/vmselect/prometheus/export.qtpl:115
+	for i, ts := range xb.timestamps {
+//line app/vmselect/prometheus/export.qtpl:116
+		qw422016.N().Z(bb.B)
+//line app/vmselect/prometheus/export.qtpl:116
+		qw422016.N().S(` `)
+//line app/vmselect/prometheus/export.qtpl:117
+		qw422016.N().F(xb.values[i])
+//line app/vmselect/prometheus/export.qtpl:117
+		qw422016.N().S(` `)
+//line app/vmselect/prometheus/export.qtpl:118
+		qw422016.N().DL(ts)
+//line app/vmselect/prometheus/export.qtpl:118
+		qw422016.N().S(`
+`)
+//line app/vmselect/prometheus/export.qtpl:119
+	}
+//line app/vmselect/prometheus/export.qtpl:120
 	quicktemplate.ReleaseByteBuffer(bb)
 
-//line app/vmselect/prometheus/export.qtpl:114
-}
-
-//line app/vmselect/prometheus/export.qtpl:114
-func WriteExportPrometheusLine(qq422016 qtio422016.Writer, xb *exportBlock) {
-//line app/vmselect/prometheus/export.qtpl:114
-	qw422016 := qt422016.AcquireWriter(qq422016)
-//line app/vmselect/prometheus/export.qtpl:114
-	StreamExportPrometheusLine(qw422016, xb)
-//line app/vmselect/prometheus/export.qtpl:114
-	qt422016.ReleaseWriter(qw422016)
-//line app/vmselect/prometheus/export.qtpl:114
-}
-
-//line app/vmselect/prometheus/export.qtpl:114
-func ExportPrometheusLine(xb *exportBlock) string {
-//line app/vmselect/prometheus/export.qtpl:114
-	qb422016 := qt422016.AcquireByteBuffer()
-//line app/vmselect/prometheus/export.qtpl:114
-	WriteExportPrometheusLine(qb422016, xb)
-//line app/vmselect/prometheus/export.qtpl:114
-	qs422016 := string(qb422016.B)
-//line app/vmselect/prometheus/export.qtpl:114
-	qt422016.ReleaseByteBuffer(qb422016)
-//line app/vmselect/prometheus/export.qtpl:114
-	return qs422016
-//line app/vmselect/prometheus/export.qtpl:114
-}
-
-//line app/vmselect/prometheus/export.qtpl:116
-func StreamExportJSONLine(qw422016 *qt422016.Writer, xb *exportBlock) {
-//line app/vmselect/prometheus/export.qtpl:117
-	if len(xb.timestamps) == 0 {
-//line app/vmselect/prometheus/export.qtpl:117
-		return
-//line app/vmselect/prometheus/export.qtpl:117
-	}
-//line app/vmselect/prometheus/export.qtpl:117
-	qw422016.N().S(`{"metric":`)
-//line app/vmselect/prometheus/export.qtpl:119
-	streammetricNameObject(qw422016, xb.mn)
-//line app/vmselect/prometheus/export.qtpl:119
-	qw422016.N().S(`,"values":[`)
 //line app/vmselect/prometheus/export.qtpl:121
-	if len(xb.values) > 0 {
-//line app/vmselect/prometheus/export.qtpl:122
-		values := xb.values
+}
+
+//line app/vmselect/prometheus/export.qtpl:121
+func WriteExportPrometheusLine(qq422016 qtio422016.Writer, xb *exportBlock) {
+//line app/vmselect/prometheus/export.qtpl:121
+	qw422016 := qt422016.AcquireWriter(qq422016)
+//line app/vmselect/prometheus/export.qtpl:121
+	StreamExportPrometheusLine(qw422016, xb)
+//line app/vmselect/prometheus/export.qtpl:121
+	qt422016.ReleaseWriter(qw422016)
+//line app/vmselect/prometheus/export.qtpl:121
+}
+
+//line app/vmselect/prometheus/export.qtpl:121
+func ExportPrometheusLine(xb *exportBlock) string {
+//line app/vmselect/prometheus/export.qtpl:121
+	qb422016 := qt422016.AcquireByteBuffer()
+//line app/vmselect/prometheus/export.qtpl:121
+	WriteExportPrometheusLine(qb422016, xb)
+//line app/vmselect/prometheus/export.qtpl:121
+	qs422016 := string(qb422016.B)
+//line app/vmselect/prometheus/export.qtpl:121
+	qt422016.ReleaseByteBuffer(qb422016)
+//line app/vmselect/prometheus/export.qtpl:121
+	return qs422016
+//line app/vmselect/prometheus/export.qtpl:121
+}
 
 //line app/vmselect/prometheus/export.qtpl:123
-		streamconvertValueToSpecialJSON(qw422016, values[0])
+func StreamExportJSONLine(qw422016 *qt422016.Writer, xb *exportBlock) {
 //line app/vmselect/prometheus/export.qtpl:124
+	if len(xb.timestamps) == 0 {
+//line app/vmselect/prometheus/export.qtpl:124
+		return
+//line app/vmselect/prometheus/export.qtpl:124
+	}
+//line app/vmselect/prometheus/export.qtpl:124
+	qw422016.N().S(`{"metric":`)
+//line app/vmselect/prometheus/export.qtpl:126
+	streammetricNameObject(qw422016, xb.mn)
+//line app/vmselect/prometheus/export.qtpl:126
+	qw422016.N().S(`,"values":[`)
+//line app/vmselect/prometheus/export.qtpl:128
+	if len(xb.values) > 0 {
+//line app/vmselect/prometheus/export.qtpl:129
+		values := xb.values
+
+//line app/vmselect/prometheus/export.qtpl:130
+		streamconvertValueToSpecialJSON(qw422016, values[0])
+//line app/vmselect/prometheus/export.qtpl:131
 		values = values[1:]
 
-//line app/vmselect/prometheus/export.qtpl:125
-		for _, v := range values {
-//line app/vmselect/prometheus/export.qtpl:125
-			qw422016.N().S(`,`)
-//line app/vmselect/prometheus/export.qtpl:126
-			streamconvertValueToSpecialJSON(qw422016, v)
-//line app/vmselect/prometheus/export.qtpl:127
-		}
-//line app/vmselect/prometheus/export.qtpl:128
-	}
-//line app/vmselect/prometheus/export.qtpl:128
-	qw422016.N().S(`],"timestamps":[`)
-//line app/vmselect/prometheus/export.qtpl:131
-	if len(xb.timestamps) > 0 {
 //line app/vmselect/prometheus/export.qtpl:132
+		for _, v := range values {
+//line app/vmselect/prometheus/export.qtpl:132
+			qw422016.N().S(`,`)
+//line app/vmselect/prometheus/export.qtpl:133
+			streamconvertValueToSpecialJSON(qw422016, v)
+//line app/vmselect/prometheus/export.qtpl:134
+		}
+//line app/vmselect/prometheus/export.qtpl:135
+	}
+//line app/vmselect/prometheus/export.qtpl:135
+	qw422016.N().S(`],"timestamps":[`)
+//line app/vmselect/prometheus/export.qtpl:138
+	if len(xb.timestamps) > 0 {
+//line app/vmselect/prometheus/export.qtpl:139
 		timestamps := xb.timestamps
 
-//line app/vmselect/prometheus/export.qtpl:133
+//line app/vmselect/prometheus/export.qtpl:140
 		qw422016.N().DL(timestamps[0])
-//line app/vmselect/prometheus/export.qtpl:134
+//line app/vmselect/prometheus/export.qtpl:141
 		timestamps = timestamps[1:]
 
-//line app/vmselect/prometheus/export.qtpl:135
+//line app/vmselect/prometheus/export.qtpl:142
 		for _, ts := range timestamps {
-//line app/vmselect/prometheus/export.qtpl:135
+//line app/vmselect/prometheus/export.qtpl:142
 			qw422016.N().S(`,`)
-//line app/vmselect/prometheus/export.qtpl:136
+//line app/vmselect/prometheus/export.qtpl:143
 			qw422016.N().DL(ts)
-//line app/vmselect/prometheus/export.qtpl:137
+//line app/vmselect/prometheus/export.qtpl:144
 		}
-//line app/vmselect/prometheus/export.qtpl:138
+//line app/vmselect/prometheus/export.qtpl:145
 	}
-//line app/vmselect/prometheus/export.qtpl:138
+//line app/vmselect/prometheus/export.qtpl:145
 	qw422016.N().S(`]}`)
-//line app/vmselect/prometheus/export.qtpl:140
+//line app/vmselect/prometheus/export.qtpl:147
 	qw422016.N().S(`
 `)
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 }
 
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 func WriteExportJSONLine(qq422016 qtio422016.Writer, xb *exportBlock) {
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 	qw422016 := qt422016.AcquireWriter(qq422016)
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 	StreamExportJSONLine(qw422016, xb)
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 	qt422016.ReleaseWriter(qw422016)
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 }
 
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 func ExportJSONLine(xb *exportBlock) string {
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 	qb422016 := qt422016.AcquireByteBuffer()
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 	WriteExportJSONLine(qb422016, xb)
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 	qs422016 := string(qb422016.B)
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 	qt422016.ReleaseByteBuffer(qb422016)
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 	return qs422016
-//line app/vmselect/prometheus/export.qtpl:141
+//line app/vmselect/prometheus/export.qtpl:148
 }
 
-//line app/vmselect/prometheus/export.qtpl:143
+//line app/vmselect/prometheus/export.qtpl:150
 func StreamExportPromAPILine(qw422016 *qt422016.Writer, xb *exportBlock) {
-//line app/vmselect/prometheus/export.qtpl:143
+//line app/vmselect/prometheus/export.qtpl:150
 	qw422016.N().S(`{"metric":`)
-//line app/vmselect/prometheus/export.qtpl:145
+//line app/vmselect/prometheus/export.qtpl:152
 	streammetricNameObject(qw422016, xb.mn)
-//line app/vmselect/prometheus/export.qtpl:145
+//line app/vmselect/prometheus/export.qtpl:152
 	qw422016.N().S(`,"values":`)
-//line app/vmselect/prometheus/export.qtpl:146
+//line app/vmselect/prometheus/export.qtpl:153
 	streamvaluesWithTimestamps(qw422016, xb.values, xb.timestamps)
-//line app/vmselect/prometheus/export.qtpl:146
+//line app/vmselect/prometheus/export.qtpl:153
 	qw422016.N().S(`}`)
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 }
 
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 func WriteExportPromAPILine(qq422016 qtio422016.Writer, xb *exportBlock) {
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 	qw422016 := qt422016.AcquireWriter(qq422016)
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 	StreamExportPromAPILine(qw422016, xb)
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 	qt422016.ReleaseWriter(qw422016)
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 }
 
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 func ExportPromAPILine(xb *exportBlock) string {
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 	qb422016 := qt422016.AcquireByteBuffer()
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 	WriteExportPromAPILine(qb422016, xb)
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 	qs422016 := string(qb422016.B)
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 	qt422016.ReleaseByteBuffer(qb422016)
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 	return qs422016
-//line app/vmselect/prometheus/export.qtpl:148
+//line app/vmselect/prometheus/export.qtpl:155
 }
 
-//line app/vmselect/prometheus/export.qtpl:150
+//line app/vmselect/prometheus/export.qtpl:157
 func StreamExportPromAPIHeader(qw422016 *qt422016.Writer) {
-//line app/vmselect/prometheus/export.qtpl:150
+//line app/vmselect/prometheus/export.qtpl:157
 	qw422016.N().S(`{"status":"success","data":{"resultType":"matrix","result":[`)
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 }
 
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 func WriteExportPromAPIHeader(qq422016 qtio422016.Writer) {
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 	qw422016 := qt422016.AcquireWriter(qq422016)
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 	StreamExportPromAPIHeader(qw422016)
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 	qt422016.ReleaseWriter(qw422016)
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 }
 
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 func ExportPromAPIHeader() string {
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 	qb422016 := qt422016.AcquireByteBuffer()
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 	WriteExportPromAPIHeader(qb422016)
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 	qs422016 := string(qb422016.B)
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 	qt422016.ReleaseByteBuffer(qb422016)
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 	return qs422016
-//line app/vmselect/prometheus/export.qtpl:156
+//line app/vmselect/prometheus/export.qtpl:163
 }
 
-//line app/vmselect/prometheus/export.qtpl:158
+//line app/vmselect/prometheus/export.qtpl:165
 func StreamExportPromAPIFooter(qw422016 *qt422016.Writer, qt *querytracer.Tracer) {
-//line app/vmselect/prometheus/export.qtpl:158
+//line app/vmselect/prometheus/export.qtpl:165
 	qw422016.N().S(`]}`)
-//line app/vmselect/prometheus/export.qtpl:162
+//line app/vmselect/prometheus/export.qtpl:169
 	qt.Donef("export format=promapi")
 
-//line app/vmselect/prometheus/export.qtpl:164
+//line app/vmselect/prometheus/export.qtpl:171
 	streamdumpQueryTrace(qw422016, qt)
-//line app/vmselect/prometheus/export.qtpl:164
+//line app/vmselect/prometheus/export.qtpl:171
 	qw422016.N().S(`}`)
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 }
 
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 func WriteExportPromAPIFooter(qq422016 qtio422016.Writer, qt *querytracer.Tracer) {
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 	qw422016 := qt422016.AcquireWriter(qq422016)
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 	StreamExportPromAPIFooter(qw422016, qt)
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 	qt422016.ReleaseWriter(qw422016)
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 }
 
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 func ExportPromAPIFooter(qt *querytracer.Tracer) string {
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 	qb422016 := qt422016.AcquireByteBuffer()
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 	WriteExportPromAPIFooter(qb422016, qt)
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 	qs422016 := string(qb422016.B)
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 	qt422016.ReleaseByteBuffer(qb422016)
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 	return qs422016
-//line app/vmselect/prometheus/export.qtpl:166
+//line app/vmselect/prometheus/export.qtpl:173
 }
-
-//line app/vmselect/prometheus/export.qtpl:168
-func streamprometheusMetricName(qw422016 *qt422016.Writer, mn *storage.MetricName) {
-//line app/vmselect/prometheus/export.qtpl:169
-	qw422016.N().Z(mn.MetricGroup)
-//line app/vmselect/prometheus/export.qtpl:170
-	if len(mn.Tags) > 0 {
-//line app/vmselect/prometheus/export.qtpl:170
-		qw422016.N().S(`{`)
-//line app/vmselect/prometheus/export.qtpl:172
-		tags := mn.Tags
-
-//line app/vmselect/prometheus/export.qtpl:173
-		qw422016.N().Z(tags[0].Key)
-//line app/vmselect/prometheus/export.qtpl:173
-		qw422016.N().S(`=`)
-//line app/vmselect/prometheus/export.qtpl:173
-		streamescapePrometheusLabel(qw422016, tags[0].Value)
-//line app/vmselect/prometheus/export.qtpl:174
-		tags = tags[1:]
 
 //line app/vmselect/prometheus/export.qtpl:175
-		for i := range tags {
+func streamprometheusMetricName(qw422016 *qt422016.Writer, mn *storage.MetricName) {
 //line app/vmselect/prometheus/export.qtpl:176
+	qw422016.N().Z(mn.MetricGroup)
+//line app/vmselect/prometheus/export.qtpl:177
+	if len(mn.Tags) > 0 {
+//line app/vmselect/prometheus/export.qtpl:177
+		qw422016.N().S(`{`)
+//line app/vmselect/prometheus/export.qtpl:179
+		tags := mn.Tags
+
+//line app/vmselect/prometheus/export.qtpl:180
+		qw422016.N().Z(tags[0].Key)
+//line app/vmselect/prometheus/export.qtpl:180
+		qw422016.N().S(`=`)
+//line app/vmselect/prometheus/export.qtpl:180
+		streamescapePrometheusLabel(qw422016, tags[0].Value)
+//line app/vmselect/prometheus/export.qtpl:181
+		tags = tags[1:]
+
+//line app/vmselect/prometheus/export.qtpl:182
+		for i := range tags {
+//line app/vmselect/prometheus/export.qtpl:183
 			tag := &tags[i]
 
-//line app/vmselect/prometheus/export.qtpl:176
-			qw422016.N().S(`,`)
-//line app/vmselect/prometheus/export.qtpl:177
-			qw422016.N().Z(tag.Key)
-//line app/vmselect/prometheus/export.qtpl:177
-			qw422016.N().S(`=`)
-//line app/vmselect/prometheus/export.qtpl:177
-			streamescapePrometheusLabel(qw422016, tag.Value)
-//line app/vmselect/prometheus/export.qtpl:178
-		}
-//line app/vmselect/prometheus/export.qtpl:178
-		qw422016.N().S(`}`)
-//line app/vmselect/prometheus/export.qtpl:180
-	}
-//line app/vmselect/prometheus/export.qtpl:181
-}
-
-//line app/vmselect/prometheus/export.qtpl:181
-func writeprometheusMetricName(qq422016 qtio422016.Writer, mn *storage.MetricName) {
-//line app/vmselect/prometheus/export.qtpl:181
-	qw422016 := qt422016.AcquireWriter(qq422016)
-//line app/vmselect/prometheus/export.qtpl:181
-	streamprometheusMetricName(qw422016, mn)
-//line app/vmselect/prometheus/export.qtpl:181
-	qt422016.ReleaseWriter(qw422016)
-//line app/vmselect/prometheus/export.qtpl:181
-}
-
-//line app/vmselect/prometheus/export.qtpl:181
-func prometheusMetricName(mn *storage.MetricName) string {
-//line app/vmselect/prometheus/export.qtpl:181
-	qb422016 := qt422016.AcquireByteBuffer()
-//line app/vmselect/prometheus/export.qtpl:181
-	writeprometheusMetricName(qb422016, mn)
-//line app/vmselect/prometheus/export.qtpl:181
-	qs422016 := string(qb422016.B)
-//line app/vmselect/prometheus/export.qtpl:181
-	qt422016.ReleaseByteBuffer(qb422016)
-//line app/vmselect/prometheus/export.qtpl:181
-	return qs422016
-//line app/vmselect/prometheus/export.qtpl:181
-}
-
 //line app/vmselect/prometheus/export.qtpl:183
-func streamconvertValueToSpecialJSON(qw422016 *qt422016.Writer, v float64) {
+			qw422016.N().S(`,`)
 //line app/vmselect/prometheus/export.qtpl:184
-	if math.IsNaN(v) {
+			qw422016.N().Z(tag.Key)
 //line app/vmselect/prometheus/export.qtpl:184
-		qw422016.N().S(`null`)
-//line app/vmselect/prometheus/export.qtpl:186
-	} else if math.IsInf(v, 0) {
-//line app/vmselect/prometheus/export.qtpl:187
-		if v > 0 {
-//line app/vmselect/prometheus/export.qtpl:187
-			qw422016.N().S(`"Infinity"`)
-//line app/vmselect/prometheus/export.qtpl:189
-		} else {
-//line app/vmselect/prometheus/export.qtpl:189
-			qw422016.N().S(`"-Infinity"`)
-//line app/vmselect/prometheus/export.qtpl:191
+			qw422016.N().S(`=`)
+//line app/vmselect/prometheus/export.qtpl:184
+			streamescapePrometheusLabel(qw422016, tag.Value)
+//line app/vmselect/prometheus/export.qtpl:185
 		}
-//line app/vmselect/prometheus/export.qtpl:192
-	} else {
-//line app/vmselect/prometheus/export.qtpl:193
-		qw422016.N().F(v)
-//line app/vmselect/prometheus/export.qtpl:194
+//line app/vmselect/prometheus/export.qtpl:185
+		qw422016.N().S(`}`)
+//line app/vmselect/prometheus/export.qtpl:187
 	}
-//line app/vmselect/prometheus/export.qtpl:195
+//line app/vmselect/prometheus/export.qtpl:188
 }
 
-//line app/vmselect/prometheus/export.qtpl:195
-func writeconvertValueToSpecialJSON(qq422016 qtio422016.Writer, v float64) {
-//line app/vmselect/prometheus/export.qtpl:195
+//line app/vmselect/prometheus/export.qtpl:188
+func writeprometheusMetricName(qq422016 qtio422016.Writer, mn *storage.MetricName) {
+//line app/vmselect/prometheus/export.qtpl:188
 	qw422016 := qt422016.AcquireWriter(qq422016)
-//line app/vmselect/prometheus/export.qtpl:195
-	streamconvertValueToSpecialJSON(qw422016, v)
-//line app/vmselect/prometheus/export.qtpl:195
+//line app/vmselect/prometheus/export.qtpl:188
+	streamprometheusMetricName(qw422016, mn)
+//line app/vmselect/prometheus/export.qtpl:188
 	qt422016.ReleaseWriter(qw422016)
-//line app/vmselect/prometheus/export.qtpl:195
+//line app/vmselect/prometheus/export.qtpl:188
 }
 
-//line app/vmselect/prometheus/export.qtpl:195
-func convertValueToSpecialJSON(v float64) string {
-//line app/vmselect/prometheus/export.qtpl:195
+//line app/vmselect/prometheus/export.qtpl:188
+func prometheusMetricName(mn *storage.MetricName) string {
+//line app/vmselect/prometheus/export.qtpl:188
 	qb422016 := qt422016.AcquireByteBuffer()
-//line app/vmselect/prometheus/export.qtpl:195
-	writeconvertValueToSpecialJSON(qb422016, v)
-//line app/vmselect/prometheus/export.qtpl:195
+//line app/vmselect/prometheus/export.qtpl:188
+	writeprometheusMetricName(qb422016, mn)
+//line app/vmselect/prometheus/export.qtpl:188
 	qs422016 := string(qb422016.B)
-//line app/vmselect/prometheus/export.qtpl:195
+//line app/vmselect/prometheus/export.qtpl:188
 	qt422016.ReleaseByteBuffer(qb422016)
-//line app/vmselect/prometheus/export.qtpl:195
+//line app/vmselect/prometheus/export.qtpl:188
 	return qs422016
-//line app/vmselect/prometheus/export.qtpl:195
+//line app/vmselect/prometheus/export.qtpl:188
 }
 
-//line app/vmselect/prometheus/export.qtpl:197
-func streamescapePrometheusLabel(qw422016 *qt422016.Writer, b []byte) {
-//line app/vmselect/prometheus/export.qtpl:197
-	qw422016.N().S(`"`)
+//line app/vmselect/prometheus/export.qtpl:190
+func streamconvertValueToSpecialJSON(qw422016 *qt422016.Writer, v float64) {
+//line app/vmselect/prometheus/export.qtpl:191
+	if math.IsNaN(v) {
+//line app/vmselect/prometheus/export.qtpl:191
+		qw422016.N().S(`null`)
+//line app/vmselect/prometheus/export.qtpl:193
+	} else if math.IsInf(v, 0) {
+//line app/vmselect/prometheus/export.qtpl:194
+		if v > 0 {
+//line app/vmselect/prometheus/export.qtpl:194
+			qw422016.N().S(`"Infinity"`)
+//line app/vmselect/prometheus/export.qtpl:196
+		} else {
+//line app/vmselect/prometheus/export.qtpl:196
+			qw422016.N().S(`"-Infinity"`)
+//line app/vmselect/prometheus/export.qtpl:198
+		}
 //line app/vmselect/prometheus/export.qtpl:199
-	for len(b) > 0 {
+	} else {
 //line app/vmselect/prometheus/export.qtpl:200
+		qw422016.N().F(v)
+//line app/vmselect/prometheus/export.qtpl:201
+	}
+//line app/vmselect/prometheus/export.qtpl:202
+}
+
+//line app/vmselect/prometheus/export.qtpl:202
+func writeconvertValueToSpecialJSON(qq422016 qtio422016.Writer, v float64) {
+//line app/vmselect/prometheus/export.qtpl:202
+	qw422016 := qt422016.AcquireWriter(qq422016)
+//line app/vmselect/prometheus/export.qtpl:202
+	streamconvertValueToSpecialJSON(qw422016, v)
+//line app/vmselect/prometheus/export.qtpl:202
+	qt422016.ReleaseWriter(qw422016)
+//line app/vmselect/prometheus/export.qtpl:202
+}
+
+//line app/vmselect/prometheus/export.qtpl:202
+func convertValueToSpecialJSON(v float64) string {
+//line app/vmselect/prometheus/export.qtpl:202
+	qb422016 := qt422016.AcquireByteBuffer()
+//line app/vmselect/prometheus/export.qtpl:202
+	writeconvertValueToSpecialJSON(qb422016, v)
+//line app/vmselect/prometheus/export.qtpl:202
+	qs422016 := string(qb422016.B)
+//line app/vmselect/prometheus/export.qtpl:202
+	qt422016.ReleaseByteBuffer(qb422016)
+//line app/vmselect/prometheus/export.qtpl:202
+	return qs422016
+//line app/vmselect/prometheus/export.qtpl:202
+}
+
+//line app/vmselect/prometheus/export.qtpl:204
+func streamescapePrometheusLabel(qw422016 *qt422016.Writer, b []byte) {
+//line app/vmselect/prometheus/export.qtpl:204
+	qw422016.N().S(`"`)
+//line app/vmselect/prometheus/export.qtpl:206
+	for len(b) > 0 {
+//line app/vmselect/prometheus/export.qtpl:207
 		n := bytes.IndexAny(b, "\\\n\"")
 
-//line app/vmselect/prometheus/export.qtpl:201
+//line app/vmselect/prometheus/export.qtpl:208
 		if n < 0 {
-//line app/vmselect/prometheus/export.qtpl:202
+//line app/vmselect/prometheus/export.qtpl:209
 			qw422016.N().Z(b)
-//line app/vmselect/prometheus/export.qtpl:203
+//line app/vmselect/prometheus/export.qtpl:210
 			break
-//line app/vmselect/prometheus/export.qtpl:204
+//line app/vmselect/prometheus/export.qtpl:211
 		}
-//line app/vmselect/prometheus/export.qtpl:205
+//line app/vmselect/prometheus/export.qtpl:212
 		qw422016.N().Z(b[:n])
-//line app/vmselect/prometheus/export.qtpl:206
-		switch b[n] {
-//line app/vmselect/prometheus/export.qtpl:207
-		case '\\':
-//line app/vmselect/prometheus/export.qtpl:207
-			qw422016.N().S(`\\`)
-//line app/vmselect/prometheus/export.qtpl:209
-		case '\n':
-//line app/vmselect/prometheus/export.qtpl:209
-			qw422016.N().S(`\n`)
-//line app/vmselect/prometheus/export.qtpl:211
-		case '"':
-//line app/vmselect/prometheus/export.qtpl:211
-			qw422016.N().S(`\"`)
 //line app/vmselect/prometheus/export.qtpl:213
-		}
+		switch b[n] {
 //line app/vmselect/prometheus/export.qtpl:214
+		case '\\':
+//line app/vmselect/prometheus/export.qtpl:214
+			qw422016.N().S(`\\`)
+//line app/vmselect/prometheus/export.qtpl:216
+		case '\n':
+//line app/vmselect/prometheus/export.qtpl:216
+			qw422016.N().S(`\n`)
+//line app/vmselect/prometheus/export.qtpl:218
+		case '"':
+//line app/vmselect/prometheus/export.qtpl:218
+			qw422016.N().S(`\"`)
+//line app/vmselect/prometheus/export.qtpl:220
+		}
+//line app/vmselect/prometheus/export.qtpl:221
 		b = b[n+1:]
 
-//line app/vmselect/prometheus/export.qtpl:215
+//line app/vmselect/prometheus/export.qtpl:222
 	}
-//line app/vmselect/prometheus/export.qtpl:215
+//line app/vmselect/prometheus/export.qtpl:222
 	qw422016.N().S(`"`)
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 }
 
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 func writeescapePrometheusLabel(qq422016 qtio422016.Writer, b []byte) {
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 	qw422016 := qt422016.AcquireWriter(qq422016)
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 	streamescapePrometheusLabel(qw422016, b)
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 	qt422016.ReleaseWriter(qw422016)
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 }
 
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 func escapePrometheusLabel(b []byte) string {
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 	qb422016 := qt422016.AcquireByteBuffer()
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 	writeescapePrometheusLabel(qb422016, b)
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 	qs422016 := string(qb422016.B)
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 	qt422016.ReleaseByteBuffer(qb422016)
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 	return qs422016
-//line app/vmselect/prometheus/export.qtpl:217
+//line app/vmselect/prometheus/export.qtpl:224
 }
