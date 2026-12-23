@@ -1532,6 +1532,12 @@ func TestStorageOffloadLegacyIndexDBs(t *testing.T) {
 	}
 	assertPathsDoNotExist(t, idbPath)
 	testAssertSearchAll(t, s, trOld, mrs)
+
+	// Snapshots must skip the offloaded legacy indexDB.
+	_, err := s.CreateSnapshot(noDeadlineContext)
+	if err != nil {
+		t.Fatalf("cannot create snapshot: %s", err)
+	}
 	s.MustClose()
 }
 
