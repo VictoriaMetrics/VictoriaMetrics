@@ -313,7 +313,8 @@ func (w *Writer) Write(p []byte) (int, error) {
 // It flushes the buffered data to the file if needed.
 //
 // The read data may remain in the OS page cache until w is closed, even if w is opened in nocache mode.
-// This is OK, since the same data is frequently read multiple times, while MustClose drops the whole file from the cache.
+// This is OK, since the same data is frequently read multiple times. MustClose drops the whole file from the cache
+// if w is opened in nocache mode on systems with fadvise() support such as Linux.
 //
 // w must be created via MustCreate.
 func (w *Writer) MustReadAt(p []byte, off int64) {
