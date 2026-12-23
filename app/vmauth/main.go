@@ -197,14 +197,11 @@ func processEmptyAuthRequest(w http.ResponseWriter, r *http.Request, ac *AuthCon
 		return
 	}
 
-	ui.logRequest(r, `unauthorized`, http.StatusUnauthorized, 0)
+	ui.logRequest(r, `unauthorized`, r.Header.Get(httpserver.VMAuthUserHeader), http.StatusUnauthorized, 0)
 	handleMissingAuthorizationError(w)
 }
 
 func requestHandler(w http.ResponseWriter, r *http.Request) bool {
-	// Ignore value set by client
-	r.Header.Del(httpserver.VMAuthUserHeader)
-
 	if r.URL.Path == "/_vmauth/sso/start" {
 		processSSOStart(w, r)
 		return true
@@ -314,8 +311,14 @@ func processUserRequest(w http.ResponseWriter, r *http.Request, ui *UserInfo, tk
 	if userName == "" {
 		userName = "unauthorized"
 	}
-	if readableName := ui.readableName(tkn); readableName != "" {
-		r.Header.Set(httpserver.VMAuthUserHeader, readableName)
+	user := r.Header.Get(httpserver.VMAuthUserHeader)
+	if ui.name() != "" {
+		user = readableUserName(ui, tkn)
+		if user != "" {
+			r.Header.Set(httpserver.VMAuthUserHeader, user)
+		} else {
+			r.Header.Del(httpserver.VMAuthUserHeader)
+		}
 	}
 
 	if ui.AccessLog != nil {
@@ -323,7 +326,7 @@ func processUserRequest(w http.ResponseWriter, r *http.Request, ui *UserInfo, tk
 		defer func() {
 			rws := w.(*responseWriterWithStatus)
 			duration := time.Since(startTime)
-			ui.logRequest(r, userName, rws.status, duration)
+			ui.logRequest(r, userName, user, rws.status, duration)
 		}()
 	}
 
@@ -879,7 +882,7 @@ func handleInvalidAuthToken(w http.ResponseWriter, r *http.Request, ats []string
 	}
 
 	invalidAuthTokenRequests.Inc()
-	uu.logRequest(r, `unauthorized`, http.StatusUnauthorized, 0)
+	uu.logRequest(r, `unauthorized`, r.Header.Get(httpserver.VMAuthUserHeader), http.StatusUnauthorized, 0)
 
 	if *logInvalidAuthTokens {
 		err := fmt.Errorf("cannot authorize request with auth tokens %q", ats)

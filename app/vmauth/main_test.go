@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/netutil"
 )
 
@@ -649,7 +650,7 @@ func TestRequestHandlerUserHeader(t *testing.T) {
 unauthorized_user:
   url_prefix: {BACKEND}/foo`, map[string]string{
 		"X-VictoriaMetrics-User": "admin",
-	}, `[]`)
+	}, `["admin"]`)
 
 	f(`
 users:
@@ -718,6 +719,58 @@ users:
 	f(jwtCfgStr("", ""), genToken(map[string]any{}), `[]`)
 
 	f(jwtCfgStr("team-b", ""), genToken(map[string]any{}), `["team-b"]`)
+}
+
+func TestRequestHandlerAccessLogUser(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
+	defer ts.Close()
+
+	testOutput := &bytes.Buffer{}
+	logger.SetOutputForTests(testOutput)
+	defer logger.ResetOutputForTest()
+
+	f := func(cfgStr, authorization, logExpected string) {
+		t.Helper()
+
+		defer setAuthConfig(t, strings.ReplaceAll(cfgStr, "{BACKEND}", ts.URL))()
+
+		r := httptest.NewRequest(http.MethodGet, "http://some-host.com/abc", nil)
+		r.Header.Set("X-VictoriaMetrics-User", "admin")
+		if authorization != "" {
+			r.Header.Set("Authorization", authorization)
+		}
+		testOutput.Reset()
+		if !requestHandler(&fakeResponseWriter{}, r) {
+			t.Fatalf("unexpected false is returned from requestHandler")
+		}
+		if got := testOutput.String(); !strings.Contains(got, logExpected) {
+			t.Fatalf("unexpected access log\ngot\n%s\nwant substring\n%s", got, logExpected)
+		}
+	}
+
+	f(`
+unauthorized_user:
+  access_log: {}
+  url_prefix: {BACKEND}/foo`, "", `username="unauthorized" user="admin"`)
+
+	f(`
+unauthorized_user:
+  access_log: {}`, "", `status_code=401 remote_addr="192.0.2.1:1234" user_agent="" referer="" duration_ms=0 username="unauthorized" user="admin"`)
+
+	f(`
+users:
+- username: foo
+  password: bar
+  access_log: {}
+  url_prefix: {BACKEND}/foo`, "Basic Zm9vOmJhcg==", `username="foo" user=""`)
+
+	f(`
+users:
+- name: team-a
+  username: foo
+  password: bar
+  access_log: {}
+  url_prefix: {BACKEND}/foo`, "Basic Zm9vOmJhcg==", `username="team-a" user="team-a"`)
 }
 
 func TestJWTRequestHandler(t *testing.T) {

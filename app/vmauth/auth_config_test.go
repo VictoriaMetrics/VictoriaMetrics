@@ -1155,11 +1155,11 @@ func TestLogRequest(t *testing.T) {
 	req.Header.Add("AccountID", "3") // we log the 1st value only. redundant case to guard against future code changes, which may cause the test to fail.
 	req.Header.Set("Empty-Value-Header", "")
 
-	f := func(user string, status int, duration time.Duration, expectedLog string) {
+	f := func(userName, user string, status int, duration time.Duration, expectedLog string) {
 		t.Helper()
 
 		testOutput.Reset()
-		ui.logRequest(req, user, status, duration)
+		ui.logRequest(req, userName, user, status, duration)
 
 		got := testOutput.String()
 		if expectedLog == "" && got != "" {
@@ -1170,18 +1170,18 @@ func TestLogRequest(t *testing.T) {
 		}
 	}
 
-	f("foo", 200, 10*time.Millisecond, `access_log request_host="localhost:8080" request_uri="" status_code=200 remote_addr="" user_agent="" referer="" duration_ms=10 username="foo"`)
-	f("foo", 404, time.Second, `access_log request_host="localhost:8080" request_uri="" status_code=404 remote_addr="" user_agent="" referer="" duration_ms=1000 username="foo"`)
+	f("foo", "", 200, 10*time.Millisecond, `access_log request_host="localhost:8080" request_uri="" status_code=200 remote_addr="" user_agent="" referer="" duration_ms=10 username="foo" user=""`)
+	f("foo", "", 404, time.Second, `access_log request_host="localhost:8080" request_uri="" status_code=404 remote_addr="" user_agent="" referer="" duration_ms=1000 username="foo" user=""`)
 
 	ui.AccessLog.Filters = &AccessLogFilters{SkipStatusCodes: []int{200}}
-	f("foo", 200, 10*time.Millisecond, ``)
-	f("foo", 404, 10*time.Millisecond, `access_log request_host="localhost:8080" request_uri="" status_code=404 remote_addr="" user_agent="" referer="" duration_ms=10 username="foo"`)
+	f("foo", "", 200, 10*time.Millisecond, ``)
+	f("foo", "", 404, 10*time.Millisecond, `access_log request_host="localhost:8080" request_uri="" status_code=404 remote_addr="" user_agent="" referer="" duration_ms=10 username="foo" user=""`)
 
 	ui.AccessLog.Headers = []string{"AccountID", "Non-Existing-Header", "Empty-Value-Header"}
-	f("foo", 404, 10*time.Millisecond, `access_log request_host="localhost:8080" request_uri="" status_code=404 remote_addr="" user_agent="" referer="" duration_ms=10 username="foo" headers.AccountID="2"`)
+	f("foo", "", 404, 10*time.Millisecond, `access_log request_host="localhost:8080" request_uri="" status_code=404 remote_addr="" user_agent="" referer="" duration_ms=10 username="foo" user="" headers.AccountID="2"`)
 
-	req.Header.Set("X-VictoriaMetrics-User", "team-a")
-	f("foo", 404, 10*time.Millisecond, `access_log request_host="localhost:8080" request_uri="" status_code=404 remote_addr="" user_agent="" referer="" duration_ms=10 username="foo" user="team-a" headers.AccountID="2"`)
+	req.Header.Set("X-VictoriaMetrics-User", "admin")
+	f("foo", "team-a", 404, 10*time.Millisecond, `access_log request_host="localhost:8080" request_uri="" status_code=404 remote_addr="" user_agent="" referer="" duration_ms=10 username="foo" user="team-a" headers.AccountID="2"`)
 }
 
 func TestGetFirstAvailableBackend(t *testing.T) {
