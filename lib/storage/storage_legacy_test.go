@@ -1619,12 +1619,12 @@ func TestStorageOffloadLegacyIndexDBs(t *testing.T) {
 		MaxTimestamp: oldMonth.Add(24*time.Hour).UnixMilli() - 1,
 	}
 	rng := rand.New(rand.NewSource(1))
-	mrs := testGenerateMetricRowsWithPrefix(rng, 1000, "legacy", trOld)
+	mrs := testGenerateMetricRowsWithPrefixForTenantID(rng, 0, 0, 1000, "legacy", trOld)
 
 	s := MustOpenStorage(t.Name(), OpenOptions{})
 	s.AddRows(mrs, defaultPrecisionBits)
 	s.DebugFlush()
-	s = mustConvertToLegacy(s)
+	s = mustConvertToLegacy(s, 0, 0)
 	s.MustClose()
 
 	s = MustOpenStorage(t.Name(), opts)

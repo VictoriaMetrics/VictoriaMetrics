@@ -5038,8 +5038,8 @@ func TestStorageOffloadPartitions(t *testing.T) {
 		MaxTimestamp: newMonth.Add(24*time.Hour).UnixMilli() - 1,
 	}
 	rng := rand.New(rand.NewSource(1))
-	mrsOld := testGenerateMetricRowsWithPrefix(rng, 1000, "old", trOld)
-	mrsNew := testGenerateMetricRowsWithPrefix(rng, 1000, "new", trNew)
+	mrsOld := testGenerateMetricRowsWithPrefixForTenantID(rng, 0, 0, 1000, "old", trOld)
+	mrsNew := testGenerateMetricRowsWithPrefixForTenantID(rng, 0, 0, 1000, "new", trNew)
 
 	ptNameOld := timestampToPartitionName(trOld.MinTimestamp)
 	ptNameNew := timestampToPartitionName(trNew.MaxTimestamp)
@@ -5100,7 +5100,7 @@ func TestStorageOffloadPartitions_emptyPartition(t *testing.T) {
 		MaxTimestamp: dataMonth.Add(24*time.Hour).UnixMilli() - 1,
 	}
 	rng := rand.New(rand.NewSource(1))
-	mrs := testGenerateMetricRowsWithPrefix(rng, 1000, "metric", tr)
+	mrs := testGenerateMetricRowsWithPrefixForTenantID(rng, 0, 0, 1000, "metric", tr)
 
 	ptNameEmpty := timestampToPartitionName(emptyMonth.UnixMilli())
 	ptNameData := timestampToPartitionName(dataMonth.UnixMilli())
@@ -5181,7 +5181,7 @@ func newTestOffloadOptions(t *testing.T) (OpenOptions, objectstorage.FS) {
 
 func testAssertSearchAll(t *testing.T, s *Storage, tr TimeRange, want []MetricRow) {
 	t.Helper()
-	tfsAll := NewTagFilters()
+	tfsAll := NewTagFilters(0, 0)
 	if err := tfsAll.Add([]byte("__name__"), []byte(".*"), false, true); err != nil {
 		t.Fatalf("unexpected error in TagFilters.Add: %s", err)
 	}
