@@ -756,6 +756,7 @@ func mustConvertToLegacy(s *Storage) *Storage {
 	// re-open storage with pt index only.
 	storageDataPath := s.path
 	disablePerDayIndex := s.disablePerDayIndex
+	retention := time.Duration(s.retentionMsecs) * time.Millisecond
 	s.MustClose()
 	legacyIDBsPathOrig := filepath.Join(s.path, indexdbDirname)
 	fs.MustMkdirIfNotExist(legacyIDBsPathOrig)
@@ -766,6 +767,7 @@ func mustConvertToLegacy(s *Storage) *Storage {
 	fs.MustRemoveDir(filepath.Join(storageDataPath, cacheDirname))
 	s = MustOpenStorage(storageDataPath, OpenOptions{
 		DisablePerDayIndex: disablePerDayIndex,
+		Retention:          retention,
 	})
 
 	legacyIDBID := uint64(time.Now().UnixNano())
@@ -867,7 +869,8 @@ func mustConvertToLegacy(s *Storage) *Storage {
 	}
 
 	return MustOpenStorage(s.path, OpenOptions{
-		DisablePerDayIndex: s.disablePerDayIndex,
+		DisablePerDayIndex: disablePerDayIndex,
+		Retention:          retention,
 	})
 }
 

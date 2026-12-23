@@ -4573,3 +4573,79 @@ func TestStorageSwitchingBetweenGlobalAndPerDayIndexes(t *testing.T) {
 
 	s.MustClose()
 }
+
+func TestStorageForceIndexCleanup(t *testing.T) {
+	defer testRemoveAll(t)
+
+	rng := rand.New(rand.NewSource(1))
+	nowMilli := time.Now().UnixMilli()
+	todayMilli := (nowMilli / msecPerDay) * msecPerDay
+	const numSeries1 = 123
+	tr1 := TimeRange{
+		MinTimestamp: nowMilli - 2*msecPerDay + 5000,
+		MaxTimestamp: todayMilli - 1*msecPerDay - 1,
+	}
+	mrs1 := testGenerateMetricRowsWithPrefix(rng, numSeries1, "metric1", tr1)
+
+	const numSeries2 = 456
+	tr2 := TimeRange{
+		MinTimestamp: nowMilli,
+		MaxTimestamp: nowMilli + 1*msecPerDay - 1,
+	}
+	mrs2 := testGenerateMetricRowsWithPrefix(rng, numSeries2, "metric2", tr2)
+
+	s := MustOpenStorage(t.Name(), OpenOptions{
+		Retention: 2 * 24 * time.Hour,
+	})
+	s.AddRows(mrs1, 64)
+	s.AddRows(mrs2, 64)
+	s.DebugFlush()
+
+	assertMetricCount := func(s *Storage, minTimestamp, maxTimestamp int64, want int) {
+		t.Helper()
+		tfs := NewTagFilters()
+		if err := tfs.Add(nil, []byte(".*"), false, true); err != nil {
+			t.Fatalf("TagFilters.Add() failed unexpectedly: %s", err)
+		}
+		tfss := []*TagFilters{tfs}
+		tr := TimeRange{
+			MinTimestamp: minTimestamp,
+			MaxTimestamp: maxTimestamp,
+		}
+		metricNames, err := s.SearchMetricNames(noDeadlineContext, nil, tfss, tr, 1e9)
+		if err != nil {
+			t.Fatalf("SearchMetricNames() failed unexpectedly: %s", err)
+		}
+		if got := len(metricNames); got != want {
+			t.Fatalf("unexpected metric name count: got %d, want %d", got, want)
+		}
+	}
+	assertMetricCount(s, tr1.MinTimestamp, tr1.MaxTimestamp, numSeries1)
+	assertMetricCount(s, tr2.MinTimestamp, tr2.MaxTimestamp, numSeries2)
+	assertMetricCount(s, tr1.MinTimestamp, tr2.MaxTimestamp, numSeries1+numSeries2)
+
+	s.MustClose()
+	s = MustOpenStorage(t.Name(), OpenOptions{
+		Retention: 1 * 24 * time.Hour,
+	})
+	if err := s.ForceIndexCleanup(); err != nil {
+		t.Fatalf("ForceIndexCleanup() failed unexpectedly: %s", err)
+	}
+
+	// Block until index cleanup is complete or times out.
+	timer := time.NewTimer(5 * time.Second)
+	ticker := time.NewTicker(10 * time.Millisecond)
+	for len(s.indexCleanupLimitCh) > 0 {
+		select {
+		case <-timer.C:
+			t.Fatalf("index cleanup timed out")
+		case <-ticker.C:
+		}
+	}
+
+	assertMetricCount(s, tr1.MinTimestamp, tr1.MaxTimestamp, 0)
+	assertMetricCount(s, tr2.MinTimestamp, tr2.MaxTimestamp, numSeries2)
+	assertMetricCount(s, tr1.MinTimestamp, tr2.MaxTimestamp, numSeries2)
+
+	s.MustClose()
+}

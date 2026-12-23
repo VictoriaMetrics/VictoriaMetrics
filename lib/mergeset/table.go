@@ -84,6 +84,9 @@ type Table struct {
 	itemsAdded          atomic.Uint64
 	itemsAddedSizeBytes atomic.Uint64
 
+	itemsDropped          atomic.Uint64
+	itemsDroppedSizeBytes atomic.Uint64
+
 	inmemoryPartsLimitReachedCount atomic.Uint64
 
 	mergeIdx atomic.Uint64
@@ -405,6 +408,9 @@ type TableMetrics struct {
 	ItemsAdded          uint64
 	ItemsAddedSizeBytes uint64
 
+	ItemsDropped          uint64
+	ItemsDroppedSizeBytes uint64
+
 	InmemoryPartsLimitReachedCount uint64
 
 	PendingItems uint64
@@ -464,6 +470,9 @@ func (tb *Table) UpdateMetrics(m *TableMetrics) {
 
 	m.ItemsAdded += tb.itemsAdded.Load()
 	m.ItemsAddedSizeBytes += tb.itemsAddedSizeBytes.Load()
+
+	m.ItemsDropped += tb.itemsDropped.Load()
+	m.ItemsDroppedSizeBytes += tb.itemsDroppedSizeBytes.Load()
 
 	m.InmemoryPartsLimitReachedCount += tb.inmemoryPartsLimitReachedCount.Load()
 
@@ -568,7 +577,12 @@ func (tb *Table) mergeInmemoryPartsToFiles(pws []*partWrapper) error {
 		inmemoryPartsConcurrencyCh <- struct{}{}
 
 		wg.Go(func() {
-			if err := tb.mergeParts(pwsToMerge, nil, true); err != nil {
+			// Use nil as DropItemCallback. Inmemory parts can only be created
+			// out of items that have just been ingested, so it does not make
+			// sense to drop them right away. It is a responsibility of
+			// ingesting party not to ingest items that already do not meet the
+			// criteria for being stored in the table.
+			if err := tb.mergeParts(pwsToMerge, nil, nil, true); err != nil {
 				// There is no need for errors.Is(err, errForciblyStopped) check here, since stopCh=nil is passed to mergeParts.
 				errGlobalLock.Lock()
 				if errGlobal == nil {
@@ -861,8 +875,15 @@ func (tb *Table) mustMergeIntoInmemoryPart(bsrs []*blockStreamReader, flushToDis
 	bsw.MustInitFromInmemoryPart(mpDst, compressLevel)
 
 	// Merge parts.
+	//
+	// Use nil as DropItemCallback. Inmemory parts can only be created out of
+	// items that have just been ingested, so it does not make sense to drop
+	// them right away. It is a responsibility of ingesting party not to ingest
+	// items that already do not meet the criteria for being stored in the
+	// table.
+	//
 	// The merge shouldn't be interrupted by stopCh, so use nil stopCh.
-	ph, err := tb.mergePartsInternal("", bsw, bsrs, partInmemory, nil)
+	ph, err := tb.mergePartsInternal("", bsw, bsrs, nil, partInmemory, nil)
 	putBlockStreamWriter(bsw)
 	for _, bsr := range bsrs {
 		putBlockStreamReader(bsr)
@@ -922,7 +943,12 @@ func (tb *Table) inmemoryPartsMerger() {
 		}
 
 		inmemoryPartsConcurrencyCh <- struct{}{}
-		err := tb.mergeParts(pws, tb.stopCh, false)
+		// Use nil as DropItemCallback. Inmemory parts can only be created out
+		// of items that have just been ingested, so it does not make sense to
+		// drop them right away. It is a responsibility of ingesting party not
+		// to ingest items that already do not meet the criteria for being
+		// stored in the table.
+		err := tb.mergeParts(pws, nil, tb.stopCh, false)
 		<-inmemoryPartsConcurrencyCh
 
 		if err == nil {
@@ -936,6 +962,52 @@ func (tb *Table) inmemoryPartsMerger() {
 		// Unexpected error.
 		logger.Panicf("FATAL: unrecoverable error when merging inmemory parts in %q: %s", tb.path, err)
 	}
+}
+
+// ForceMerge merges all file parts that are currently not in merge into one
+// resulting part.
+//
+// If dropItem callback is not nil, the merge operation will examine every item
+// during the merge and exclude it from the resulting part if the callback
+// returns true.
+//
+// TODO(@rtm0): Return early in case of available disk space is not sufficient.
+// Also log a warning message.
+func (tb *Table) ForceMerge(dropItem DropItemCallback) {
+	tb.partsLock.Lock()
+	pws := getAllPartsToMerge(tb.fileParts)
+	tb.partsLock.Unlock()
+
+	if len(pws) == 0 {
+		// Nothing to merge
+		return
+	}
+
+	filePartsConcurrencyCh <- struct{}{}
+	err := tb.mergeParts(pws, dropItem, tb.stopCh, true)
+	<-filePartsConcurrencyCh
+
+	if err == nil {
+		return
+	}
+
+	if errors.Is(err, errForciblyStopped) {
+		// The merger has been stopped.
+		return
+	}
+	// Unexpected error.
+	logger.Panicf("FATAL: unrecoverable error when merging file parts in %q: %s", tb.path, err)
+}
+
+func getAllPartsToMerge(pws []*partWrapper) []*partWrapper {
+	pwsToMerge := make([]*partWrapper, 0, len(pws))
+	for _, pw := range pws {
+		if !pw.isInMerge {
+			pw.isInMerge = true
+			pwsToMerge = append(pwsToMerge, pw)
+		}
+	}
+	return pwsToMerge
 }
 
 func (tb *Table) filePartsMerger() {
@@ -955,7 +1027,10 @@ func (tb *Table) filePartsMerger() {
 		}
 
 		filePartsConcurrencyCh <- struct{}{}
-		err := tb.mergeParts(pws, tb.stopCh, false)
+		// Set DropItemCallback to nil because filePartsMerger is used by
+		// background tasks which just routinely merge parts and do not have any
+		// specific requirements for which items to drop.
+		err := tb.mergeParts(pws, nil, tb.stopCh, false)
 		<-filePartsConcurrencyCh
 
 		if err == nil {
@@ -994,6 +1069,10 @@ func (tb *Table) releasePartsToMerge(pws []*partWrapper) {
 //
 // It is expected that pws contains at least a single part.
 //
+// If dropItem callback is set the merge will invoke it on every item and
+// will exclude an item from the resulting part if the callback returns
+// true.
+//
 // Merging is immediately stopped if stopCh is closed.
 //
 // If isFinal is set, then the resulting part will be stored to disk.
@@ -1002,7 +1081,7 @@ func (tb *Table) releasePartsToMerge(pws []*partWrapper) {
 //
 // All the parts inside pws must have isInMerge field set to true.
 // The isInMerge field inside pws parts is set to false before returning from the function.
-func (tb *Table) mergeParts(pws []*partWrapper, stopCh <-chan struct{}, isFinal bool) error {
+func (tb *Table) mergeParts(pws []*partWrapper, dropItem DropItemCallback, stopCh <-chan struct{}, isFinal bool) error {
 	if len(pws) == 0 {
 		logger.Panicf("BUG: empty pws cannot be passed to mergeParts()")
 	}
@@ -1053,7 +1132,7 @@ func (tb *Table) mergeParts(pws []*partWrapper, stopCh <-chan struct{}, isFinal 
 	}
 
 	// Merge source parts to destination part.
-	ph, err := tb.mergePartsInternal(dstPartPath, bsw, bsrs, dstPartType, stopCh)
+	ph, err := tb.mergePartsInternal(dstPartPath, bsw, bsrs, dropItem, dstPartType, stopCh)
 	putBlockStreamWriter(bsw)
 	for _, bsr := range bsrs {
 		putBlockStreamReader(bsr)
@@ -1136,7 +1215,7 @@ func mustOpenBlockStreamReaders(pws []*partWrapper) []*blockStreamReader {
 	return bsrs
 }
 
-func (tb *Table) mergePartsInternal(dstPartPath string, bsw *blockStreamWriter, bsrs []*blockStreamReader, dstPartType partType, stopCh <-chan struct{}) (*partHeader, error) {
+func (tb *Table) mergePartsInternal(dstPartPath string, bsw *blockStreamWriter, bsrs []*blockStreamReader, dropItem DropItemCallback, dstPartType partType, stopCh <-chan struct{}) (*partHeader, error) {
 	var ph partHeader
 	var itemsMerged *atomic.Uint64
 	var mergesCount *atomic.Uint64
@@ -1153,8 +1232,11 @@ func (tb *Table) mergePartsInternal(dstPartPath string, bsw *blockStreamWriter, 
 	default:
 		logger.Panicf("BUG: unknown partType=%d", dstPartType)
 	}
+	itemsDropped := &tb.itemsDropped
+	itemsDroppedSizeBytes := &tb.itemsDroppedSizeBytes
+
 	activeMerges.Add(1)
-	err := mergeBlockStreams(&ph, bsw, bsrs, tb.prepareBlock, stopCh, itemsMerged)
+	err := mergeBlockStreams(&ph, bsw, bsrs, dropItem, tb.prepareBlock, stopCh, itemsMerged, itemsDropped, itemsDroppedSizeBytes)
 	activeMerges.Add(-1)
 	mergesCount.Add(1)
 	if err != nil {

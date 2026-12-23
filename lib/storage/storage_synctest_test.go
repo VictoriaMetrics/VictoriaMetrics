@@ -1669,3 +1669,174 @@ func TestStorageAddRows_currHourMetricIDs(t *testing.T) {
 		f(t, true)
 	})
 }
+
+func TestStorageIndexCleanup(t *testing.T) {
+	defer testRemoveAll(t)
+
+	genMetricRows := func(nowMilli, numDays int64, prefix string, future bool) ([]MetricRow, []string) {
+		mrs := make([]MetricRow, numDays)
+		mns := make([]string, numDays)
+		for day := range numDays {
+			timestamp := nowMilli - day*msecPerDay
+			if future {
+				timestamp = nowMilli + day*msecPerDay
+			}
+			date := time.UnixMilli(timestamp).UTC()
+
+			name := fmt.Sprintf("%s_%04d_%02d_%02d", prefix, date.Year(), date.Month(), date.Day())
+			mn := MetricName{
+				MetricGroup: []byte(name),
+			}
+			mr := &mrs[day]
+			mr.MetricNameRaw = mn.marshalRaw(nil)
+			mr.Value = float64(day)
+			mr.Timestamp = timestamp
+
+			mn.sortTags()
+
+			if future {
+				mns[day] = string(mn.Marshal(nil))
+			} else {
+				mns[numDays-1-day] = string(mn.Marshal(nil))
+			}
+		}
+		return mrs, mns
+	}
+
+	assertMetricNames := func(s *Storage, re string, tr TimeRange, want []string) error {
+		tfs := NewTagFilters()
+		if err := tfs.Add(nil, []byte(re), false, true); err != nil {
+			return fmt.Errorf("TagFilters.Add() failed unexpectedly: %w", err)
+		}
+		tfss := []*TagFilters{tfs}
+		got, err := s.SearchMetricNames(noDeadlineContext, nil, tfss, tr, 1e9)
+		if err != nil {
+			return fmt.Errorf("SearchMetricNames() failed unexpectedly: %w", err)
+		}
+		slices.Sort(got)
+		wantCopy := slices.Clone(want)
+		slices.Sort(wantCopy)
+		if diff := cmp.Diff(wantCopy, got); diff != "" {
+			return fmt.Errorf("[%v] unexpected metric names (-want, +got):\n%s", time.Now().UTC(), diff)
+		}
+		return nil
+	}
+
+	openStorage := func(retentionDays, futureRetentionDays int) *Storage {
+		return MustOpenStorage(t.Name(), OpenOptions{
+			Retention:       time.Duration(retentionDays) * 24 * time.Hour,
+			FutureRetention: time.Duration(futureRetentionDays) * 24 * time.Hour,
+		})
+	}
+
+	t.Run("historical", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			const (
+				retentionDays       = 60
+				futureRetentionDays = 30
+			)
+			nowMilli := time.Now().UnixMilli()
+			const pastDays = retentionDays + 20
+			mrsPast, mnsPast := genMetricRows(nowMilli, pastDays, "past", false)
+			mnsPast = mnsPast[19:]
+			const futureDays = futureRetentionDays + 20
+			mrsFuture, mnsFuture := genMetricRows(nowMilli, futureDays, "future", true)
+			mnsFuture = mnsFuture[:futureRetentionDays+1]
+
+			s := openStorage(retentionDays, futureRetentionDays)
+			s.AddRows(mrsPast, 64)
+			s.AddRows(mrsFuture, 64)
+			s.DebugFlush()
+
+			tr := TimeRange{
+				MinTimestamp: nowMilli - pastDays*msecPerDay,
+				MaxTimestamp: nowMilli + futureDays*msecPerDay,
+			}
+
+			for day := range retentionDays + futureRetentionDays + 10 {
+				d := min(day, retentionDays+1)
+				if err := assertMetricNames(s, "past.*", tr, mnsPast[d:]); err != nil {
+					s.MustClose()
+					t.Fatalf("%s", err)
+				}
+				d = max(day-retentionDays, 0)
+				d = min(d, futureRetentionDays+1)
+				if err := assertMetricNames(s, "future.*", tr, mnsFuture[d:]); err != nil {
+					s.MustClose()
+					t.Fatalf("%s", err)
+				}
+
+				// Advance time to the next day.
+				// Restart storage during the advancing time. Otherwise the test
+				// will take too long because the Storage will need to execute
+				// all of its background tasks many times during a single day.
+				s.MustClose()
+				today := time.Now().UTC()
+				nextDay := time.Date(today.Year(), today.Month(), today.Day()+1, 0, 0, 0, 0, time.UTC)
+				time.Sleep(nextDay.Sub(today))
+				s = openStorage(retentionDays, futureRetentionDays)
+				// Trigger index cleaner manually, because Storage does not
+				// trigger it at the startup time.
+				forceIndexCleanupBlocking(t, s)
+				// Wait for a few minutes to let storage remove a partition that
+				// is outside the retention period.
+				time.Sleep(2 * time.Minute)
+			}
+
+			s.MustClose()
+		})
+	})
+
+	t.Run("future", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			const (
+				retentionDays       = 30
+				futureRetentionDays = 60
+			)
+			nowMilli := time.Now().UnixMilli()
+			const futureDays = futureRetentionDays + 20
+			mrsFuture, mnsFuture := genMetricRows(nowMilli, futureDays, "future", true)
+			mnsFuture = mnsFuture[:futureRetentionDays+1]
+
+			s := openStorage(retentionDays, futureRetentionDays)
+			s.AddRows(mrsFuture, 64)
+			s.DebugFlush()
+
+			tr := TimeRange{
+				MinTimestamp: nowMilli,
+				MaxTimestamp: nowMilli + futureDays*msecPerDay,
+			}
+
+			for day := range futureRetentionDays - 2 {
+				// Restart storage with smaller future retention.
+				// Advance time a little bit so that new parts can have
+				// different names.
+				s.MustClose()
+				time.Sleep(time.Second)
+				s = openStorage(retentionDays, futureRetentionDays-day)
+				// Trigger index cleaner manually, because Storage does not
+				// trigger it at the startup time.
+				forceIndexCleanupBlocking(t, s)
+				// Wait for a few minutes to let storage remove a partition that
+				// is outside the retention period.
+				time.Sleep(2 * time.Minute)
+
+				if err := assertMetricNames(s, "future.*", tr, mnsFuture[:futureRetentionDays+1-day]); err != nil {
+					s.MustClose()
+					t.Fatalf("%s", err)
+				}
+			}
+
+			s.MustClose()
+		})
+	})
+}
+
+func forceIndexCleanupBlocking(t *testing.T, s *Storage) {
+	t.Helper()
+	f, err := s.indexCleaner()
+	if err != nil {
+		t.Fatalf("could not start forced index cleanup: %s", err)
+	}
+	f()
+}

@@ -28,29 +28,41 @@ func TestMultilevelMerge(t *testing.T) {
 
 	// Prepare blocks to merge.
 	bsrs, items := newTestInmemoryBlockStreamReaders(r, 10, 4000)
-	var itemsMerged atomic.Uint64
+	var (
+		itemsMerged           atomic.Uint64
+		itemsDropped          atomic.Uint64
+		itemsDroppedSizeBytes atomic.Uint64
+	)
 
 	// First level merge
 	var dstIP1 inmemoryPart
 	var bsw1 blockStreamWriter
 	bsw1.MustInitFromInmemoryPart(&dstIP1, -5)
-	if err := mergeBlockStreams(&dstIP1.ph, &bsw1, bsrs[:5], nil, nil, &itemsMerged); err != nil {
+	if err := mergeBlockStreams(&dstIP1.ph, &bsw1, bsrs[:5], nil, nil, nil, &itemsMerged, &itemsDropped, &itemsDroppedSizeBytes); err != nil {
 		t.Fatalf("cannot merge first level part 1: %s", err)
 	}
 
 	var dstIP2 inmemoryPart
 	var bsw2 blockStreamWriter
 	bsw2.MustInitFromInmemoryPart(&dstIP2, -5)
-	if err := mergeBlockStreams(&dstIP2.ph, &bsw2, bsrs[5:], nil, nil, &itemsMerged); err != nil {
+	if err := mergeBlockStreams(&dstIP2.ph, &bsw2, bsrs[5:], nil, nil, nil, &itemsMerged, &itemsDropped, &itemsDroppedSizeBytes); err != nil {
 		t.Fatalf("cannot merge first level part 2: %s", err)
 	}
 
 	if n := itemsMerged.Load(); n != uint64(len(items)) {
 		t.Fatalf("unexpected itemsMerged; got %d; want %d", n, len(items))
 	}
+	if n := itemsDropped.Load(); n != 0 {
+		t.Fatalf("unexpected itemsDropped; got %d; want 0", n)
+	}
+	if n := itemsDroppedSizeBytes.Load(); n != 0 {
+		t.Fatalf("unexpected itemsDroppedSizeBytes; got %d; want 0", n)
+	}
 
 	// Second level merge (aka final merge)
 	itemsMerged.Store(0)
+	itemsDropped.Store(0)
+	itemsDroppedSizeBytes.Store(0)
 	var dstIP inmemoryPart
 	var bsw blockStreamWriter
 	bsrsTop := []*blockStreamReader{
@@ -58,11 +70,17 @@ func TestMultilevelMerge(t *testing.T) {
 		newTestBlockStreamReader(&dstIP2),
 	}
 	bsw.MustInitFromInmemoryPart(&dstIP, 1)
-	if err := mergeBlockStreams(&dstIP.ph, &bsw, bsrsTop, nil, nil, &itemsMerged); err != nil {
+	if err := mergeBlockStreams(&dstIP.ph, &bsw, bsrsTop, nil, nil, nil, &itemsMerged, &itemsDropped, &itemsDroppedSizeBytes); err != nil {
 		t.Fatalf("cannot merge second level: %s", err)
 	}
 	if n := itemsMerged.Load(); n != uint64(len(items)) {
 		t.Fatalf("unexpected itemsMerged after final merge; got %d; want %d", n, len(items))
+	}
+	if n := itemsDropped.Load(); n != 0 {
+		t.Fatalf("unexpected itemsDropped after final merge; got %d; want 0", n)
+	}
+	if n := itemsDroppedSizeBytes.Load(); n != 0 {
+		t.Fatalf("unexpected itemsDroppedSizeBytes after final merge; got %d; want 0", n)
 	}
 
 	// Verify the resulting part (dstIP) contains all the items
@@ -79,13 +97,23 @@ func TestMergeForciblyStop(t *testing.T) {
 	var bsw blockStreamWriter
 	bsw.MustInitFromInmemoryPart(&dstIP, 1)
 	ch := make(chan struct{})
-	var itemsMerged atomic.Uint64
+	var (
+		itemsMerged           atomic.Uint64
+		itemsDropped          atomic.Uint64
+		itemsDroppedSizeBytes atomic.Uint64
+	)
 	close(ch)
-	if err := mergeBlockStreams(&dstIP.ph, &bsw, bsrs, nil, ch, &itemsMerged); !errors.Is(err, errForciblyStopped) {
+	if err := mergeBlockStreams(&dstIP.ph, &bsw, bsrs, nil, nil, ch, &itemsMerged, &itemsDropped, &itemsDroppedSizeBytes); !errors.Is(err, errForciblyStopped) {
 		t.Fatalf("unexpected error during merge: got %v; want %v", err, errForciblyStopped)
 	}
 	if n := itemsMerged.Load(); n != 0 {
 		t.Fatalf("unexpected itemsMerged; got %d; want %d", n, 0)
+	}
+	if n := itemsDropped.Load(); n != 0 {
+		t.Fatalf("unexpected itemsDropped; got %d; want 0", n)
+	}
+	if n := itemsDroppedSizeBytes.Load(); n != 0 {
+		t.Fatalf("unexpected itemsDroppedSizeBytes; got %d; want 0", n)
 	}
 }
 
@@ -123,15 +151,25 @@ func testMergeBlockStreamsSerial(r *rand.Rand, blocksToMerge, maxItemsPerBlock i
 	bsrs, items := newTestInmemoryBlockStreamReaders(r, blocksToMerge, maxItemsPerBlock)
 
 	// Merge blocks.
-	var itemsMerged atomic.Uint64
+	var (
+		itemsMerged           atomic.Uint64
+		itemsDropped          atomic.Uint64
+		itemsDroppedSizeBytes atomic.Uint64
+	)
 	var dstIP inmemoryPart
 	var bsw blockStreamWriter
 	bsw.MustInitFromInmemoryPart(&dstIP, -4)
-	if err := mergeBlockStreams(&dstIP.ph, &bsw, bsrs, nil, nil, &itemsMerged); err != nil {
+	if err := mergeBlockStreams(&dstIP.ph, &bsw, bsrs, nil, nil, nil, &itemsMerged, &itemsDropped, &itemsDroppedSizeBytes); err != nil {
 		return fmt.Errorf("cannot merge block streams: %w", err)
 	}
 	if n := itemsMerged.Load(); n != uint64(len(items)) {
 		return fmt.Errorf("unexpected itemsMerged; got %d; want %d", n, len(items))
+	}
+	if n := itemsDropped.Load(); n != 0 {
+		return fmt.Errorf("unexpected itemsDropped; got %d; want 0", n)
+	}
+	if n := itemsDroppedSizeBytes.Load(); n != 0 {
+		return fmt.Errorf("unexpected itemsDroppedSizeBytes; got %d; want 0", n)
 	}
 
 	// Verify the resulting part (dstIP) contains all the items

@@ -913,6 +913,17 @@ func (c *vmstorageClient) ForceMerge(t *testing.T) {
 	}
 }
 
+// ForceIndexCleanup is a test helper function that forces the index cleanup.
+func (c *vmstorageClient) ForceIndexCleanup(t *testing.T) {
+	t.Helper()
+
+	url := fmt.Sprintf("http://%s/internal/force_index_cleanup", c.httpListenAddr)
+	_, statusCode := c.cli.Post(t, url, nil, nil)
+	if statusCode != http.StatusOK {
+		t.Fatalf("unexpected status code: got %d, want %d", statusCode, http.StatusOK)
+	}
+}
+
 // SnapshotCreate creates a database snapshot by sending a query to the
 // /snapshot/create endpoint.
 //
