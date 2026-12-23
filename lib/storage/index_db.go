@@ -536,6 +536,31 @@ func (db *indexDB) containsTimeRange(accountID, projectID uint32, tr TimeRange) 
 	return true, tr
 }
 
+// containsTimeRangeForAllTenants is like containsTimeRange, but it doesn't check
+// whether the indexDB contains data for a particular tenant.
+func (db *indexDB) containsTimeRangeForAllTenants(tr TimeRange) (bool, TimeRange) {
+	if tr.MinTimestamp > tr.MaxTimestamp {
+		return false, tr
+	}
+
+	if !db.tr.overlapsWith(tr) {
+		return false, tr
+	}
+
+	if db.s.disablePerDayIndex {
+		return true, globalIndexTimeRange
+	}
+
+	if tr.MinTimestamp < db.tr.MinTimestamp {
+		tr.MinTimestamp = db.tr.MinTimestamp
+	}
+	if tr.MaxTimestamp > db.tr.MaxTimestamp {
+		tr.MaxTimestamp = db.tr.MaxTimestamp
+	}
+
+	return true, tr
+}
+
 // containsDate checks whether indexDB might have entries for the given date.
 // If so, the function will return true along with the date adjusted based on
 // whether per-day index is disabled. Otherwise, it will return false and the
@@ -847,7 +872,7 @@ func (db *indexDB) SearchTenants(ctx context.Context, qt *querytracer.Tracer, tr
 	accountID := uint32(0)
 	projectID := uint32(0)
 
-	ok, trAdjusted := db.containsTimeRange(accountID, projectID, tr)
+	ok, trAdjusted := db.containsTimeRangeForAllTenants(tr)
 	if !ok {
 		qt.Printf("indexDB doesn't contain data for the given time range: %s", &tr)
 		return nil, nil
