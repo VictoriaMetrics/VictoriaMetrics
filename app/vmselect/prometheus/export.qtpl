@@ -69,11 +69,7 @@
 					bb := quicktemplate.AcquireByteBuffer()
 					bb.B = time.Unix(timestamp/1000, (timestamp%1000)*1e6).AppendFormat(bb.B[:0], layout)
 				%}
-				{% if bytes.ContainsAny(bb.B, `"`+",\n") %}
-					{%qz bb.B %}
-				{% else %}
-					{%z= bb.B %}
-				{% endif %}
+				{%= escapeCSVValue(bb.B) %}
 				{% code
 					quicktemplate.ReleaseByteBuffer(bb)
 				%}
@@ -84,11 +80,32 @@
 		{% return %}
 	{% endif %}
 	{% code v := mn.GetTagValue(fieldName) %}
-	{% if bytes.ContainsAny(v, `"`+",\n") %}
-		{%qz= v %}
-	{% else %}
+	{%= escapeCSVValue(v) %}
+{% endfunc %}
+
+// The CSV importer reads a leading ' as a quote, trims a trailing \r and splits rows on \n even inside quotes, so \n is written as a backslash and n.
+{% func escapeCSVValue(v []byte) %}
+	{% if !bytes.ContainsAny(v, `"`+",\n\r") && !bytes.HasPrefix(v, []byte("'")) %}
 		{%z= v %}
+		{% return %}
 	{% endif %}
+	"
+	{% for len(v) > 0 %}
+		{% code n := bytes.IndexAny(v, "\"\n") %}
+		{% if n < 0 %}
+			{%z= v %}
+			{% break %}
+		{% endif %}
+		{%z= v[:n] %}
+		{% switch v[n] %}
+		{% case '"' %}
+			""
+		{% case '\n' %}
+			\n
+		{% endswitch %}
+		{% code v = v[n+1:] %}
+	{% endfor %}
+	"
 {% endfunc %}
 
 {% func ExportPrometheusLine(xb *exportBlock) %}

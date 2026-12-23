@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): quote label values in [`/api/v1/export/csv`](https://docs.victoriametrics.com/victoriametrics/#how-to-export-csv-data) output as CSV does, by doubling `"` chars. Previously, values with `"`, `'`, `\` or `<` could be lost or changed when imported back via `/api/v1/import/csv`. Line breaks are still exported as `\n`. See [#12226](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12226).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
