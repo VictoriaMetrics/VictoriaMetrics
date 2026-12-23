@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/): do not count resolved alerts, which are kept in memory for sending resolved notifications, against `-rule.resultsLimit` and the group `limit`. Previously, a rule with a few active alerts and many recently resolved alerts could exceed the limit and drop all its alerts. See [#12245](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12245).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

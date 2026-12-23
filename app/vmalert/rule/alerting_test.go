@@ -1133,6 +1133,56 @@ func TestAlertingRuleLimit_Success(t *testing.T) {
 	f(4)
 }
 
+func TestAlertingRuleLimit_ResolvedAlerts(t *testing.T) {
+	f := func(keepFiringFor time.Duration, lastEval []datasource.Metric, limit, alertsExpected int, errStrExpected string) {
+		t.Helper()
+
+		fq := &datasource.FakeQuerier{}
+		ar := newTestAlertingRuleWithCustomFields("test", 0, 0, keepFiringFor, nil)
+		ar.q = fq
+
+		ts := time.Now()
+		exec := func(limit int, metrics ...datasource.Metric) error {
+			fq.Reset()
+			fq.Add(metrics...)
+			_, err := ar.exec(context.TODO(), ts, limit, nil)
+			ts = ts.Add(time.Minute)
+			return err
+		}
+		// a, b, c fire, then resolve and stay in memory for resolvedRetention, or keep firing if keepFiringFor is set
+		if err := exec(0, metricWithLabels(t, "name", "a"), metricWithLabels(t, "name", "b"), metricWithLabels(t, "name", "c")); err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		if err := exec(0, metricWithLabels(t, "name", "d")); err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+
+		err := exec(limit, lastEval...)
+		if errStrExpected == "" {
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+		} else {
+			if err == nil {
+				t.Fatalf("expecting non-nil error")
+			}
+			if !strings.Contains(err.Error(), errStrExpected) {
+				t.Fatalf("missing %q in error %q", errStrExpected, err)
+			}
+		}
+		if len(ar.alerts) != alertsExpected {
+			t.Fatalf("expected %d alerts in memory; got %d", alertsExpected, len(ar.alerts))
+		}
+	}
+
+	// resolved alerts are not counted, but kept to send resolved notifications
+	f(0, []datasource.Metric{metricWithLabels(t, "name", "d")}, 1, 4, "")
+	// resolved alert that became active again is counted
+	f(0, []datasource.Metric{metricWithLabels(t, "name", "a"), metricWithLabels(t, "name", "d")}, 1, 0, "exec exceeded limit of 1 with 2 alerts")
+	// alerts kept firing by keep_firing_for are counted
+	f(time.Hour, []datasource.Metric{metricWithLabels(t, "name", "d")}, 3, 0, "exec exceeded limit of 3 with 4 alerts")
+}
+
 func TestAlertingRule_Template(t *testing.T) {
 	f := func(rule *AlertingRule, metrics []datasource.Metric, isResponsePartial bool, alertsExpected map[uint64]*notifier.Alert) {
 		t.Helper()
