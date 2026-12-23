@@ -329,6 +329,8 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/vmagent/ .
      Wait time used by Nomad service discovery. Default value is used if not set
   -promscrape.nomadSDCheckInterval duration
      Interval for checking for changes in Nomad. This works only if nomad_sd_configs is configured in '-promscrape.config' file. See https://docs.victoriametrics.com/victoriametrics/sd_configs/#nomad_sd_configs for details (default 30s)
+  -promscrape.normalizeLeAndQuantileLabels
+     Whether to normalize values of 'le' and 'quantile' labels in scraped metrics to the float format used by Prometheus 3. For example, le="1" becomes le="1.0". See https://docs.victoriametrics.com/victoriametrics/vmagent/#normalizing-le-and-quantile-label-values
   -promscrape.openstackSDCheckInterval duration
      Interval for checking for changes in openstack API server. This works only if openstack_sd_configs is configured in '-promscrape.config' file. See https://docs.victoriametrics.com/victoriametrics/sd_configs/#openstack_sd_configs for details (default 30s)
   -promscrape.ovhcloudSDCheckInterval duration

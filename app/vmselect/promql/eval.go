@@ -178,6 +178,11 @@ type EvalConfig struct {
 	// The caller must initialize QueryStats, otherwise it isn't collected.
 	QueryStats *QueryStats
 
+	// MergeLatestLabel is the name of the label with the update id of series updates.
+	//
+	// If it is non-empty, then series updates are applied to the selected series.
+	MergeLatestLabel string
+
 	timestamps     []int64
 	timestampsOnce sync.Once
 }
@@ -203,6 +208,7 @@ func copyEvalConfig(src *EvalConfig) *EvalConfig {
 	ec.DenyPartialResponse = src.DenyPartialResponse
 	ec.IsPartialResponse.Store(src.IsPartialResponse.Load())
 	ec.QueryStats = src.QueryStats
+	ec.MergeLatestLabel = src.MergeLatestLabel
 
 	// do not copy src.timestamps - they must be generated again.
 	return &ec
@@ -1926,7 +1932,7 @@ func evalRollupFuncNoCache(qt *querytracer.Tracer, ec *EvalConfig, funcName stri
 	} else {
 		sq = storage.NewSearchQuery(ec.AuthTokens[0].AccountID, ec.AuthTokens[0].ProjectID, minTimestamp, ec.End, tfss, ec.MaxSeries)
 	}
-	rss, isPartial, err := netstorage.ProcessSearchQuery(ec.Context, qt, ec.DenyPartialResponse, sq)
+	rss, isPartial, err := netstorage.ProcessSearchQueryWithMergeLabel(ec.Context, qt, ec.DenyPartialResponse, sq, ec.MergeLatestLabel)
 	if err != nil {
 		return nil, err
 	}

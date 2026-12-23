@@ -248,23 +248,23 @@ vmagent will write data into VictoriaMetrics single-node and cluster (with tenan
 # compose.yaml
 services:
   vmsingle:
-    image: victoriametrics/victoria-metrics:v1.158.0
+    image: victoriametrics/victoria-metrics:v1.159.0
 
   vmstorage:
-    image: victoriametrics/vmstorage:v1.158.0-cluster
+    image: victoriametrics/vmstorage:v1.159.0-cluster
 
   vminsert:
-    image: victoriametrics/vminsert:v1.158.0-cluster
+    image: victoriametrics/vminsert:v1.159.0-cluster
     command:
       - -storageNode=vmstorage:8400
 
   vmselect:
-    image: victoriametrics/vmselect:v1.158.0-cluster
+    image: victoriametrics/vmselect:v1.159.0-cluster
     command:
       - -storageNode=vmstorage:8401
 
   vmagent:
-    image: victoriametrics/vmagent:v1.158.0
+    image: victoriametrics/vmagent:v1.159.0
     volumes:
       - ./scrape.yaml:/etc/vmagent/config.yaml
     command:
@@ -316,7 +316,7 @@ Now add the vmauth service to `compose.yaml`:
 # compose.yaml
 services:
   vmauth:
-    image: docker.io/victoriametrics/vmauth:v1.158.0
+    image: docker.io/victoriametrics/vmauth:v1.159.0
     ports:
       - 8427:8427
     volumes:
@@ -371,7 +371,7 @@ Don't forget to replace the `{CLIENT_SECRET}` placeholder with the actual client
 # compose.yaml
 services:
   grafana:
-    image: grafana/grafana:12.1.0
+    image: grafana/grafana:13.3.3-slim
     ports:
       - 3000:3000
     environment:

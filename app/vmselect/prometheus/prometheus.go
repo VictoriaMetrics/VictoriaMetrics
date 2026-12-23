@@ -63,9 +63,9 @@ var (
 	maxUniqueTimeseries = flag.Int("search.maxUniqueTimeseries", 0, "The maximum number of unique time series the storage can return for a request to the /api/v1/query or /api/v1/query_range API. "+
 		"In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value `-search.maxUniqueTimeseries` on vmstorage or vmsingle side. This option allows limiting memory usage")
 	maxFederateSeries = flag.Int("search.maxFederateSeries", 1e6, "The maximum number of unique time series the storage can return for a request to the /federate API. "+
-		"In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value `-search.maxUniqueTimeseries` on vmstorage or vmsingle side. This option allows limiting memory usage")
+		"In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on vmstorage or vmsingle side. This option allows limiting memory usage")
 	maxExportSeries = flag.Int("search.maxExportSeries", 10e6, "The maximum number of unique time series the storage can return for a request to the /api/v1/export* APIs. "+
-		"In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value `-search.maxUniqueTimeseries` on vmstorage or vmsingle side. This option allows limiting memory usage")
+		"In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on vmstorage or vmsingle side. This option allows limiting memory usage")
 	maxTSDBStatusSeries = flag.Int("search.maxTSDBStatusSeries", 10e6, "The maximum number of unique time series the storage can process when applying filters to a request to the /api/v1/status/tsdb API. "+
 		"In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage")
 	maxSeriesLimit = flag.Int("search.maxSeries", 30e3, "The maximum number of unique time series the storage can return for a request to the /api/v1/series API. "+
@@ -1147,6 +1147,7 @@ func QueryHandler(qt *querytracer.Tracer, startTime time.Time, at *auth.Token, w
 		},
 
 		DenyPartialResponse: httputil.GetDenyPartialResponse(r),
+		MergeLatestLabel:    r.FormValue("merge_latest_label"),
 	}
 	err = populateAuthTokens(ctx, qt, ec, at)
 	if err != nil {
@@ -1266,6 +1267,7 @@ func queryRangeHandler(qt *querytracer.Tracer, startTime time.Time, at *auth.Tok
 		},
 
 		DenyPartialResponse: httputil.GetDenyPartialResponse(r),
+		MergeLatestLabel:    r.FormValue("merge_latest_label"),
 	}
 
 	if err := populateAuthTokens(ctx, qt, ec, at); err != nil {
