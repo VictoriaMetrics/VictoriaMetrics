@@ -34,6 +34,14 @@ type blockStreamReader struct {
 	valuesReader     filestream.ReadCloser
 	indexReader      filestream.ReadCloser
 
+	// timestampsReaderAt is used for reading timestamps blocks located before the current position of timestampsReader.
+	//
+	// Such blocks are referred by multiple block headers. See timestampsBlockIndex for details.
+	timestampsReaderAt fs.MustReadAtCloser
+
+	// timestampsRefReader is used for decoding timestamps stored as a difference to timestamps from already read blocks.
+	timestampsRefReader timestampsRefReader
+
 	mrs []metaindexRow
 
 	// Points the current mr from mrs.
@@ -74,6 +82,8 @@ func (bsr *blockStreamReader) reset() {
 	bsr.timestampsReader = nil
 	bsr.valuesReader = nil
 	bsr.indexReader = nil
+	bsr.timestampsReaderAt = nil
+	bsr.timestampsRefReader.reset()
 
 	bsr.mrs = bsr.mrs[:0]
 	bsr.mr = nil
@@ -113,6 +123,8 @@ func (bsr *blockStreamReader) MustInitFromInmemoryPart(mp *inmemoryPart) {
 	bsr.timestampsReader = mp.timestampsData.NewReader()
 	bsr.valuesReader = mp.valuesData.NewReader()
 	bsr.indexReader = mp.indexData.NewReader()
+	bsr.timestampsReaderAt = &mp.timestampsData
+	bsr.timestampsRefReader.r = bsr.timestampsReaderAt
 
 	var err error
 	bsr.mrs, err = unmarshalMetaindexRows(bsr.mrs[:0], mp.metaindexData.NewReader())
@@ -157,12 +169,25 @@ func (bsr *blockStreamReader) MustInitFromFilePart(path string) {
 	pfo.Add(indexPath, &bsr.indexReader, true)
 
 	pfo.Run()
+
+	// There is no need in opening timestampsReaderAt in parallel with the files above,
+	// since it opens the file on the first read. So it costs nothing for parts without shared timestamps blocks.
+	//
+	// Do not advise random reads for it, since blocks for every time series are sorted by time.
+	// This means that their shared timestamps blocks are usually read in the order of increasing offsets, so the readahead is useful.
+	bsr.timestampsReaderAt = fs.MustOpenReaderAt(timestampsPath)
+	bsr.timestampsRefReader.r = bsr.timestampsReaderAt
 }
 
 // MustClose closes the bsr.
 //
 // It closes *Reader files passed to Init.
 func (bsr *blockStreamReader) MustClose() {
+	// Close timestampsReaderAt before timestampsReader, since both of them read the same file.
+	// timestampsReader drops the file from the OS page cache on close,
+	// while the OS cannot drop pages, which are still mapped into memory by timestampsReaderAt.
+	bsr.timestampsReaderAt.MustClose()
+
 	// Close files in parallel in order to speed up this process on storage systems with high latency
 	// such as NFS or Ceph.
 	cs := []fs.MustCloser{
@@ -258,15 +283,26 @@ func (bsr *blockStreamReader) readBlock() error {
 		return fmt.Errorf("invalid MaxTimestamp at block header at offset %d; got %d; cannot be bigger than %d",
 			bsr.prevIndexBlockOffset(), bsr.Block.bh.MaxTimestamp, bsr.ph.MaxTimestamp)
 	}
-	usePrevTimestamps := len(bsr.prevTimestampsData) > 0 && bsr.Block.bh.TimestampsBlockOffset == bsr.prevTimestampsBlockOffset
+	timestampsBlockOffset := bsr.Block.bh.TimestampsBlockOffset
+	timestampsBlockSize := uint64(bsr.Block.bh.TimestampsBlockSize)
+	usePrevTimestamps := len(bsr.prevTimestampsData) > 0 && timestampsBlockOffset == bsr.prevTimestampsBlockOffset
+	// The block header may refer to any timestamps block, which has been already read from timestampsReader.
+	useSharedTimestamps := !usePrevTimestamps && timestampsBlockOffset < bsr.timestampsBlockOffset
 	if usePrevTimestamps {
 		if int(bsr.Block.bh.TimestampsBlockSize) != len(bsr.prevTimestampsData) {
 			return fmt.Errorf("invalid TimestampsBlockSize at block header at offset %d; got %d; want %d",
 				bsr.prevIndexBlockOffset(), bsr.Block.bh.TimestampsBlockSize, len(bsr.prevTimestampsData))
 		}
-	} else if bsr.Block.bh.TimestampsBlockOffset != bsr.timestampsBlockOffset {
+	} else if useSharedTimestamps {
+		// Make sure the shared block is located in the already read data. This protects from reading garbage on data corruption.
+		// Subtraction is safe here, since timestampsBlockOffset is smaller than bsr.timestampsBlockOffset.
+		if timestampsBlockSize > bsr.timestampsBlockOffset-timestampsBlockOffset {
+			return fmt.Errorf("invalid shared timestamps block at block header at offset %d; its end %d cannot exceed %d",
+				bsr.prevIndexBlockOffset(), timestampsBlockOffset+timestampsBlockSize, bsr.timestampsBlockOffset)
+		}
+	} else if timestampsBlockOffset != bsr.timestampsBlockOffset {
 		return fmt.Errorf("invalid TimestampsBlockOffset at block header at offset %d; got %d; want %d",
-			bsr.prevIndexBlockOffset(), bsr.Block.bh.TimestampsBlockOffset, bsr.timestampsBlockOffset)
+			bsr.prevIndexBlockOffset(), timestampsBlockOffset, bsr.timestampsBlockOffset)
 	}
 	if bsr.Block.bh.ValuesBlockOffset != bsr.valuesBlockOffset {
 		return fmt.Errorf("invalid ValuesBlockOffset at block header at offset %d; got %d; want %d",
@@ -277,10 +313,18 @@ func (bsr *blockStreamReader) readBlock() error {
 	if usePrevTimestamps {
 		bsr.Block.timestampsData = append(bsr.Block.timestampsData[:0], bsr.prevTimestampsData...)
 	} else {
-		bsr.Block.timestampsData = bytesutil.ResizeNoCopyMayOverallocate(bsr.Block.timestampsData, int(bsr.Block.bh.TimestampsBlockSize))
-		fs.MustReadData(bsr.timestampsReader, bsr.Block.timestampsData)
-		bsr.prevTimestampsBlockOffset = bsr.timestampsBlockOffset
+		bsr.Block.timestampsData = bytesutil.ResizeNoCopyMayOverallocate(bsr.Block.timestampsData, int(timestampsBlockSize))
+		if useSharedTimestamps {
+			bsr.timestampsReaderAt.MustReadAt(bsr.Block.timestampsData, int64(timestampsBlockOffset))
+		} else {
+			fs.MustReadData(bsr.timestampsReader, bsr.Block.timestampsData)
+		}
+		bsr.prevTimestampsBlockOffset = timestampsBlockOffset
 		bsr.prevTimestampsData = append(bsr.prevTimestampsData[:0], bsr.Block.timestampsData...)
+	}
+
+	if err := bsr.Block.resolveTimestampsRef(&bsr.timestampsRefReader); err != nil {
+		return fmt.Errorf("cannot read timestamps for block header at offset %d: %w", bsr.prevIndexBlockOffset(), err)
 	}
 
 	// Read values data.
@@ -288,8 +332,9 @@ func (bsr *blockStreamReader) readBlock() error {
 	fs.MustReadData(bsr.valuesReader, bsr.Block.valuesData)
 
 	// Update offsets.
-	if !usePrevTimestamps {
-		bsr.timestampsBlockOffset += uint64(bsr.Block.bh.TimestampsBlockSize)
+	if !usePrevTimestamps && !useSharedTimestamps {
+		// Shared blocks are read via timestampsReaderAt, so they do not move the position of timestampsReader.
+		bsr.timestampsBlockOffset += timestampsBlockSize
 	}
 	bsr.valuesBlockOffset += uint64(bsr.Block.bh.ValuesBlockSize)
 	bsr.indexBlockHeadersCount++

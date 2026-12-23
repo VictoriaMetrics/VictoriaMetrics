@@ -189,6 +189,9 @@ type Writer struct {
 	f  *os.File
 	bw *bufio.Writer
 	st streamTracker
+
+	// writtenSize is the number of bytes written via Write, including the data buffered at bw.
+	writtenSize int64
 }
 
 // Path returns the path to r
@@ -294,6 +297,7 @@ var (
 func (w *Writer) Write(p []byte) (int, error) {
 	writeCallsBuffered.Inc()
 	n, err := w.bw.Write(p)
+	w.writtenSize += int64(n)
 	writtenBytesBuffered.Add(n)
 	if err != nil {
 		return n, err
@@ -302,6 +306,30 @@ func (w *Writer) Write(p []byte) (int, error) {
 		return n, fmt.Errorf("advise error for %q: %w", w.f.Name(), err)
 	}
 	return n, nil
+}
+
+// MustReadAt reads len(p) bytes at the offset off from the data, which has been already written to w.
+//
+// It flushes the buffered data to the file if needed.
+//
+// The read data may remain in the OS page cache until w is closed, even if w is opened in nocache mode.
+// This is OK, since the same data is frequently read multiple times. MustClose drops the whole file from the cache
+// if w is opened in nocache mode on systems with fadvise() support such as Linux.
+//
+// w must be created via MustCreate.
+func (w *Writer) MustReadAt(p []byte, off int64) {
+	if off+int64(len(p)) > w.writtenSize-int64(w.bw.Buffered()) {
+		w.flush()
+	}
+	startTime := time.Now()
+	readCallsReal.Inc()
+	n, err := w.f.ReadAt(p, off)
+	d := time.Since(startTime).Seconds()
+	readDuration.Add(d)
+	readBytesReal.Add(n)
+	if err != nil {
+		logger.Panicf("FATAL: cannot read %d bytes at offset %d from %q: %s", len(p), off, w.f.Name(), err)
+	}
 }
 
 // MustFlush flushes all the buffered data to file.

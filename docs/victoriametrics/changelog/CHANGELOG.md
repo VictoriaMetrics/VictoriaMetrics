@@ -26,6 +26,9 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmstorage` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): add `-storage.shareTimestampsBlocks` command-line flag for storing identical timestamps only once per data part. This reduces disk space usage when many time series have identical irregular timestamps, for example, when they are pushed by the same client. The flag is disabled by default, since data parts created with this flag cannot be merged by older versions. See [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#sharing-identical-timestamps). See [#12247](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12247).
+* FEATURE: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmstorage` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): add `-storage.useTimestampsRef` command-line flag for storing timestamps as small differences to timestamps of a similar time series. This reduces disk space usage when time series are collected from the same source and their timestamps differ by a few milliseconds. The flag is disabled by default, since data parts created with this flag cannot be read by older versions. See [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#storing-timestamps-as-differences). See [#12249](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12249).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
