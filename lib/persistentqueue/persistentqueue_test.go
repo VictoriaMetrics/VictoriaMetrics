@@ -392,40 +392,28 @@ func mustCreateEmptyMetainfo(path, name string) {
 }
 
 func TestQueueReadBlockAfterTruncatedChunk(t *testing.T) {
-	path := "queue-read-after-truncated-chunk"
-	fs.MustRemoveDir(path)
-	defer fs.MustRemoveDir(path)
+	path := t.TempDir()
 
-	const chunkFileSize = 100
+	const headerSize = 8
 	const maxBlockSize = 32
+	const chunkFileSize = headerSize + maxBlockSize // One block per chunk.
+
+	block := []byte("incomplete")
 	q := mustOpenInternal(path, "foobar", chunkFileSize, maxBlockSize, 0)
-	q.MustWriteBlock([]byte("incomplete"))
-	q.MustWriteBlock([]byte("incomplete"))
-	q.MustWriteBlock([]byte("incomplete"))
-	q.MustWriteBlock([]byte("incomplete"))
+	oldest := q.chunkFilePath(0)
+	q.MustWriteBlock(block)
 	q.MustWriteBlock([]byte("valid"))
 	q.MustClose()
 
-	files, err := filepath.Glob(filepath.Join(path, "????????????????"))
-	if err != nil {
-		t.Fatalf("cannot list chunk files: %s", err)
-	}
-	if len(files) != 2 {
-		t.Fatalf("unexpected number of chunk files; got %d; want 2", len(files))
-	}
-	// Truncate the oldest chunk in the middle of the first block.
-	oldest := files[0]
-	if files[1] < oldest {
-		oldest = files[1]
-	}
-	if err := os.Truncate(oldest, 8+5); err != nil {
+	// Keep the header and half of the block contents.
+	if err := os.Truncate(oldest, headerSize+int64(len(block)/2)); err != nil {
 		t.Fatalf("cannot truncate %q: %s", oldest, err)
 	}
 
 	q = mustOpenInternal(path, "foobar", chunkFileSize, maxBlockSize, 0)
 	defer q.MustClose()
-	prefix := []byte("prefix")
-	buf, ok := q.MustReadBlockNonblocking(prefix)
+
+	buf, ok := q.MustReadBlockNonblocking([]byte("prefix"))
 	if !ok || string(buf) != "prefixvalid" {
 		t.Fatalf("unexpected block; got %q, %v; want %q, true", buf, ok, "prefixvalid")
 	}
