@@ -26,6 +26,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/httpserver"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/mergeset"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/procutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/protoparser/protoparserutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/pushmetrics"
@@ -148,6 +149,22 @@ var (
 		"Value must be in range 1..65535.")
 	maxIngestionRate = flag.Int("maxIngestionRate", 0, "The maximum number of samples vmstorage can receive per second via ingestion APIs when -enableIngestionAPI is enabled. "+
 		"Data ingestion is paused when the limit is exceeded. By default there are no limits on samples ingestion rate.")
+
+	offloadDestination = flag.String("offload.destination", "", "Object storage path for offloaded partitions, e.g. s3://bucket/path/ or fs:///path/to/dir/ . See also -offload.period")
+	offloadPeriod      = flagutil.NewRetentionDuration("offload.period", "0", "Partitions with all the samples older than now-offload.period are moved to -offload.destination. "+
+		"Samples older than now-offload.period are rejected during data ingestion. The minimum supported value is 1M (one month). "+
+		"Must be set together with -offload.destination")
+	offloadCachePath               = flag.String("offload.cache.path", "", "Local cache path for reading offloaded data. Default is <-storageDataPath>/cache/objectstorage")
+	offloadCacheSize               = flagutil.NewBytes("offload.cache.size", 1*1024*1024*1024, "The maximum disk space usage at -offload.cache.path before older cache entries are automatically dropped")
+	offloadMaxUploadBytesPerSecond = flagutil.NewBytes("offload.maxUploadBytesPerSecond", 0, "The maximum upload speed to -offload.destination. There is no limit if it is set to 0")
+
+	s3Endpoint              = flag.String("offload.s3.endpoint", "", "Custom endpoint for S3-compatible storages such as MinIO, RustFS or Ceph. AWS S3 is used if not set")
+	s3TLSCAFile             = flag.String("offload.s3.tlsCAFile", "", "Optional path to TLS CA file for verifying -offload.s3.endpoint certificate. By default, system CA is used")
+	s3TLSInsecureSkipVerify = flag.Bool("offload.s3.tlsInsecureSkipVerify", false, "Whether to skip TLS certificate verification when connecting to -offload.s3.endpoint")
+	s3AccessKeyFile         = flag.String("offload.s3.accessKeyFile", "", "Optional path to file with S3 access key. If not set, credentials are obtained "+
+		"from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, AWS_SHARED_CREDENTIALS_FILE, AWS_CONFIG_FILE, AWS_PROFILE env vars or instance roles. See also -offload.s3.secretKeyFile")
+	s3SecretKeyFile  = flag.String("offload.s3.secretKeyFile", "", "Optional path to file with S3 secret key. See also -offload.s3.accessKeyFile")
+	s3ForcePathStyle = flag.Bool("offload.s3.forcePathStyle", true, "Prefixing endpoint with bucket name when set false, true by default")
 )
 
 func main() {
@@ -203,6 +220,22 @@ func main() {
 	if *idbPrefillStart > 23*time.Hour {
 		logger.Panicf("-storage.idbPrefillStart cannot exceed 23 hours; got %s", idbPrefillStart)
 	}
+	if *offloadDestination != "" && offloadPeriod.Duration() == 0 {
+		logger.Fatalf("-offload.destination=%q requires -offload.period to be set", *offloadDestination)
+	}
+	if *offloadDestination == "" && offloadPeriod.Duration() > 0 {
+		logger.Fatalf("-offload.period=%s requires -offload.destination to be set", offloadPeriod)
+	}
+	if d := offloadPeriod.Duration(); d > 0 {
+		if d >= retentionPeriod.Duration() {
+			logger.Fatalf("-offload.period=%s must be smaller than -retentionPeriod=%s, since partitions are deleted before being offloaded",
+				offloadPeriod, retentionPeriod)
+		}
+		if d < 31*24*time.Hour {
+			logger.Fatalf("-offload.period cannot be smaller than a month; got %s", offloadPeriod)
+		}
+	}
+
 	fs.RegisterPathFsMetrics(*storageDataPath)
 	logger.Infof("opening storage at %q with -retentionPeriod=%s", *storageDataPath, retentionPeriod)
 	startTime := time.Now()
@@ -217,6 +250,23 @@ func main() {
 		TrackMetricNamesStats:       *trackMetricNamesStats,
 		IDBPrefillStart:             *idbPrefillStart,
 		LogNewSeries:                *logNewSeries,
+		ObjectStorage: objectstorage.Options{
+			Destination: *offloadDestination,
+			Cache: objectstorage.CacheOptions{
+				MaxDiskSpaceUsageBytes: offloadCacheSize.N,
+				Path:                   *offloadCachePath,
+			},
+			S3: objectstorage.S3Options{
+				Endpoint:              *s3Endpoint,
+				ForcePathStyle:        *s3ForcePathStyle,
+				AccessKeyFile:         *s3AccessKeyFile,
+				SecretKeyFile:         *s3SecretKeyFile,
+				TLSCAFile:             *s3TLSCAFile,
+				TLSInsecureSkipVerify: *s3TLSInsecureSkipVerify,
+			},
+		},
+		OffloadPeriod:            offloadPeriod.Duration(),
+		MaxOffloadBytesPerSecond: offloadMaxUploadBytesPerSecond.N,
 	}
 	strg := storage.MustOpenStorage(*storageDataPath, opts)
 	vmStorage := newVMStorage(strg, *vmselectMaxConcurrentRequests)
@@ -575,6 +625,11 @@ func (vms *VMStorage) writeStorageMetrics(w io.Writer) {
 	metrics.WriteGaugeUint64(w, `vm_parts{type="storage/big"}`, tm.BigPartsCount)
 	metrics.WriteGaugeUint64(w, `vm_parts{type="indexdb/inmemory"}`, idbm.InmemoryPartsCount)
 	metrics.WriteGaugeUint64(w, `vm_parts{type="indexdb/file"}`, idbm.FilePartsCount)
+
+	metrics.WriteGaugeUint64(w, `vm_offloaded_rows`, tm.OffloadedRowsCount)
+	metrics.WriteGaugeUint64(w, `vm_offloaded_parts`, tm.OffloadedPartsCount)
+	metrics.WriteGaugeUint64(w, `vm_offloaded_blocks`, tm.OffloadedBlocksCount)
+	metrics.WriteGaugeUint64(w, `vm_offloaded_data_size_bytes`, tm.OffloadedSizeBytes)
 
 	metrics.WriteGaugeUint64(w, `vm_last_partition_parts{type="storage/inmemory"}`, tm.LastPartition.InmemoryPartsCount)
 	metrics.WriteGaugeUint64(w, `vm_last_partition_parts{type="storage/small"}`, tm.LastPartition.SmallPartsCount)

@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmstorage` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): support offloading partitions older than `-offload.period` to S3-compatible object storage or to a local directory via `-offload.destination` command-line flag. The offloaded partitions remain available for querying while `-offload.destination` is set. See [these docs](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#offloading-to-object-storage). See [#38](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/38).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
