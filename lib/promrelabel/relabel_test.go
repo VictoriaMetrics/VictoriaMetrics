@@ -358,6 +358,33 @@ func TestParsedRelabelConfigsApply(t *testing.T) {
   replacement: "-$1-"
 `, `{xxx="y;y"}`, false, `{xxx="y-;-y-;-"}`)
 
+	// replace_all-with-label-refs
+	f(`
+- action: replace_all
+  source_labels: ["xxx"]
+  target_label: "xxx"
+  regex: "-"
+  replacement: "_{{foo}}_"
+`, `{foo="bar",xxx="a-b"}`, false, `{foo="bar",xxx="a_bar_b"}`)
+
+	// replace_all-with-label-refs-and-capture-group
+	f(`
+- action: replace_all
+  source_labels: ["xxx"]
+  target_label: "xxx"
+  regex: "(a)"
+  replacement: "{{foo}}$1"
+`, `{foo="bar",xxx="a-a"}`, false, `{foo="bar",xxx="bara-bara"}`)
+
+	// replace_all-with-missing-label-ref
+	f(`
+- action: replace_all
+  source_labels: ["xxx"]
+  target_label: "xxx"
+  regex: "-"
+  replacement: "_{{missing}}_"
+`, `{xxx="a-b"}`, false, `{xxx="a__b"}`)
+
 	// replace-add-multi-labels
 	f(`
 - action: replace
