@@ -1527,8 +1527,8 @@ See also [how to work with snapshots](#how-to-work-with-snapshots), [sharing ide
 
 [Time series](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#time-series) collected from the same source frequently have identical timestamps.
 VictoriaMetrics stores identical timestamps only once if they belong to adjacent [blocks](#storage).
-This doesn't work if time series have more than 8K [raw samples](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#raw-samples) per `part`,
-since blocks for the same time series are stored next to each other in this case.
+This doesn't help for timestamps shared by different time series if they have more than 8K [raw samples](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#raw-samples) per `part`,
+since every such time series consists of multiple adjacent blocks, so blocks with identical timestamps are located far away from each other.
 
 Pass `-storage.shareTimestampsBlocks`{{% available_from "#" %}} command-line flag to single-node VictoriaMetrics or to `vmstorage`
 in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/)
