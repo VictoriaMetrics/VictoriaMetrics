@@ -278,15 +278,17 @@ func tryOpeningQueue(path, name string, chunkFileSize, maxBlockSize, maxPendingB
 			q.writerOffset = mi.WriterOffset
 			q.writerLocalOffset = mi.WriterOffset % q.chunkFileSize
 			q.writerFlushedOffset = mi.WriterOffset
-			if fileSize := fs.MustFileSize(q.writerPath); fileSize != q.writerLocalOffset {
-				if fileSize < q.writerLocalOffset {
-					logger.Errorf("%q size (%d bytes) is smaller than the writer offset (%d bytes); removing the file",
-						q.writerPath, fileSize, q.writerLocalOffset)
-					fs.MustRemovePath(q.writerPath)
-					continue
-				}
+			fileSize := fs.MustFileSize(q.writerPath)
+			if fileSize < q.writerLocalOffset {
+				logger.Errorf("%q size (%d bytes) is smaller than the writer offset (%d bytes); removing the file",
+					q.writerPath, fileSize, q.writerLocalOffset)
+				fs.MustRemovePath(q.writerPath)
+				continue
+			}
+			truncateWriterTail := fileSize > q.writerLocalOffset
+			if truncateWriterTail {
 				logger.Warnf("%q size (%d bytes) is bigger than writer offset (%d bytes); "+
-					"this may be the case on unclean shutdown (OOM, `kill -9`, hardware reset); trying to fix it by adjusting fileSize to %d",
+					"this may be the case on unclean shutdown (OOM, `kill -9`, hardware reset); trying to fix it by truncating the file to %d bytes",
 					q.writerPath, fileSize, q.writerLocalOffset, q.writerLocalOffset)
 			}
 			w, err := filestream.OpenWriterAt(q.writerPath, int64(q.writerLocalOffset), false)
@@ -294,6 +296,19 @@ func tryOpeningQueue(path, name string, chunkFileSize, maxBlockSize, maxPendingB
 				logger.Errorf("cannot open %q for writing at offset %d: %s; removing this file", q.writerPath, q.writerLocalOffset, err)
 				fs.MustRemovePath(filepath)
 				continue
+			}
+			if truncateWriterTail {
+				// Cut off the unacknowledged tail. Otherwise the buffered
+				// reader may return these stale bytes after the writer
+				// reuses this region for new blocks.
+				if err := os.Truncate(q.writerPath, int64(q.writerLocalOffset)); err != nil {
+					logger.Errorf("cannot truncate %q to %d bytes: %s; removing this file", q.writerPath, q.writerLocalOffset, err)
+					w.MustClose()
+					fs.MustRemovePath(q.writerPath)
+					continue
+				}
+				// Sync the file, so the truncation survives unclean shutdown.
+				w.MustFlush(true)
 			}
 			q.writer = w
 		}
@@ -539,22 +554,37 @@ func (q *queue) skipBrokenChunkFile() error {
 var errEmptyQueue = fmt.Errorf("the queue is empty")
 
 func (q *queue) nextChunkFileForRead() error {
-	// Remove the current chunk and go to the next chunk.
+	// Finalize the current chunk and go to the next chunk.
 	q.reader.MustClose()
-	fs.MustRemovePath(q.readerPath)
 	if n := q.readerOffset % q.chunkFileSize; n > 0 {
 		q.readerOffset += q.chunkFileSize - n
 	}
 	if err := q.checkReaderWriterOffsets(); err != nil {
 		return err
 	}
+	oldReaderPath := q.readerPath
 	q.readerLocalOffset = 0
 	q.readerPath = q.chunkFilePath(q.readerOffset)
 	r := filestream.MustOpen(q.readerPath, true)
 	q.reader = r
+	// Flush pending writer data before publishing metainfo. Otherwise
+	// metainfo.json may reference the writerOffset which hasn't been written
+	// to the writer chunk file yet. If the process crashes in this state,
+	// the queue may be wiped on the next restart.
+	if q.hasDataToFlush {
+		q.writer.MustFlush(true)
+		q.writerFlushedOffset = q.writerOffset
+		q.hasDataToFlush = false
+	}
 	if err := q.flushMetainfo(); err != nil {
 		return fmt.Errorf("cannot flush metainfo: %w", err)
 	}
+	fs.MustSyncPath(q.dir)
+	// Remove the consumed chunk file only after the new readerOffset is
+	// published in metainfo.json. If the process crashes in between, the
+	// next restart sees the readerOffset pointing to the missing chunk file
+	// and wipes all the unread data from the queue.
+	fs.MustRemovePath(oldReaderPath)
 	fs.MustSyncPath(q.dir)
 	return nil
 }

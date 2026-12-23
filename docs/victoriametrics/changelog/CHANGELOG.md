@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/), [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vminsert` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): prevent persistent queue data loss on unclean shutdown during reader chunk switching. Previously a crash at the moment the reader switched to the next chunk file could leave `metainfo.json` referencing offsets which weren't written to the chunk files yet, so all the unread queue data was wiped on the next restart. Also, the unacknowledged tail of the writer chunk file is now truncated on restart, so the queue no longer returns stale bytes from it after the writer reuses the region for new blocks. See [this issue](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12220).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
