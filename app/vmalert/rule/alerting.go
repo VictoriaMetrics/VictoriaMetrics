@@ -591,6 +591,10 @@ func (ar *AlertingRule) exec(ctx context.Context, ts time.Time, limit int, getRe
 				}
 				ar.logDebugf(ts, a, "KEEP_FIRING: will keep firing for %fs since %v", ar.KeepFiringFor.Seconds(), a.KeepFiringSince)
 			}
+			if a.State == notifier.StateInactive {
+				// resolved earlier and kept only to send resolved notifications
+				continue
+			}
 		}
 		numActivePending++
 		if a.State == notifier.StatePending && ts.Sub(a.ActiveAt) >= ar.For {
