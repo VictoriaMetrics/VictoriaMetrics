@@ -126,6 +126,8 @@ const marshalTypeTimestampsRef = encoding.MarshalType(65)
 // The encoded data has the following format:
 //
 //	varuint(len(refBlocks)) refBlocks varuint(startIdx) byte(flags) varint(typicalDiff) zstd(varints(steps) varints(diffs))
+//
+// Diffs are encoded with marshalPackedDiffs instead of varints if timestampsRefFlagPackedDiffs is set.
 func marshalTimestampsRef(dst []byte, refBlocks []timestampsRefBlock, refTimestamps, timestamps []int64) (result []byte, isExact bool) {
 	n := len(timestamps)
 	is := encoding.GetInt64s(2 * n)
@@ -203,9 +205,17 @@ func marshalTimestampsRef(dst []byte, refBlocks []timestampsRefBlock, refTimesta
 		flags |= timestampsRefFlagSteps
 		bb.B = encoding.MarshalVarInt64s(bb.B, steps)
 	}
+	usePackedDiffs := canPackDiffs(diffs)
+	if usePackedDiffs {
+		flags |= timestampsRefFlagPackedDiffs
+	}
 	dst = append(dst, flags)
 	dst = encoding.MarshalVarInt64(dst, typicalDiff)
-	bb.B = encoding.MarshalVarInt64s(bb.B, diffs)
+	if usePackedDiffs {
+		bb.B = marshalPackedDiffs(bb.B, diffs)
+	} else {
+		bb.B = encoding.MarshalVarInt64s(bb.B, diffs)
+	}
 	dst = encoding.CompressZSTDLevel(dst, bb.B, timestampsRefCompressLevel)
 	refBufPool.Put(bb)
 	encoding.PutInt64s(is)
@@ -230,7 +240,96 @@ const (
 
 	// timestampsRefFlagDiffChanges is set if the block contains changes between adjacent diffs instead of diffs.
 	timestampsRefFlagDiffChanges = 2
+
+	// timestampsRefFlagPackedDiffs is set if diffs are encoded with marshalPackedDiffs instead of varints.
+	timestampsRefFlagPackedDiffs = 4
+
+	// timestampsRefFlagsAll contains all the supported flags.
+	timestampsRefFlagsAll = timestampsRefFlagSteps | timestampsRefFlagDiffChanges | timestampsRefFlagPackedDiffs
 )
+
+// packedDiffException is the code for diffs, which do not fit two bits. See marshalPackedDiffs.
+const packedDiffException = 3
+
+// canPackDiffs returns true if diffs should be encoded with marshalPackedDiffs.
+//
+// It returns true if at least 3/4 of diffs are in the range [-1..1].
+// Otherwise the list of exceptions could take more space than it is saved by the packing.
+func canPackDiffs(diffs []int64) bool {
+	exceptions := 0
+	for _, diff := range diffs {
+		if diff < -1 || diff > 1 {
+			exceptions++
+		}
+	}
+	return exceptions <= len(diffs)/4
+}
+
+// marshalPackedDiffs packs every four adjacent diffs into a single byte and appends the result to dst.
+//
+// Diffs consist mostly of -1, 0 and 1 if both time series are collected from the same source.
+// zstd uses Huffman codes, which need at least one bit per every byte outside repeated sequences.
+// So such diffs cannot take less than one bit per diff if every diff occupies a separate byte.
+// Packing multiple diffs into a single byte removes this limit.
+//
+// Every diff takes two bits: 0 means 0, 1 means -1, 2 means 1, while packedDiffException means that the diff
+// must be read from the list of varints located after the packed data.
+func marshalPackedDiffs(dst []byte, diffs []int64) []byte {
+	for i := 0; i < len(diffs); i += 4 {
+		x := byte(0)
+		for j, diff := range diffs[i:min(i+4, len(diffs))] {
+			x |= getPackedDiffCode(diff) << (2 * j)
+		}
+		dst = append(dst, x)
+	}
+	for _, diff := range diffs {
+		if getPackedDiffCode(diff) == packedDiffException {
+			dst = encoding.MarshalVarInt64(dst, diff)
+		}
+	}
+	return dst
+}
+
+func getPackedDiffCode(diff int64) byte {
+	switch diff {
+	case 0:
+		return 0
+	case -1:
+		return 1
+	case 1:
+		return 2
+	default:
+		return packedDiffException
+	}
+}
+
+// unmarshalPackedDiffs unpacks len(dst) diffs from src to dst and returns the tail left after that.
+func unmarshalPackedDiffs(dst []int64, src []byte) ([]byte, error) {
+	packedLen := (len(dst) + 3) / 4
+	if len(src) < packedLen {
+		return src, fmt.Errorf("cannot unmarshal %d packed diffs from %d bytes; need at least %d bytes", len(dst), len(src), packedLen)
+	}
+	packed := src[:packedLen]
+	src = src[packedLen:]
+	for i := range dst {
+		switch packed[i/4] >> (2 * (i % 4)) & 3 {
+		case 0:
+			dst[i] = 0
+		case 1:
+			dst[i] = -1
+		case 2:
+			dst[i] = 1
+		default:
+			diff, n := encoding.UnmarshalVarInt64(src)
+			if n <= 0 {
+				return src, fmt.Errorf("cannot unmarshal the exception for the packed diff %d", i)
+			}
+			src = src[n:]
+			dst[i] = diff
+		}
+	}
+	return src, nil
+}
 
 // timestampsRefCompressLevel is the compression level for steps and diffs.
 //
@@ -317,7 +416,7 @@ func (rr *timestampsRefReader) unmarshal(dst []int64, src []byte, blockOffset ui
 		return dst, fmt.Errorf("missing flags")
 	}
 	flags := src[0]
-	if flags > timestampsRefFlagSteps|timestampsRefFlagDiffChanges {
+	if flags > timestampsRefFlagsAll {
 		return dst, fmt.Errorf("unexpected flags: %d", flags)
 	}
 	hasSteps := flags&timestampsRefFlagSteps != 0
@@ -353,7 +452,11 @@ func (rr *timestampsRefReader) unmarshal(dst []int64, src []byte, blockOffset ui
 			return dst, fmt.Errorf("cannot unmarshal steps: %w", err)
 		}
 	}
-	tail, err = encoding.UnmarshalVarInt64s(diffs, tail)
+	if flags&timestampsRefFlagPackedDiffs != 0 {
+		tail, err = unmarshalPackedDiffs(diffs, tail)
+	} else {
+		tail, err = encoding.UnmarshalVarInt64s(diffs, tail)
+	}
 	if err != nil {
 		return dst, fmt.Errorf("cannot unmarshal diffs: %w", err)
 	}

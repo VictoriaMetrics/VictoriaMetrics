@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"math"
 	"math/rand"
 	"path/filepath"
 	"slices"
@@ -118,12 +119,72 @@ func TestTimestampsRefMarshalUnmarshal(t *testing.T) {
 	}
 }
 
+func TestTimestampsRefPackedDiffs(t *testing.T) {
+	f := func(diffs []int64, canPackExpected bool) {
+		t.Helper()
+
+		if canPack := canPackDiffs(diffs); canPack != canPackExpected {
+			t.Fatalf("unexpected canPackDiffs(%d); got %v; want %v", diffs, canPack, canPackExpected)
+		}
+
+		// marshalPackedDiffs must work for arbitrary diffs independently of canPackDiffs.
+		data := marshalPackedDiffs([]byte("foo"), diffs)
+		if string(data[:3]) != "foo" {
+			t.Fatalf("the prefix is lost")
+		}
+		data = data[3:]
+		result := make([]int64, len(diffs))
+		tail, err := unmarshalPackedDiffs(result, append(data, "bar"...))
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		if string(tail) != "bar" {
+			t.Fatalf("unexpected tail; got %q; want %q", tail, "bar")
+		}
+		if !slices.Equal(result, diffs) {
+			t.Fatalf("unexpected diffs\ngot\n%d\nwant\n%d", result, diffs)
+		}
+
+		// Truncated data must return an error
+		for i := range data {
+			if _, err := unmarshalPackedDiffs(result, data[:i]); err == nil {
+				t.Fatalf("expecting non-nil error for data truncated to %d bytes out of %d bytes", i, len(data))
+			}
+		}
+	}
+
+	f([]int64{}, true)
+	f([]int64{0}, true)
+	f([]int64{1}, true)
+	f([]int64{-1}, true)
+	f([]int64{2}, false)
+	f([]int64{0, 1, -1, 0}, true)
+	f([]int64{0, 1, -1, 0, 1}, true)
+	f([]int64{0, 1, -1, 0, 1, 0, 0, -1000}, true)
+	f([]int64{0, 1, -1, -2}, true)
+	f([]int64{0, 1, -2, 2}, false)
+	f([]int64{math.MaxInt64, math.MinInt64, -2, 2, 3, 0}, false)
+
+	// Packed diffs must occupy less than a bit per diff after the compression if most of them are zeros.
+	rng := rand.New(rand.NewSource(1))
+	diffs := make([]int64, maxRowsPerBlock)
+	for i := range diffs {
+		if rng.Intn(20) == 0 {
+			diffs[i] = int64(rng.Intn(2)*2 - 1)
+		}
+	}
+	f(diffs, true)
+	packed := encoding.CompressZSTDLevel(nil, marshalPackedDiffs(nil, diffs), timestampsRefCompressLevel)
+	varints := encoding.CompressZSTDLevel(nil, encoding.MarshalVarInt64s(nil, diffs), timestampsRefCompressLevel)
+	if len(packed) >= len(varints) || len(packed) >= len(diffs)/8 {
+		t.Fatalf("too big packed diffs; got %d bytes; varints need %d bytes", len(packed), len(varints))
+	}
+}
+
 func TestTimestampsRefBlockStream(t *testing.T) {
 	defer func() {
 		SetShareTimestampsBlocks(false)
-		UseTimestampsRef = false
-		encoding.TrySmallerDelta = false
-		encoding.UseBytePlanes = false
+		SetUseTimestampsRef(false)
 	}()
 
 	// Generate time series with similar timestamps
@@ -163,12 +224,10 @@ func TestTimestampsRefBlockStream(t *testing.T) {
 	addSeries(8, a[1000:1001])
 	addSeries(9, a[5000:])
 
-	var sizes [16]uint64
+	var sizes [4]uint64
 	for i := range sizes {
 		SetShareTimestampsBlocks(i&1 != 0)
-		encoding.TrySmallerDelta = i&2 != 0
-		encoding.UseBytePlanes = i&4 != 0
-		UseTimestampsRef = i&8 != 0
+		SetUseTimestampsRef(i&2 != 0)
 
 		var mp inmemoryPart
 		mp.InitFromRows(rows)
@@ -187,7 +246,7 @@ func TestTimestampsRefBlockStream(t *testing.T) {
 
 		// The merge must work after disabling all the optimizations. The result mustn't contain references.
 		SetShareTimestampsBlocks(false)
-		UseTimestampsRef = false
+		SetUseTimestampsRef(false)
 		path3 := filepath.Join(t.TempDir(), "part3")
 		bsr.MustInitFromFilePart(path2)
 		testMergeToFilePart(t, path3, &bsr)
@@ -205,19 +264,19 @@ func TestTimestampsRefBlockStream(t *testing.T) {
 
 		testCheckRowsViaQuery(t, path2, rows)
 	}
-	for i, size := range sizes[8:] {
+	for i, size := range sizes[2:] {
 		if 3*size > sizes[i] {
-			t.Fatalf("too big timestamps for combination %d; got %d bytes; want at least 3x less than %d bytes", 8+i, size, sizes[i])
+			t.Fatalf("too big timestamps for combination %d; got %d bytes; want at least 3x less than %d bytes", 2+i, size, sizes[i])
 		}
 	}
 }
 
 func TestTimestampsRefSimilarSeries(t *testing.T) {
 	SetShareTimestampsBlocks(true)
-	UseTimestampsRef = true
+	SetUseTimestampsRef(true)
 	defer func() {
 		SetShareTimestampsBlocks(false)
-		UseTimestampsRef = false
+		SetUseTimestampsRef(false)
 	}()
 
 	// f generates 2 metrics for the given number of devices. Every device has unique timestamps for the first metric.
@@ -265,11 +324,11 @@ func TestTimestampsRefSimilarSeries(t *testing.T) {
 		testCheckRowsViaQuery(t, path, rows)
 
 		size := fs.MustFileSize(filepath.Join(path, timestampsFilename))
-		UseTimestampsRef = false
+		SetUseTimestampsRef(false)
 		path = filepath.Join(t.TempDir(), "part")
 		bsr.MustInitFromInmemoryPart(&mp)
 		testMergeToFilePart(t, path, &bsr)
-		UseTimestampsRef = true
+		SetUseTimestampsRef(true)
 		sizeOrig := fs.MustFileSize(filepath.Join(path, timestampsFilename))
 		if ratio := float64(size) / float64(sizeOrig); ratio > maxRatio {
 			t.Fatalf("%s: too big timestamps; got %d bytes; want up to %.2f of %d bytes; ratio: %.2f", name, size, maxRatio, sizeOrig, ratio)

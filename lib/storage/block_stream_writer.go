@@ -69,12 +69,17 @@ type blockStreamWriter struct {
 	timestampsRefIndex timestampsRefIndex
 }
 
-// UseTimestampsRef enables storing timestamps as a difference to almost identical timestamps from other time series.
+// SetUseTimestampsRef enables or disables storing timestamps as a difference to almost identical timestamps from other time series.
 //
-// The resulting data cannot be read by older versions.
+// The resulting parts can be always read by the current version independently of this setting.
+// They cannot be read by versions without the support for this setting.
 //
-// It must be set before opening the storage.
-var UseTimestampsRef = false
+// This function must be called before initializing the storage.
+func SetUseTimestampsRef(enabled bool) {
+	useTimestampsRef = enabled
+}
+
+var useTimestampsRef bool
 
 // writtenDataReader reads the data, which has been already written to the file.
 type writtenDataReader interface {
@@ -170,7 +175,7 @@ func (bsw *blockStreamWriter) MustInitFromFilePart(path string, nocache bool, co
 	pfc.Run()
 
 	bsw.shareTimestamps = shareTimestampsBlocks
-	bsw.refTimestamps = UseTimestampsRef
+	bsw.refTimestamps = useTimestampsRef
 	bsw.timestampsReader = bsw.timestampsWriter.(writtenDataReader)
 	bsw.timestampsRefIndex.r = bsw.timestampsReader
 }
