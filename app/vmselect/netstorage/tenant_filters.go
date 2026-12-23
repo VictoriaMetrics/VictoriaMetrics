@@ -19,7 +19,7 @@ func GetTenantTokensFromFilters(ctx context.Context, qt *querytracer.Tracer, tr 
 		return nil, nil, fmt.Errorf("cannot obtain tenants: %w", err)
 	}
 
-	tenantFilters, otherFilters := splitFiltersByType(tfs)
+	tenantFilters, otherFilters := SplitFiltersByType(tfs)
 
 	tts, err := applyFiltersToTenants(tenants, tenantFilters)
 	if err != nil {
@@ -29,7 +29,8 @@ func GetTenantTokensFromFilters(ctx context.Context, qt *querytracer.Tracer, tr 
 	return tts, otherFilters, nil
 }
 
-func splitFiltersByType(tfs [][]storage.TagFilter) ([][]storage.TagFilter, [][]storage.TagFilter) {
+// SplitFiltersByType splits tfs into tenant filters and the remaining filters.
+func SplitFiltersByType(tfs [][]storage.TagFilter) ([][]storage.TagFilter, [][]storage.TagFilter) {
 	if len(tfs) == 0 {
 		return nil, tfs
 	}
@@ -59,7 +60,7 @@ func splitFiltersByType(tfs [][]storage.TagFilter) ([][]storage.TagFilter, [][]s
 
 // ApplyTenantFiltersToTagFilters applies the given tenant filters to the given tag filters.
 func ApplyTenantFiltersToTagFilters(tts []storage.TenantToken, tfs [][]storage.TagFilter) ([]storage.TenantToken, [][]storage.TagFilter) {
-	tenantFilters, otherFilters := splitFiltersByType(tfs)
+	tenantFilters, otherFilters := SplitFiltersByType(tfs)
 	if len(tenantFilters) == 0 {
 		return tts, otherFilters
 	}
