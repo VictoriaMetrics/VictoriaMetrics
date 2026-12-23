@@ -284,6 +284,8 @@ users:
 
 JWT authentication cannot be combined with other auth methods (`bearer_token`, `username`, `password`) in the same `users` config.
 
+`vmauth` sends the name of the user to the backend in the [`X-VictoriaMetrics-User` header](#user-http-header){{% available_from "#" %}}.
+
 
 #### OIDC Discovery
 
@@ -1268,7 +1270,60 @@ unauthorized_user:
   - "Server:"
 ```
 
-See also [`Host` header docs](#host-http-header).
+See also [`Host` header docs](#host-http-header) and [`X-VictoriaMetrics-User` header docs](#user-http-header).
+
+## User HTTP header
+
+`vmauth` sets the `X-VictoriaMetrics-User` HTTP header{{% available_from "#" %}} in requests to the backend.
+The header contains the name of the user who sent the request:
+
+- For [JWT](#jwt-token-auth-proxy) users, the value of the `sub` claim of the token. The `user_claim` option in the `jwt` section selects another string claim,
+  for example `email` or `preferred_username`. It accepts nested claims such as `user.login`, with the same syntax as [`match_claims`](#jwt-claim-matching).
+  If the token does not have the claim, `vmauth` uses the `name` option.
+- For all other users, the value of the `name` option.
+
+`vmauth` omits the header for authenticated users if neither is set. To see `username`, `bearer_token` and `auth_token` users in backend logs, set `name` for them.
+
+```yaml
+users:
+- jwt:
+    oidc:
+      issuer: "https://your-identity-provider.example.com"
+    user_claim: email
+  url_prefix: "http://victoria-metrics:8428/"
+```
+
+VictoriaMetrics components print the header value as the `user` field in log messages about failed HTTP requests{{% available_from "#" %}}.
+The backend needs no configuration for this:
+
+```text
+2026-12-15T08:00:00.000Z	warn	VictoriaMetrics/app/vmselect/main.go:233	remoteAddr: "127.0.0.1:51208, X-Forwarded-For: 10.0.0.1"; user: "alice@example.com"; requestURI: /api/v1/query_range; missing `query` arg
+```
+
+[Single-node VictoriaMetrics](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` also print the `user` field
+in slow query logs (`-search.logSlowQueryDuration`) and when a client cancels a queued request.
+
+`vmauth` replaces or removes the `X-VictoriaMetrics-User` header sent by the client when it authenticates the request.
+For [`unauthorized_user`](#authorization) requests, `vmauth` passes the header to the backend unchanged. This preserves the user name when one `vmauth` authenticates requests
+and another `vmauth` behind it balances the load.
+
+The user name in logs can be forged in the following cases:
+
+- A client sends a request that `vmauth` does not authenticate. This client can set any header value.
+- A client connects to the backend directly, bypassing `vmauth`. This client can set any header value.
+- The `jwt` section has `skip_verify: true`. With this option, `vmauth` does not verify the token signature, so the client can put any value into the token claim.
+
+You can remove the header from requests to the backend with the [`headers`](#modifying-http-headers) option, for example if the backend is not a VictoriaMetrics component:
+
+```yaml
+users:
+- name: "team-a"
+  username: "foo"
+  password: "bar"
+  url_prefix: "http://backend:1234/"
+  headers:
+  - "X-VictoriaMetrics-User:"
+```
 
 ## Host HTTP header
 
@@ -1524,11 +1579,12 @@ unauthorized_user:
 
 Access logs contain limited information to prevent exposing sensitive data. See an example of the printed access log below:
 ```bash
-2026-02-26T15:00:00.207Z        info    VictoriaMetrics/app/vmauth/auth_config.go:134   access_log request_host="localhost:8427" request_uri="/prometheus/api/v1/query_range?query=1&start=1772116199.897&end=1772117999.897&step=5s" status_code=200 remote_addr="127.0.0.1:63425" user_agent="Mozilla/5.0..." referer="http://localhost:8427/vmui/?" duration_ms=8 username="unauthorized"
+2026-02-26T15:00:00.207Z        info    VictoriaMetrics/app/vmauth/auth_config.go:134   access_log request_host="localhost:8427" request_uri="/prometheus/api/v1/query_range?query=1&start=1772116199.897&end=1772117999.897&step=5s" status_code=200 remote_addr="127.0.0.1:63425" user_agent="Mozilla/5.0..." referer="http://localhost:8427/vmui/?" duration_ms=8 username="unauthorized" user=""
 ```
 
 The printed log starts with `access_log` prefix and is followed with `request_host`, `request_uri`, `status_code`, `remote_addr`,
-`user_agent`, `referer`, `duration_ms` and `username` fields in [logfmt](https://brandur.org/logfmt) format. Such logs can be later
+`user_agent`, `referer`, `duration_ms`, `username` and `user`{{% available_from "#" %}} fields in [logfmt](https://brandur.org/logfmt) format.
+The `user` field contains the value of the [`X-VictoriaMetrics-User` header](#user-http-header). It is empty if the user has no name. Such logs can be later
 analyzed in [VictoriaLogs](https://docs.victoriametrics.com/victorialogs/):
 ```logsql
 access_log | extract 'access_log <access_log>' | unpack_logfmt from access_log

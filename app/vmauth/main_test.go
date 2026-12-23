@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/netutil"
 )
 
@@ -613,6 +614,163 @@ Pass-Header: abc
 User-Agent: vmauth
 X-Forwarded-For: 12.34.56.78, 42.2.3.84`
 	f(cfgStr, requestURL, backendHandler, responseExpected)
+}
+
+func TestRequestHandlerUserHeader(t *testing.T) {
+	jt := newTokenTester(t)
+
+	f := func(cfgStr string, requestHeaders map[string]string, userExpected string) {
+		t.Helper()
+
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, "user=%q", r.Header.Values("X-VictoriaMetrics-User"))
+		}))
+		defer ts.Close()
+
+		cfgStr = strings.ReplaceAll(cfgStr, "{BACKEND}", ts.URL)
+		defer setAuthConfig(t, cfgStr)()
+
+		r := httptest.NewRequest(http.MethodGet, "http://some-host.com/abc", nil)
+		for k, v := range requestHeaders {
+			r.Header.Set(k, v)
+		}
+		w := &fakeResponseWriter{}
+		if !requestHandler(w, r) {
+			t.Fatalf("unexpected false is returned from requestHandler")
+		}
+
+		response := strings.TrimSpace(strings.ReplaceAll(w.getResponse(), "\r\n", "\n"))
+		responseExpected := "statusCode=200\nuser=" + userExpected
+		if response != responseExpected {
+			t.Fatalf("unexpected response\ngot\n%s\nwant\n%s", response, responseExpected)
+		}
+	}
+
+	f(`
+unauthorized_user:
+  url_prefix: {BACKEND}/foo`, map[string]string{
+		"X-VictoriaMetrics-User": "admin",
+	}, `["admin"]`)
+
+	f(`
+users:
+- username: foo
+  password: bar
+  url_prefix: {BACKEND}/foo`, map[string]string{
+		"Authorization":          "Basic Zm9vOmJhcg==",
+		"X-VictoriaMetrics-User": "admin",
+	}, `[]`)
+
+	f(`
+users:
+- name: team-a
+  username: foo
+  password: bar
+  url_prefix: {BACKEND}/foo`, map[string]string{
+		"Authorization":          "Basic Zm9vOmJhcg==",
+		"X-VictoriaMetrics-User": "admin",
+	}, `["team-a"]`)
+
+	f(`
+users:
+- name: team-a
+  username: foo
+  password: bar
+  headers:
+  - "X-VictoriaMetrics-User:"
+  url_prefix: {BACKEND}/foo`, map[string]string{
+		"Authorization": "Basic Zm9vOmJhcg==",
+	}, `[]`)
+
+	jwtCfgStr := func(name, userClaim string) string {
+		var b strings.Builder
+		fmt.Fprintf(&b, "\nusers:\n- jwt:\n    public_keys:\n    - %q\n", jt.PublicKeyPEM)
+		if userClaim != "" {
+			fmt.Fprintf(&b, "    user_claim: %s\n", userClaim)
+		}
+		if name != "" {
+			fmt.Fprintf(&b, "  name: %s\n", name)
+		}
+		b.WriteString("  url_prefix: {BACKEND}/foo")
+		return b.String()
+	}
+	genToken := func(claims map[string]any) map[string]string {
+		claims["exp"] = time.Now().Add(10 * time.Minute).Unix()
+		claims["vm_access"] = map[string]any{}
+		return map[string]string{
+			"Authorization": "Bearer " + jt.GenToken(claims, true),
+		}
+	}
+
+	f(jwtCfgStr("", ""), genToken(map[string]any{
+		"sub":   "alice",
+		"email": "alice@example.com",
+	}), `["alice"]`)
+
+	f(jwtCfgStr("team-b", ""), genToken(map[string]any{
+		"sub": "alice",
+	}), `["alice"]`)
+
+	f(jwtCfgStr("", "email"), genToken(map[string]any{
+		"sub":   "alice",
+		"email": "alice@example.com",
+	}), `["alice@example.com"]`)
+
+	f(jwtCfgStr("", ""), genToken(map[string]any{}), `[]`)
+
+	f(jwtCfgStr("team-b", ""), genToken(map[string]any{}), `["team-b"]`)
+}
+
+func TestRequestHandlerAccessLogUser(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
+	defer ts.Close()
+
+	testOutput := &bytes.Buffer{}
+	logger.SetOutputForTests(testOutput)
+	defer logger.ResetOutputForTest()
+
+	f := func(cfgStr, authorization, logExpected string) {
+		t.Helper()
+
+		defer setAuthConfig(t, strings.ReplaceAll(cfgStr, "{BACKEND}", ts.URL))()
+
+		r := httptest.NewRequest(http.MethodGet, "http://some-host.com/abc", nil)
+		r.Header.Set("X-VictoriaMetrics-User", "admin")
+		if authorization != "" {
+			r.Header.Set("Authorization", authorization)
+		}
+		testOutput.Reset()
+		if !requestHandler(&fakeResponseWriter{}, r) {
+			t.Fatalf("unexpected false is returned from requestHandler")
+		}
+		if got := testOutput.String(); !strings.Contains(got, logExpected) {
+			t.Fatalf("unexpected access log\ngot\n%s\nwant substring\n%s", got, logExpected)
+		}
+	}
+
+	f(`
+unauthorized_user:
+  access_log: {}
+  url_prefix: {BACKEND}/foo`, "", `username="unauthorized" user="admin"`)
+
+	f(`
+unauthorized_user:
+  access_log: {}`, "", `status_code=401 remote_addr="192.0.2.1:1234" user_agent="" referer="" duration_ms=0 username="unauthorized" user="admin"`)
+
+	f(`
+users:
+- username: foo
+  password: bar
+  access_log: {}
+  url_prefix: {BACKEND}/foo`, "Basic Zm9vOmJhcg==", `username="foo" user=""`)
+
+	f(`
+users:
+- name: team-a
+  username: foo
+  password: bar
+  access_log: {}
+  url_prefix: {BACKEND}/foo`, "Basic Zm9vOmJhcg==", `username="team-a" user="team-a"`)
 }
 
 func TestJWTRequestHandler(t *testing.T) {

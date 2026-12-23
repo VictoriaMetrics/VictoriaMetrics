@@ -31,6 +31,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/flagutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs/fscore"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/httpserver"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/jwt"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/netutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/procutil"
@@ -123,7 +124,7 @@ type AccessLogFilters struct {
 	SkipStatusCodes []int `yaml:"skip_status_codes"`
 }
 
-func (ui *UserInfo) logRequest(r *http.Request, userName string, statusCode int, duration time.Duration) {
+func (ui *UserInfo) logRequest(r *http.Request, userName, user string, statusCode int, duration time.Duration) {
 	if ui == nil || ui.AccessLog == nil {
 		return
 	}
@@ -138,8 +139,8 @@ func (ui *UserInfo) logRequest(r *http.Request, userName string, statusCode int,
 	headers := getHeaders(r, ui.AccessLog.Headers)
 	remoteAddr := httpserver.GetQuotedRemoteAddr(r)
 	requestURI := httpserver.GetRequestURI(r)
-	logger.Infof("access_log request_host=%q request_uri=%q status_code=%d remote_addr=%s user_agent=%q referer=%q duration_ms=%d username=%q%s",
-		r.Host, requestURI, statusCode, remoteAddr, r.UserAgent(), r.Referer(), duration.Milliseconds(), userName, headers)
+	logger.Infof("access_log request_host=%q request_uri=%q status_code=%d remote_addr=%s user_agent=%q referer=%q duration_ms=%d username=%q user=%q%s",
+		r.Host, requestURI, statusCode, remoteAddr, r.UserAgent(), r.Referer(), duration.Milliseconds(), userName, user, headers)
 }
 
 // getHeaders extracts headers that match seek
@@ -1335,6 +1336,15 @@ func (ui *UserInfo) name() string {
 		return `jwt`
 	}
 	return ""
+}
+
+func readableUserName(ui *UserInfo, tkn *jwt.Token) string {
+	if tkn != nil {
+		if s := tkn.ClaimString(ui.JWT.userClaimKeys); s != "" {
+			return s
+		}
+	}
+	return ui.Name
 }
 
 func getAuthTokens(authToken, bearerToken, username, password string) ([]string, error) {

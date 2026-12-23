@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/) and all VictoriaMetrics components: `vmauth` sends the `name` of the authenticated user to backends in the `X-VictoriaMetrics-User` request header. VictoriaMetrics components print it as the `user` field in log messages about failed HTTP requests, slow queries and canceled requests. The `vmauth` access log has the same `user` field. For `jwt` users the header contains the token claim that the new `jwt.user_claim` option selects (`sub` by default). See the [`X-VictoriaMetrics-User` header](https://docs.victoriametrics.com/victoriametrics/vmauth/#user-http-header) section of the vmauth docs and [#11908](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11908).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
