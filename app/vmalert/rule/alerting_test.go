@@ -1149,7 +1149,7 @@ func TestAlertingRuleLimit_ResolvedAlerts(t *testing.T) {
 			ts = ts.Add(time.Minute)
 			return err
 		}
-		// a, b, c fire, then resolve and stay in memory for resolvedRetention
+		// a, b, c fire, then resolve and stay in memory for resolvedRetention, or keep firing if keepFiringFor is set
 		if err := exec(0, metricWithLabels(t, "name", "a"), metricWithLabels(t, "name", "b"), metricWithLabels(t, "name", "c")); err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
