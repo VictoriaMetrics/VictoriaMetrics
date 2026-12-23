@@ -39,6 +39,9 @@ type blockStreamReader struct {
 	// Such blocks are referred by multiple block headers. See timestampsBlockIndex for details.
 	timestampsReaderAt fs.MustReadAtCloser
 
+	// timestampsRefReader is used for decoding timestamps stored as a difference to timestamps from already read blocks.
+	timestampsRefReader timestampsRefReader
+
 	mrs []metaindexRow
 
 	// Points the current mr from mrs.
@@ -80,6 +83,7 @@ func (bsr *blockStreamReader) reset() {
 	bsr.valuesReader = nil
 	bsr.indexReader = nil
 	bsr.timestampsReaderAt = nil
+	bsr.timestampsRefReader.reset()
 
 	bsr.mrs = bsr.mrs[:0]
 	bsr.mr = nil
@@ -120,6 +124,7 @@ func (bsr *blockStreamReader) MustInitFromInmemoryPart(mp *inmemoryPart) {
 	bsr.valuesReader = mp.valuesData.NewReader()
 	bsr.indexReader = mp.indexData.NewReader()
 	bsr.timestampsReaderAt = &mp.timestampsData
+	bsr.timestampsRefReader.r = bsr.timestampsReaderAt
 
 	var err error
 	bsr.mrs, err = unmarshalMetaindexRows(bsr.mrs[:0], mp.metaindexData.NewReader())
@@ -171,6 +176,7 @@ func (bsr *blockStreamReader) MustInitFromFilePart(path string) {
 	// Do not advise random reads for it, since blocks for every time series are sorted by time.
 	// This means that their shared timestamps blocks are usually read in the order of increasing offsets, so the readahead is useful.
 	bsr.timestampsReaderAt = fs.MustOpenReaderAt(timestampsPath)
+	bsr.timestampsRefReader.r = bsr.timestampsReaderAt
 }
 
 // MustClose closes the bsr.
@@ -315,6 +321,10 @@ func (bsr *blockStreamReader) readBlock() error {
 		}
 		bsr.prevTimestampsBlockOffset = timestampsBlockOffset
 		bsr.prevTimestampsData = append(bsr.prevTimestampsData[:0], bsr.Block.timestampsData...)
+	}
+
+	if err := bsr.Block.resolveTimestampsRef(&bsr.timestampsRefReader); err != nil {
+		return fmt.Errorf("cannot read timestamps for block header at offset %d: %w", bsr.prevIndexBlockOffset(), err)
 	}
 
 	// Read values data.

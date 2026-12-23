@@ -36,6 +36,13 @@ type Block struct {
 
 	// Marshaled representation of values.
 	valuesData []byte
+
+	// resolvedTimestamps contains decoded timestamps if bh.TimestampsMarshalType equals to marshalTypeTimestampsRef,
+	// while values are still marshaled. timestampsData is empty in this case.
+	//
+	// Such timestamps cannot be decoded without reading other blocks from the same part,
+	// so they are decoded when the block is read from the part. This allows moving the block outside the part.
+	resolvedTimestamps []int64
 }
 
 // Reset resets b.
@@ -48,6 +55,7 @@ func (b *Block) Reset() {
 	b.headerData = b.headerData[:0]
 	b.timestampsData = b.timestampsData[:0]
 	b.valuesData = b.valuesData[:0]
+	b.resolvedTimestamps = b.resolvedTimestamps[:0]
 }
 
 // CopyFrom copies src to b.
@@ -60,6 +68,7 @@ func (b *Block) CopyFrom(src *Block) {
 	b.headerData = append(b.headerData[:0], src.headerData...)
 	b.timestampsData = append(b.timestampsData[:0], src.timestampsData...)
 	b.valuesData = append(b.valuesData[:0], src.valuesData...)
+	b.resolvedTimestamps = append(b.resolvedTimestamps[:0], src.resolvedTimestamps...)
 }
 
 func getBlock() *Block {
@@ -185,10 +194,73 @@ func (b *Block) rowsCount() int {
 	return len(b.values[b.nextIdx:])
 }
 
+// resolveTimestampsRef decodes b.timestampsData into b.resolvedTimestamps via rr
+// if timestamps are stored as a difference to timestamps from other blocks.
+//
+// It must be called just after reading the block from the part. b.bh.TimestampsBlockOffset must contain the block offset in the part.
+func (b *Block) resolveTimestampsRef(rr *timestampsRefReader) error {
+	if b.bh.TimestampsMarshalType != marshalTypeTimestampsRef {
+		return nil
+	}
+	var err error
+	b.resolvedTimestamps, err = rr.unmarshal(b.resolvedTimestamps[:0], b.timestampsData, b.bh.TimestampsBlockOffset, int(b.bh.RowsCount))
+	if err != nil {
+		return fmt.Errorf("cannot decode timestamps, which refer to other blocks: %w", err)
+	}
+	b.timestampsData = b.timestampsData[:0]
+
+	// Verify that the proper reference blocks were used.
+	timestamps := b.resolvedTimestamps
+	if timestamps[0] != b.bh.MinTimestamp || timestamps[len(timestamps)-1] != b.bh.MaxTimestamp {
+		return fmt.Errorf("unexpected time range after decoding timestamps, which refer to other blocks; got [%d..%d]; want [%d..%d]",
+			timestamps[0], timestamps[len(timestamps)-1], b.bh.MinTimestamp, b.bh.MaxTimestamp)
+	}
+	return nil
+}
+
+// hasResolvedTimestamps returns true if values are still marshaled, while timestamps are available at b.resolvedTimestamps.
+func (b *Block) hasResolvedTimestamps() bool {
+	return b.bh.TimestampsMarshalType == marshalTypeTimestampsRef && len(b.values) == 0
+}
+
+// marshalResolvedTimestamps converts b.resolvedTimestamps into regular marshaled timestamps, which do not depend on other blocks.
+func (b *Block) marshalResolvedTimestamps() {
+	b.timestampsData, b.bh.TimestampsMarshalType, b.bh.MinTimestamp = encoding.MarshalTimestamps(b.timestampsData[:0], b.resolvedTimestamps, b.bh.PrecisionBits)
+	b.bh.TimestampsBlockSize = uint32(len(b.timestampsData))
+	b.resolvedTimestamps = b.resolvedTimestamps[:0]
+}
+
+// marshalDataExceptTimestamps marshals the block except of timestamps. The block header points to the timestamps block tb.
+//
+// It must be used when timestamps are already available in the marshaled form.
+//
+// b mustn't be used after the call, since it doesn't contain timestamps.
+func (b *Block) marshalDataExceptTimestamps(tb *timestampsRefBlock, valuesBlockOffset uint64) ([]byte, []byte) {
+	if len(b.values) > 0 {
+		timestamps := b.timestamps[b.nextIdx:]
+		values := b.values[b.nextIdx:]
+		b.valuesData, b.bh.ValuesMarshalType, b.bh.FirstValue = encoding.MarshalValues(b.valuesData[:0], values, b.bh.PrecisionBits)
+		b.bh.ValuesBlockSize = uint32(len(b.valuesData))
+		b.bh.MinTimestamp = timestamps[0]
+		b.bh.MaxTimestamp = timestamps[len(timestamps)-1]
+		b.bh.RowsCount = uint32(len(values))
+	}
+	b.bh.ValuesBlockOffset = valuesBlockOffset
+	b.bh.TimestampsBlockOffset = tb.offset
+	b.bh.TimestampsBlockSize = tb.size
+	b.bh.TimestampsMarshalType = tb.marshalType
+	b.headerData = b.bh.Marshal(b.headerData[:0])
+	return b.headerData, b.valuesData
+}
+
 // MarshalData marshals the block into binary representation.
 func (b *Block) MarshalData(timestampsBlockOffset, valuesBlockOffset uint64) ([]byte, []byte, []byte) {
 	if len(b.values) == 0 {
 		// The data has been already marshaled.
+
+		if b.hasResolvedTimestamps() {
+			b.marshalResolvedTimestamps()
+		}
 
 		// b.valuesData and b.timestampsData may be empty for certain
 		// b.bh.*MarshalType values, so don't check them.
@@ -267,14 +339,23 @@ func (b *Block) UnmarshalData() error {
 
 	var err error
 
-	b.timestamps, err = encoding.UnmarshalTimestamps(b.timestamps[:0], b.timestampsData, b.bh.TimestampsMarshalType, b.bh.MinTimestamp, int(b.bh.RowsCount))
-	if err != nil {
-		return err
+	needsValidation := b.bh.TimestampsMarshalType.NeedsValidation()
+	if b.hasResolvedTimestamps() {
+		if len(b.resolvedTimestamps) != int(b.bh.RowsCount) {
+			return fmt.Errorf("missing timestamps, which must be read from other blocks; got %d timestamps; want %d", len(b.resolvedTimestamps), b.bh.RowsCount)
+		}
+		b.timestamps, b.resolvedTimestamps = b.resolvedTimestamps, b.timestamps[:0]
+		needsValidation = true
+	} else {
+		b.timestamps, err = encoding.UnmarshalTimestamps(b.timestamps[:0], b.timestampsData, b.bh.TimestampsMarshalType, b.bh.MinTimestamp, int(b.bh.RowsCount))
+		if err != nil {
+			return err
+		}
 	}
 	if b.bh.PrecisionBits < 64 {
 		// Recover timestamps order after lossy compression.
 		encoding.EnsureNonDecreasingSequence(b.timestamps, b.bh.MinTimestamp, b.bh.MaxTimestamp)
-	} else if b.bh.TimestampsMarshalType.NeedsValidation() {
+	} else if needsValidation {
 		// Ensure timestamps are in the range [MinTimestamp ... MaxTimestamps] and are ordered.
 		if err := checkTimestampsBounds(b.timestamps, b.bh.MinTimestamp, b.bh.MaxTimestamp); err != nil {
 			return err

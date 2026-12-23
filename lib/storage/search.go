@@ -80,6 +80,14 @@ func (br *BlockRef) MustReadBlock(dst *Block) {
 
 	dst.valuesData = bytesutil.ResizeNoCopyMayOverallocate(dst.valuesData, int(br.bh.ValuesBlockSize))
 	br.p.valuesFile.MustReadAt(dst.valuesData, int64(br.bh.ValuesBlockOffset))
+
+	if dst.bh.TimestampsMarshalType == marshalTypeTimestampsRef {
+		rr := getTimestampsRefReader(br.p.timestampsFile)
+		if err := dst.resolveTimestampsRef(rr); err != nil {
+			logger.Panicf("FATAL: cannot read block at offset %d from %q: %s", br.bh.TimestampsBlockOffset, br.p, err)
+		}
+		putTimestampsRefReader(rr)
+	}
 }
 
 // MetricBlockRef contains reference to time series block for a single metric.
@@ -116,6 +124,9 @@ func (mb *MetricBlock) CopyFrom(src *MetricBlock) {
 //
 // b.MarshalData must be called on b before calling MarshalBlock.
 func MarshalBlock(dst []byte, b *Block) []byte {
+	if b.hasResolvedTimestamps() {
+		b.marshalResolvedTimestamps()
+	}
 	dst = b.bh.Marshal(dst)
 	dst = encoding.MarshalBytes(dst, b.timestampsData)
 	dst = encoding.MarshalBytes(dst, b.valuesData)

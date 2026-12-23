@@ -1,0 +1,350 @@
+package storage
+
+import (
+	"math/rand"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/chunkedbuffer"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
+)
+
+func TestTimestampsRefMarshalUnmarshal(t *testing.T) {
+	f := func(refs [][]int64, timestamps []int64, isExactExpected bool) {
+		t.Helper()
+
+		// Write reference blocks
+		var file chunkedbuffer.Buffer
+		file.MustWrite([]byte("some garbage before the first block"))
+		var refBlocks []timestampsRefBlock
+		var refTimestamps []int64
+		for _, ref := range refs {
+			data, mt, minTimestamp := encoding.MarshalTimestamps(nil, ref, 64)
+			refBlocks = append(refBlocks, timestampsRefBlock{
+				offset:       uint64(file.Len()),
+				size:         uint32(len(data)),
+				marshalType:  mt,
+				minTimestamp: minTimestamp,
+				rowsCount:    uint32(len(ref)),
+			})
+			refTimestamps = append(refTimestamps, ref...)
+			file.MustWrite(data)
+		}
+
+		data, isExact := marshalTimestampsRef([]byte("foo"), refBlocks, refTimestamps, timestamps)
+		if string(data[:3]) != "foo" {
+			t.Fatalf("the prefix is lost")
+		}
+		data = data[3:]
+		if isExact != isExactExpected {
+			t.Fatalf("unexpected isExact; got %v; want %v", isExact, isExactExpected)
+		}
+
+		var rr timestampsRefReader
+		rr.r = &file
+		blockOffset := uint64(file.Len())
+		// Read data multiple times in order to verify the cache
+		for range 3 {
+			result, err := rr.unmarshal([]int64{1, 2}, data, blockOffset, len(timestamps))
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			if !slices.Equal(result[:2], []int64{1, 2}) {
+				t.Fatalf("the prefix is lost")
+			}
+			if !slices.Equal(result[2:], timestamps) {
+				t.Fatalf("unexpected timestamps\ngot\n%d\nwant\n%d", result[2:], timestamps)
+			}
+		}
+
+		// Truncated data must return an error instead of panic
+		for i := range min(len(data), 100) {
+			if _, err := rr.unmarshal(nil, data[:i], blockOffset, len(timestamps)); err == nil {
+				t.Fatalf("expecting non-nil error for data truncated to %d bytes", i)
+			}
+		}
+		// The reference block cannot be located after the encoded block
+		if _, err := rr.unmarshal(nil, data, refBlocks[len(refBlocks)-1].offset, len(timestamps)); err == nil && refBlocks[len(refBlocks)-1].size > 0 {
+			t.Fatalf("expecting non-nil error for the reference block located after the encoded block")
+		}
+	}
+
+	ref := []int64{1000, 1995, 3007, 4001, 4998, 6003}
+
+	// Identical timestamps
+	f([][]int64{ref}, ref, true)
+	f([][]int64{ref[:3], ref[3:]}, ref, true)
+
+	// A subset of timestamps
+	f([][]int64{ref}, ref[1:], false)
+	f([][]int64{ref}, ref[:5], false)
+	f([][]int64{ref}, ref[2:3], false)
+
+	// Small differences, constant offset, missing samples and duplicate samples
+	f([][]int64{ref}, []int64{1000, 1995, 3008, 4001, 4998, 6003}, false)
+	f([][]int64{ref}, []int64{1003, 1998, 3010, 4004, 5001, 6006}, false)
+	f([][]int64{ref}, []int64{1000, 3007, 6003}, false)
+	f([][]int64{ref}, []int64{1000, 1000, 1995, 1996, 3007, 3007, 3007}, false)
+	f([][]int64{{1, 1, 5, 5, 9, 9, 9, 9}}, []int64{1, 1, 5, 5, 9, 9}, false)
+	f([][]int64{{1, 1, 5, 5, 9, 9}}, []int64{1, 1, 5, 5, 9, 9}, true)
+
+	// Timestamps outside the reference
+	f([][]int64{ref}, []int64{1, 2, 3}, false)
+	f([][]int64{ref}, []int64{1, 10000, 1e15}, false)
+	f([][]int64{{5}}, []int64{1, 5, 6}, false)
+
+	// Random timestamps
+	rng := rand.New(rand.NewSource(1))
+	for range 300 {
+		refs := make([][]int64, 1+rng.Intn(maxTimestampsRefBlocks))
+		ts := int64(1e12)
+		var timestamps []int64
+		for i := range refs {
+			for range 1 + rng.Intn(2000) {
+				ts += int64(rng.ExpFloat64() * 1000)
+				refs[i] = append(refs[i], ts)
+				for rng.Intn(10) > 1 {
+					timestamps = append(timestamps, ts+rng.Int63n(100)-50)
+				}
+			}
+		}
+		if len(timestamps) == 0 {
+			continue
+		}
+		slices.Sort(timestamps)
+		f(refs, timestamps, false)
+	}
+}
+
+func TestTimestampsRefBlockStream(t *testing.T) {
+	defer func() {
+		SetShareTimestampsBlocks(false)
+		UseTimestampsRef = false
+		encoding.TrySmallerDelta = false
+		encoding.UseBytePlanes = false
+	}()
+
+	// Generate time series with similar timestamps
+	rng := rand.New(rand.NewSource(1))
+	var timestamps []int64
+	ts := int64(1e12)
+	for range 3 * maxRowsPerBlock {
+		ts += 1000 + rng.Int63n(100)
+		timestamps = append(timestamps, ts)
+	}
+	var rows []rawRow
+	addSeries := func(metricID uint64, timestamps []int64) {
+		for _, timestamp := range timestamps {
+			rows = append(rows, rawRow{
+				TSID:          TSID{MetricID: metricID},
+				Timestamp:     timestamp,
+				Value:         float64(rng.Intn(1000)),
+				PrecisionBits: 64,
+			})
+		}
+	}
+	addSeries(1, timestamps)
+	addSeries(2, timestamps) // Identical timestamps
+	var a, b, c []int64
+	for _, timestamp := range timestamps {
+		a = append(a, timestamp+rng.Int63n(2))
+		if rng.Intn(100) > 0 {
+			b = append(b, timestamp+7)
+		}
+		c = append(c, timestamp, timestamp)
+	}
+	addSeries(3, a)            // Small difference
+	addSeries(4, b)            // Constant offset and missing samples
+	addSeries(5, c)            // Duplicate samples
+	addSeries(6, a)            // Identical to the series, which is stored as a reference
+	addSeries(7, a[1000:1010]) // Small number of samples
+	addSeries(8, a[1000:1001])
+	addSeries(9, a[5000:])
+
+	var sizes [16]uint64
+	for i := range sizes {
+		SetShareTimestampsBlocks(i&1 != 0)
+		encoding.TrySmallerDelta = i&2 != 0
+		encoding.UseBytePlanes = i&4 != 0
+		UseTimestampsRef = i&8 != 0
+
+		var mp inmemoryPart
+		mp.InitFromRows(rows)
+		path1 := filepath.Join(t.TempDir(), "part1")
+		var bsr blockStreamReader
+		bsr.MustInitFromInmemoryPart(&mp)
+		testMergeToFilePart(t, path1, &bsr)
+		testCheckRowsInFilePart(t, path1, rows)
+
+		// References must be properly updated during the subsequent merge
+		path2 := filepath.Join(t.TempDir(), "part2")
+		bsr.MustInitFromFilePart(path1)
+		testMergeToFilePart(t, path2, &bsr)
+		testCheckRowsInFilePart(t, path2, rows)
+		sizes[i] = fs.MustFileSize(filepath.Join(path2, timestampsFilename))
+
+		// The merge must work after disabling all the optimizations. The result mustn't contain references.
+		SetShareTimestampsBlocks(false)
+		UseTimestampsRef = false
+		path3 := filepath.Join(t.TempDir(), "part3")
+		bsr.MustInitFromFilePart(path2)
+		testMergeToFilePart(t, path3, &bsr)
+		testCheckRowsInFilePart(t, path3, rows)
+		bsr.MustInitFromFilePart(path3)
+		for bsr.NextBlock() {
+			if bsr.Block.bh.TimestampsMarshalType == marshalTypeTimestampsRef {
+				t.Fatalf("unexpected reference in the part created with disabled references")
+			}
+		}
+		if err := bsr.Error(); err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		bsr.MustClose()
+
+		testCheckRowsViaQuery(t, path2, rows)
+	}
+	for i, size := range sizes[8:] {
+		if 3*size > sizes[i] {
+			t.Fatalf("too big timestamps for combination %d; got %d bytes; want at least 3x less than %d bytes", 8+i, size, sizes[i])
+		}
+	}
+}
+
+func TestTimestampsRefSimilarSeries(t *testing.T) {
+	SetShareTimestampsBlocks(true)
+	UseTimestampsRef = true
+	defer func() {
+		SetShareTimestampsBlocks(false)
+		UseTimestampsRef = false
+	}()
+
+	// f generates 2 metrics for the given number of devices. Every device has unique timestamps for the first metric.
+	// Timestamps for the second metric are generated from the timestamps for the first metric via getTimestamp.
+	f := func(name string, devices, rowsPerSeries int, maxRatio float64, getTimestamp func(rng *rand.Rand, i int, timestamp int64) int64) {
+		t.Helper()
+
+		rng := rand.New(rand.NewSource(1))
+		var rows []rawRow
+		timestamps := make([][]int64, devices)
+		for metric := range 2 {
+			for device := range devices {
+				if metric == 0 {
+					ts := int64(1e12)
+					for range rowsPerSeries {
+						ts += 5000 + rng.Int63n(3000)
+						timestamps[device] = append(timestamps[device], ts)
+					}
+				} else {
+					for i, ts := range timestamps[device] {
+						timestamps[device][i] = getTimestamp(rng, i, ts)
+					}
+					slices.Sort(timestamps[device])
+				}
+				for _, ts := range timestamps[device] {
+					rows = append(rows, rawRow{
+						TSID: TSID{
+							MetricGroupID: uint64(metric + 1),
+							InstanceID:    uint32(device + 1),
+							MetricID:      uint64(metric*devices + device + 1),
+						},
+						Timestamp:     ts,
+						PrecisionBits: 64,
+					})
+				}
+			}
+		}
+		var mp inmemoryPart
+		mp.InitFromRows(rows)
+		path := filepath.Join(t.TempDir(), "part")
+		var bsr blockStreamReader
+		bsr.MustInitFromInmemoryPart(&mp)
+		testMergeToFilePart(t, path, &bsr)
+		testCheckRowsInFilePart(t, path, rows)
+		testCheckRowsViaQuery(t, path, rows)
+
+		size := fs.MustFileSize(filepath.Join(path, timestampsFilename))
+		UseTimestampsRef = false
+		path = filepath.Join(t.TempDir(), "part")
+		bsr.MustInitFromInmemoryPart(&mp)
+		testMergeToFilePart(t, path, &bsr)
+		UseTimestampsRef = true
+		sizeOrig := fs.MustFileSize(filepath.Join(path, timestampsFilename))
+		if ratio := float64(size) / float64(sizeOrig); ratio > maxRatio {
+			t.Fatalf("%s: too big timestamps; got %d bytes; want up to %.2f of %d bytes; ratio: %.2f", name, size, maxRatio, sizeOrig, ratio)
+		}
+	}
+
+	f("a few milliseconds back or forth", 1, 20000, 0.8, func(rng *rand.Rand, _ int, ts int64) int64 {
+		return ts + rng.Int63n(7) - 3
+	})
+	f("many devices", 200, 2000, 0.8, func(rng *rand.Rand, _ int, ts int64) int64 {
+		return ts + rng.Int63n(3)
+	})
+	f("constant offset with noise", 1, 20000, 0.8, func(rng *rand.Rand, _ int, ts int64) int64 {
+		return ts + 700 + rng.Int63n(4)
+	})
+	offset := int64(0)
+	f("random walk", 1, 20000, 0.8, func(rng *rand.Rand, _ int, ts int64) int64 {
+		offset += rng.Int63n(3) - 1
+		return ts + offset
+	})
+	f("unrelated timestamps", 1, 20000, 1.001, func(rng *rand.Rand, i int, _ int64) int64 {
+		return 1e12 + int64(i)*6500 + rng.Int63n(20000)
+	})
+}
+
+func testCheckRowsViaQuery(t *testing.T, path string, rows []rawRow) {
+	t.Helper()
+
+	p := mustOpenFilePart(path)
+	defer p.MustClose()
+	var tsids []TSID
+	for i := range rows {
+		if n := len(tsids); n == 0 || tsids[n-1] != rows[i].TSID {
+			tsids = append(tsids, rows[i].TSID)
+		}
+	}
+	var ps partSearch
+	ps.Init(p, tsids, TimeRange{MinTimestamp: 0, MaxTimestamp: 1e15})
+	var b, portable, regular Block
+	for ps.NextBlock() {
+		ps.BlockRef.MustReadBlock(&b)
+
+		// Verify that the block can be sent to other nodes.
+		_, err := portable.UnmarshalPortable(b.MarshalPortable(nil))
+		if err != nil {
+			t.Fatalf("cannot unmarshal portable block: %s", err)
+		}
+		ps.BlockRef.MustReadBlock(&b)
+		regular.Reset()
+		if _, err := UnmarshalBlock(&regular, MarshalBlock(nil, &b)); err != nil {
+			t.Fatalf("cannot unmarshal block: %s", err)
+		}
+		if err := regular.UnmarshalData(); err != nil {
+			t.Fatalf("cannot unmarshal block data: %s", err)
+		}
+
+		ps.BlockRef.MustReadBlock(&b)
+		if err := b.UnmarshalData(); err != nil {
+			t.Fatalf("cannot unmarshal block data: %s", err)
+		}
+		if !slices.Equal(b.timestamps, portable.timestamps) || !slices.Equal(b.timestamps, regular.timestamps) {
+			t.Fatalf("unexpected timestamps in the transferred block")
+		}
+		for i, timestamp := range b.timestamps {
+			r := &rows[i]
+			if b.bh.TSID != r.TSID || timestamp != r.Timestamp {
+				t.Fatalf("unexpected row; got (%d, %d); want (%d, %d)", b.bh.TSID.MetricID, timestamp, r.TSID.MetricID, r.Timestamp)
+			}
+		}
+		rows = rows[len(b.timestamps):]
+	}
+	if err := ps.Error(); err != nil {
+		t.Fatalf("unexpected search error: %s", err)
+	}
+	if len(rows) > 0 {
+		t.Fatalf("missing %d rows", len(rows))
+	}
+}

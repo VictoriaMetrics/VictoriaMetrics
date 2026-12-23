@@ -1,0 +1,509 @@
+package storage
+
+import (
+	"fmt"
+	"math/bits"
+	"slices"
+	"sync"
+
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/slicesutil"
+)
+
+// This file contains encoding and decoding for timestamps, which are stored as a difference to timestamps of another time series.
+//
+// Time series collected from the same target frequently have almost identical timestamps:
+//
+//	reference: 1000 1995 3007 4001 4998
+//	series A:  1000 1995 3008 4001 4998  (one timestamp differs by a millisecond)
+//	series B:  1003 1998      4004 5001  (other offset and a missing sample)
+//
+// The jitter in such timestamps looks like a random noise, so it cannot be compressed well inside a single time series.
+// But it can be almost completely eliminated by referring to the time series with similar jitter.
+//
+// Every timestamp is matched to the nearest timestamp in the reference. Then the following data is stored per every timestamp:
+//
+//   - step - how many reference timestamps are skipped since the previous match. It is zero in most cases.
+//     It is positive if the series misses some samples, and it is negative if the series contains additional samples.
+//   - diff - the difference between the timestamp and the matched reference timestamp.
+//
+// The encoding is lossless, since the original timestamp is restored as the sum of the reference timestamp and the diff.
+//
+// The reference consists of regular timestamps blocks located in the same part before the encoded block.
+// The reference blocks cannot refer to other blocks. This limits the number of blocks to read per every encoded block.
+
+// maxTimestampsRefBlocks is the maximum number of reference blocks per encoded block.
+//
+// Blocks in the referred series may be not aligned with the encoded block, so usually it needs two reference blocks.
+// More blocks may be needed if the referred series contains more samples than the encoded series.
+const maxTimestampsRefBlocks = 4
+
+// timestampsRefBlock describes the location and the encoding of a regular timestamps block in timestamps.bin.
+type timestampsRefBlock struct {
+	offset       uint64
+	size         uint32
+	marshalType  encoding.MarshalType
+	minTimestamp int64
+	rowsCount    uint32
+}
+
+func (rb *timestampsRefBlock) marshal(dst []byte) []byte {
+	dst = encoding.MarshalVarUint64(dst, rb.offset)
+	dst = encoding.MarshalVarUint64(dst, uint64(rb.size))
+	dst = append(dst, byte(rb.marshalType))
+	dst = encoding.MarshalVarInt64(dst, rb.minTimestamp)
+	dst = encoding.MarshalVarUint64(dst, uint64(rb.rowsCount))
+	return dst
+}
+
+// unmarshal unmarshals rb from src and returns the tail left after that.
+//
+// maxOffset is the offset of the block, which refers to rb. It is used for protecting from invalid references.
+func (rb *timestampsRefBlock) unmarshal(src []byte, maxOffset uint64) ([]byte, error) {
+	offset, n := encoding.UnmarshalVarUint64(src)
+	if n <= 0 {
+		return src, fmt.Errorf("cannot unmarshal offset")
+	}
+	src = src[n:]
+	size, n := encoding.UnmarshalVarUint64(src)
+	if n <= 0 {
+		return src, fmt.Errorf("cannot unmarshal size")
+	}
+	src = src[n:]
+	if len(src) == 0 {
+		return src, fmt.Errorf("cannot unmarshal marshalType")
+	}
+	mt := encoding.MarshalType(src[0])
+	src = src[1:]
+	minTimestamp, n := encoding.UnmarshalVarInt64(src)
+	if n <= 0 {
+		return src, fmt.Errorf("cannot unmarshal minTimestamp")
+	}
+	src = src[n:]
+	rowsCount, n := encoding.UnmarshalVarUint64(src)
+	if n <= 0 {
+		return src, fmt.Errorf("cannot unmarshal rowsCount")
+	}
+	src = src[n:]
+
+	if size > 2*maxBlockSize {
+		return src, fmt.Errorf("too big size: %d bytes; it cannot exceed %d bytes", size, 2*maxBlockSize)
+	}
+	if offset > maxOffset || size > maxOffset-offset {
+		return src, fmt.Errorf("the reference block at offset %d with size %d must be located before the offset %d", offset, size, maxOffset)
+	}
+	if rowsCount == 0 || rowsCount > 2*maxRowsPerBlock {
+		return src, fmt.Errorf("unexpected rowsCount: %d; it must be in the range [1..%d]", rowsCount, 2*maxRowsPerBlock)
+	}
+	if mt == marshalTypeTimestampsRef {
+		return src, fmt.Errorf("the reference block cannot refer to other blocks")
+	}
+	if err := encoding.CheckMarshalType(mt); err != nil {
+		return src, err
+	}
+
+	rb.offset = offset
+	rb.size = uint32(size)
+	rb.marshalType = mt
+	rb.minTimestamp = minTimestamp
+	rb.rowsCount = uint32(rowsCount)
+	return src, nil
+}
+
+// marshalTypeTimestampsRef is the marshal type for timestamps encoded with marshalTimestampsRef.
+//
+// It isn't defined in lib/encoding, since such timestamps cannot be decoded without reading other blocks.
+const marshalTypeTimestampsRef = encoding.MarshalType(65)
+
+// marshalTimestampsRef appends timestamps encoded as a difference to refTimestamps to dst.
+//
+// refTimestamps must contain concatenated timestamps from refBlocks. Both timestamps and refTimestamps must be sorted.
+//
+// The function returns isExact=true if timestamps are identical to refTimestamps.
+//
+// The encoded data has the following format:
+//
+//	varuint(len(refBlocks)) refBlocks varuint(startIdx) byte(flags) varint(typicalDiff) zstd(varints(steps) varints(diffs))
+func marshalTimestampsRef(dst []byte, refBlocks []timestampsRefBlock, refTimestamps, timestamps []int64) (result []byte, isExact bool) {
+	n := len(timestamps)
+	is := encoding.GetInt64s(2 * n)
+	steps := is.A[:n]
+	diffs := is.A[n:]
+
+	// Match every timestamp to the nearest reference timestamp.
+	//
+	// startIdx is the index for the first match. steps[0] is always zero.
+	startIdx := 0
+	for startIdx+1 < len(refTimestamps) && absDiff(refTimestamps[startIdx+1], timestamps[0]) < absDiff(refTimestamps[startIdx], timestamps[0]) {
+		startIdx++
+	}
+	idx := startIdx
+	steps[0] = 0
+	diffs[0] = timestamps[0] - refTimestamps[idx]
+	hasSteps := false
+	hasDiffs := diffs[0] != 0
+	for i := 1; i < n; i++ {
+		ts := timestamps[i]
+		// Prefer the next reference timestamp over the current one if both have the same distance to ts.
+		// This gives zero step when both series contain duplicate timestamps.
+		next := idx
+		if idx+1 < len(refTimestamps) && absDiff(refTimestamps[idx+1], ts) <= absDiff(refTimestamps[idx], ts) {
+			next = idx + 1
+			for next+1 < len(refTimestamps) && absDiff(refTimestamps[next+1], ts) < absDiff(refTimestamps[next], ts) {
+				next++
+			}
+		}
+		step := int64(next - idx - 1)
+		diff := ts - refTimestamps[next]
+		steps[i] = step
+		diffs[i] = diff
+		hasSteps = hasSteps || step != 0
+		hasDiffs = hasDiffs || diff != 0
+		idx = next
+	}
+	// The difference may slowly change over time if series use different clocks.
+	// It is better to store changes of the difference in this case. Choose the variant with the smaller estimated size.
+	//
+	// Otherwise it is better to subtract the typical difference, since series frequently have constant offset between timestamps.
+	typicalDiff := getTypicalDiff(diffs)
+	diffsBits, changesBits := 0, 0
+	prevDiff := typicalDiff
+	for _, diff := range diffs {
+		diffsBits += bits.Len64(uint64(absDiff(diff, typicalDiff)))
+		changesBits += bits.Len64(uint64(absDiff(diff, prevDiff)))
+		prevDiff = diff
+	}
+	flags := byte(0)
+	if changesBits < diffsBits {
+		flags |= timestampsRefFlagDiffChanges
+		prevDiff = typicalDiff
+		for i, diff := range diffs {
+			diffs[i] = diff - prevDiff
+			prevDiff = diff
+		}
+	} else {
+		for i := range diffs {
+			diffs[i] -= typicalDiff
+		}
+	}
+
+	isExact = !hasSteps && !hasDiffs && startIdx == 0 && n == len(refTimestamps)
+
+	dst = encoding.MarshalVarUint64(dst, uint64(len(refBlocks)))
+	for i := range refBlocks {
+		dst = refBlocks[i].marshal(dst)
+	}
+	dst = encoding.MarshalVarUint64(dst, uint64(startIdx))
+	bb := refBufPool.Get()
+	bb.B = bb.B[:0]
+	if hasSteps {
+		// Do not store steps in the common case when all of them are zero.
+		flags |= timestampsRefFlagSteps
+		bb.B = encoding.MarshalVarInt64s(bb.B, steps)
+	}
+	dst = append(dst, flags)
+	dst = encoding.MarshalVarInt64(dst, typicalDiff)
+	bb.B = encoding.MarshalVarInt64s(bb.B, diffs)
+	dst = encoding.CompressZSTDLevel(dst, bb.B, timestampsRefCompressLevel)
+	refBufPool.Put(bb)
+	encoding.PutInt64s(is)
+
+	return dst, isExact
+}
+
+// getTypicalDiff returns the approximate median for diffs. It checks only a few evenly distributed diffs in order to save CPU time.
+func getTypicalDiff(diffs []int64) int64 {
+	var buf [63]int64
+	samples := buf[:min(len(diffs), len(buf))]
+	for i := range samples {
+		samples[i] = diffs[i*len(diffs)/len(samples)]
+	}
+	slices.Sort(samples)
+	return samples[len(samples)/2]
+}
+
+const (
+	// timestampsRefFlagSteps is set if the block contains steps. Otherwise all the steps are zero.
+	timestampsRefFlagSteps = 1
+
+	// timestampsRefFlagDiffChanges is set if the block contains changes between adjacent diffs instead of diffs.
+	timestampsRefFlagDiffChanges = 2
+)
+
+// timestampsRefCompressLevel is the compression level for steps and diffs.
+//
+// They consist mostly of repeated values and small noise, so higher levels need more CPU time without noticeable disk space savings.
+const timestampsRefCompressLevel = 1
+
+var refBufPool bytesutil.ByteBufferPool
+
+func absDiff(a, b int64) int64 {
+	if a > b {
+		return a - b
+	}
+	return b - a
+}
+
+// timestampsRefReader decodes timestamps encoded with marshalTimestampsRef.
+//
+// It keeps recently decoded reference blocks, so they do not need to be read and decoded multiple times during the sequential read.
+//
+// timestampsRefReader cannot be used from concurrently running goroutines.
+type timestampsRefReader struct {
+	// r is used for reading reference blocks
+	r fs.MustReadAtCloser
+
+	// cache contains recently decoded reference blocks from r.
+	cache timestampsRefCache
+
+	refBlocks     []timestampsRefBlock
+	refTimestamps []int64
+	buf           []byte
+}
+
+// reset drops all the references to the underlying file, including the cached blocks.
+func (rr *timestampsRefReader) reset() {
+	rr.r = nil
+	rr.cache.reset()
+	rr.refBlocks = rr.refBlocks[:0]
+	rr.refTimestamps = rr.refTimestamps[:0]
+}
+
+func getTimestampsRefReader(r fs.MustReadAtCloser) *timestampsRefReader {
+	v := timestampsRefReaderPool.Get()
+	if v == nil {
+		v = &timestampsRefReader{}
+	}
+	rr := v.(*timestampsRefReader)
+	rr.r = r
+	return rr
+}
+
+func putTimestampsRefReader(rr *timestampsRefReader) {
+	rr.reset()
+	timestampsRefReaderPool.Put(rr)
+}
+
+var timestampsRefReaderPool sync.Pool
+
+// unmarshal decodes rowsCount timestamps from src and appends them to dst.
+//
+// blockOffset must contain the offset for src in the file.
+func (rr *timestampsRefReader) unmarshal(dst []int64, src []byte, blockOffset uint64, rowsCount int) ([]int64, error) {
+	refBlocksCount, n := encoding.UnmarshalVarUint64(src)
+	if n <= 0 {
+		return dst, fmt.Errorf("cannot unmarshal the number of reference blocks")
+	}
+	src = src[n:]
+	if refBlocksCount == 0 || refBlocksCount > maxTimestampsRefBlocks {
+		return dst, fmt.Errorf("unexpected number of reference blocks: %d; it must be in the range [1..%d]", refBlocksCount, maxTimestampsRefBlocks)
+	}
+	rr.refBlocks = slicesutil.SetLength(rr.refBlocks, int(refBlocksCount))
+	for i := range rr.refBlocks {
+		tail, err := rr.refBlocks[i].unmarshal(src, blockOffset)
+		if err != nil {
+			return dst, fmt.Errorf("cannot unmarshal reference block %d: %w", i, err)
+		}
+		src = tail
+	}
+	startIdx, n := encoding.UnmarshalVarUint64(src)
+	if n <= 0 {
+		return dst, fmt.Errorf("cannot unmarshal startIdx")
+	}
+	src = src[n:]
+	if len(src) == 0 {
+		return dst, fmt.Errorf("missing flags")
+	}
+	flags := src[0]
+	if flags > timestampsRefFlagSteps|timestampsRefFlagDiffChanges {
+		return dst, fmt.Errorf("unexpected flags: %d", flags)
+	}
+	hasSteps := flags&timestampsRefFlagSteps != 0
+	src = src[1:]
+	typicalDiff, n := encoding.UnmarshalVarInt64(src)
+	if n <= 0 {
+		return dst, fmt.Errorf("cannot unmarshal typicalDiff")
+	}
+	src = src[n:]
+
+	// Read reference timestamps.
+	refTimestamps, err := rr.readRefTimestamps()
+	if err != nil {
+		return dst, err
+	}
+	if startIdx >= uint64(len(refTimestamps)) {
+		return dst, fmt.Errorf("too big startIdx=%d; it must be smaller than %d", startIdx, len(refTimestamps))
+	}
+
+	// Read steps and diffs.
+	rr.buf, err = encoding.DecompressZSTDLimited(rr.buf[:0], src, maxTimestampsRefDataSize)
+	if err != nil {
+		return dst, fmt.Errorf("cannot decompress steps and diffs: %w", err)
+	}
+	is := encoding.GetInt64s(2 * rowsCount)
+	defer encoding.PutInt64s(is)
+	steps := is.A[:rowsCount]
+	diffs := is.A[rowsCount:]
+	tail := rr.buf
+	if hasSteps {
+		tail, err = encoding.UnmarshalVarInt64s(steps, tail)
+		if err != nil {
+			return dst, fmt.Errorf("cannot unmarshal steps: %w", err)
+		}
+	}
+	tail, err = encoding.UnmarshalVarInt64s(diffs, tail)
+	if err != nil {
+		return dst, fmt.Errorf("cannot unmarshal diffs: %w", err)
+	}
+	if len(tail) > 0 {
+		return dst, fmt.Errorf("unexpected tail left after unmarshaling diffs; len(tail)=%d", len(tail))
+	}
+
+	if flags&timestampsRefFlagDiffChanges != 0 {
+		diff := typicalDiff
+		for i := range diffs {
+			diff += diffs[i]
+			diffs[i] = diff
+		}
+	} else if typicalDiff != 0 {
+		for i := range diffs {
+			diffs[i] += typicalDiff
+		}
+	}
+
+	dstLen := len(dst)
+	dst = slicesutil.SetLength(dst, dstLen+rowsCount)
+	result := dst[dstLen:]
+	if !hasSteps {
+		// Fast path - reference timestamps are used one by one.
+		refs := refTimestamps[startIdx:]
+		if len(refs) < rowsCount {
+			return dst[:dstLen], fmt.Errorf("not enough reference timestamps; got %d; want at least %d", len(refs), rowsCount)
+		}
+		refs = refs[:rowsCount]
+		for i, diff := range diffs {
+			result[i] = refs[i] + diff
+		}
+		return dst, nil
+	}
+	idx := int64(startIdx) - 1
+	for i, diff := range diffs {
+		idx += steps[i] + 1
+		if uint64(idx) >= uint64(len(refTimestamps)) {
+			return dst[:dstLen], fmt.Errorf("the index of the reference timestamp is out of range; got %d; want [0..%d)", idx, len(refTimestamps))
+		}
+		result[i] = refTimestamps[idx] + diff
+	}
+	return dst, nil
+}
+
+// maxTimestampsRefDataSize is the maximum size of decompressed steps and diffs per block.
+//
+// It cannot be smaller than the maximum zstd window size - see lib/encoding for details.
+const maxTimestampsRefDataSize = 8 << 20
+
+// readRefTimestamps returns concatenated timestamps from rr.refBlocks. The returned timestamps are valid until the next call.
+func (rr *timestampsRefReader) readRefTimestamps() ([]int64, error) {
+	if len(rr.refBlocks) == 1 {
+		// Fast path - avoid copying timestamps.
+		return rr.getRefBlock(&rr.refBlocks[0])
+	}
+	rr.refTimestamps = rr.refTimestamps[:0]
+	for i := range rr.refBlocks {
+		timestamps, err := rr.getRefBlock(&rr.refBlocks[i])
+		if err != nil {
+			return nil, err
+		}
+		rr.refTimestamps = append(rr.refTimestamps, timestamps...)
+	}
+	return rr.refTimestamps, nil
+}
+
+func (rr *timestampsRefReader) getRefBlock(rb *timestampsRefBlock) ([]int64, error) {
+	if timestamps := rr.cache.get(rb); timestamps != nil {
+		return timestamps, nil
+	}
+	rr.buf = bytesutil.ResizeNoCopyMayOverallocate(rr.buf, int(rb.size))
+	rr.r.MustReadAt(rr.buf, int64(rb.offset))
+	return rr.cache.add(rb, rr.buf, timestampsRefReaderCacheSize)
+}
+
+// timestampsRefCache is a cache for recently decoded reference blocks.
+type timestampsRefCache struct {
+	entries []timestampsRefCacheEntry
+
+	// useCounter is incremented on every access to the cache. It is used for dropping the least recently used entries.
+	useCounter uint64
+}
+
+// timestampsRefReaderCacheSize is the maximum number of blocks in the cache held by timestampsRefReader.
+//
+// It must be bigger than maxTimestampsRefBlocks, so all the reference blocks for a single encoded block fit the cache.
+// Every block needs up to 64KiB of memory.
+const timestampsRefReaderCacheSize = 2 * maxTimestampsRefBlocks
+
+type timestampsRefCacheEntry struct {
+	// rb is the block the timestamps belong to.
+	//
+	// It isn't enough to compare block offsets, since blocks with identical marshaled contents are stored only once,
+	// while their timestamps depend also on the first timestamp and on the marshal type. See timestampsBlockIndex.
+	rb timestampsRefBlock
+
+	// timestamps contains decoded timestamps for rb. It is empty if the entry isn't used.
+	timestamps []int64
+
+	// lastUse is the value of timestampsRefCache.useCounter during the last access to the entry.
+	lastUse uint64
+}
+
+func (rc *timestampsRefCache) reset() {
+	for i := range rc.entries {
+		e := &rc.entries[i]
+		e.timestamps = e.timestamps[:0]
+		e.lastUse = 0
+	}
+	rc.useCounter = 0
+}
+
+// get returns timestamps for the given rb. It returns nil if the block is missing in the cache.
+func (rc *timestampsRefCache) get(rb *timestampsRefBlock) []int64 {
+	for i := range rc.entries {
+		e := &rc.entries[i]
+		if e.rb == *rb && len(e.timestamps) > 0 {
+			rc.useCounter++
+			e.lastUse = rc.useCounter
+			return e.timestamps
+		}
+	}
+	return nil
+}
+
+// add decodes data for the given rb, stores the result in the cache and returns it.
+//
+// The least recently used block is dropped from the cache if it already contains maxEntries blocks.
+func (rc *timestampsRefCache) add(rb *timestampsRefBlock, data []byte, maxEntries int) ([]int64, error) {
+	var e *timestampsRefCacheEntry
+	if len(rc.entries) < maxEntries {
+		rc.entries = append(rc.entries, timestampsRefCacheEntry{})
+		e = &rc.entries[len(rc.entries)-1]
+	} else {
+		e = &rc.entries[0]
+		for i := range rc.entries {
+			if rc.entries[i].lastUse < e.lastUse {
+				e = &rc.entries[i]
+			}
+		}
+	}
+	timestamps, err := encoding.UnmarshalTimestamps(e.timestamps[:0], data, rb.marshalType, rb.minTimestamp, int(rb.rowsCount))
+	if err != nil {
+		e.timestamps = e.timestamps[:0]
+		return nil, fmt.Errorf("cannot unmarshal reference block at offset %d: %w", rb.offset, err)
+	}
+	rc.useCounter++
+	e.rb = *rb
+	e.timestamps = timestamps
+	e.lastUse = rc.useCounter
+	return timestamps, nil
+}
