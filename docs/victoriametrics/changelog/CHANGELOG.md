@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/): write the same timestamp for the same scrape from all the vmagent replicas when `scrape_align_interval` or `scrape_offset` is set. Previously, replicas could write timestamps a few milliseconds apart, so [deduplication](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#deduplication) could keep `up=0` from a replica that failed to scrape the target instead of `up=1` from a replica that scraped it. See [#11963](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11963).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

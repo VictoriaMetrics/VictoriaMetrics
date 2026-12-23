@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/auth"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/chunkedbuffer"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prommetadata"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/promrelabel"
@@ -1210,4 +1212,110 @@ func TestFloatLabelValueNormalizer(t *testing.T) {
 	f("NaN", "NaN")
 	f("", "")
 	f("foo", "foo")
+}
+
+func TestGetAlignedScrapeSleep(t *testing.T) {
+	f := func(nowNano uint64, scrapeInterval, scrapeAlignInterval, scrapeOffset time.Duration, sleepExpected uint64, timestampExpected int64) {
+		t.Helper()
+		sleep, timestamp := getAlignedScrapeSleep(nowNano, scrapeInterval, scrapeAlignInterval, scrapeOffset)
+		if sleep != sleepExpected {
+			t.Fatalf("unexpected sleep; got %d; want %d", sleep, sleepExpected)
+		}
+		if timestamp != timestampExpected {
+			t.Fatalf("unexpected timestamp; got %d; want %d", timestamp, timestampExpected)
+		}
+	}
+
+	// scrape_align_interval
+	f(1700000003_123456789, 10*time.Second, 10*time.Second, 0, 6_876543211, 1700000010_000)
+
+	// vmagent replicas, which wake up 1.5ms apart, get the same timestamp
+	f(1700000003_124956789, 10*time.Second, 10*time.Second, 0, 6_875043211, 1700000010_000)
+
+	// scrape_offset
+	f(1700000003_123456789, 10*time.Second, 10*time.Second, 2*time.Second, 8_876543211, 1700000012_000)
+	f(1700000011_000000000, 10*time.Second, 10*time.Second, 2*time.Second, 1_000000000, 1700000012_000)
+
+	// scrape_offset bigger than scrape_interval
+	f(1700000003_123456789, 10*time.Second, 10*time.Second, 12*time.Second, 8_876543211, 1700000012_000)
+
+	// scrape_align_interval bigger than scrape_interval
+	f(1700000003_123456789, 10*time.Second, 60*time.Second, 0, 6_876543211, 1700000010_000)
+
+	// the scrape is due right now
+	f(1700000010_000000000, 10*time.Second, 10*time.Second, 0, 0, 1700000010_000)
+}
+
+func TestScrapeWorkStaleMarkersTimestamp(t *testing.T) {
+	f := func(cfg *ScrapeWork, readErr error, timestampsExpected []int64) {
+		t.Helper()
+
+		protoparserutil.StartUnmarshalWorkers()
+		defer protoparserutil.StopUnmarshalWorkers()
+
+		cfg.ScrapeTimeout = time.Second
+		cfg.MaxScrapeSize = maxScrapeSize.N
+		var sw scrapeWork
+		sw.Config = cfg
+		sw.lastScrapeSuccess = true
+		sw.storeLastScrape("foo 1\nbar 1\n")
+		sw.ReadData = func(dst *chunkedbuffer.Buffer) (bool, error) {
+			if readErr != nil {
+				return false, readErr
+			}
+			dst.MustWrite([]byte("foo 1\n"))
+			return false, nil
+		}
+		var timestamps []int64
+		sw.PushData = func(_ *auth.Token, wr *prompb.WriteRequest) {
+			for _, ts := range wr.Timeseries {
+				for _, s := range ts.Samples {
+					if decimal.IsStaleNaN(s.Value) {
+						timestamps = append(timestamps, s.Timestamp)
+					}
+				}
+			}
+		}
+
+		tsmGlobal.Register(&sw)
+		defer tsmGlobal.Unregister(&sw)
+		if err := sw.scrapeInternal(123000, 123004); (err != nil) != (readErr != nil) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !slices.Equal(timestamps, timestampsExpected) {
+			t.Fatalf("unexpected staleness marker timestamps; got %v; want %v", timestamps, timestampsExpected)
+		}
+	}
+
+	// a failed scrape marks all the series from the last scrape as stale
+	readErr := fmt.Errorf("error when reading data")
+	f(&ScrapeWork{}, readErr, []int64{123004, 123004})
+	f(&ScrapeWork{ScrapeAlignInterval: time.Second}, readErr, []int64{123000, 123000})
+	f(&ScrapeWork{ScrapeOffset: time.Second}, readErr, []int64{123000, 123000})
+
+	// a successful scrape marks the disappeared series as stale
+	for _, streamParse := range []bool{false, true} {
+		f(&ScrapeWork{StreamParse: streamParse}, nil, []int64{123004})
+		f(&ScrapeWork{StreamParse: streamParse, ScrapeAlignInterval: time.Second}, nil, []int64{123000})
+		f(&ScrapeWork{StreamParse: streamParse, ScrapeOffset: time.Second}, nil, []int64{123000})
+	}
+}
+
+func TestGetNearestAlignedTimestamp(t *testing.T) {
+	f := func(ts, alignedTimestamp, intervalMsecs, resultExpected int64) {
+		t.Helper()
+		result := getNearestAlignedTimestamp(ts, alignedTimestamp, intervalMsecs)
+		if result != resultExpected {
+			t.Fatalf("unexpected result for getNearestAlignedTimestamp(%d, %d, %d); got %d; want %d", ts, alignedTimestamp, intervalMsecs, result, resultExpected)
+		}
+	}
+
+	// a late tick
+	f(1700000032_002, 1700000010_000, 10_000, 1700000030_000)
+
+	// a tick after missed scrapes
+	f(1700000059_998, 1700000010_000, 10_000, 1700000060_000)
+
+	// a tick before the first aligned scrape after a clock step back
+	f(1699999990_003, 1700000010_000, 10_000, 1699999990_000)
 }

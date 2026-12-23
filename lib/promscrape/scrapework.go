@@ -285,8 +285,27 @@ func (sw *scrapeWork) storeLastScrape(lastScrapeStr string) {
 	}
 }
 
+// getAlignedScrapeSleep returns the sleep duration in nanoseconds before the first aligned scrape and its timestamp in milliseconds.
+//
+// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11963
+func getAlignedScrapeSleep(nowNano uint64, scrapeInterval, scrapeAlignInterval, scrapeOffset time.Duration) (uint64, int64) {
+	d := uint64(scrapeAlignInterval)
+	sleep := d - nowNano%d
+	if scrapeOffset > 0 {
+		sleep += uint64(scrapeOffset)
+	}
+	sleep %= uint64(scrapeInterval)
+	return sleep, int64((nowNano + sleep) / 1e6)
+}
+
+func getNearestAlignedTimestamp(t, alignedTimestamp, intervalMsecs int64) int64 {
+	n := math.Round(float64(t-alignedTimestamp) / float64(intervalMsecs))
+	return alignedTimestamp + int64(n)*intervalMsecs
+}
+
 func (sw *scrapeWork) run(stopCh <-chan struct{}, globalStopCh <-chan struct{}) {
 	var randSleep uint64
+	var alignedTimestamp int64
 	scrapeInterval := sw.Config.ScrapeInterval
 	scrapeAlignInterval := sw.Config.ScrapeAlignInterval
 	scrapeOffset := sw.Config.ScrapeOffset
@@ -318,12 +337,7 @@ func (sw *scrapeWork) run(stopCh <-chan struct{}, globalStopCh <-chan struct{}) 
 		}
 		randSleep -= sleepOffset
 	} else {
-		d := uint64(scrapeAlignInterval)
-		randSleep = d - uint64(time.Now().UnixNano())%d
-		if scrapeOffset > 0 {
-			randSleep += uint64(scrapeOffset)
-		}
-		randSleep %= uint64(scrapeInterval)
+		randSleep, alignedTimestamp = getAlignedScrapeSleep(uint64(time.Now().UnixNano()), scrapeInterval, scrapeAlignInterval, scrapeOffset)
 	}
 	timer := timerpool.Get(time.Duration(randSleep))
 	var timestamp int64
@@ -338,7 +352,10 @@ func (sw *scrapeWork) run(stopCh <-chan struct{}, globalStopCh <-chan struct{}) 
 		ticker = time.NewTicker(scrapeInterval)
 		prevTick = time.Now()
 		timestamp = prevTick.UnixMilli()
-		sw.scrapeAndLogError(timestamp, timestamp)
+		if alignedTimestamp > 0 {
+			timestamp = alignedTimestamp
+		}
+		sw.scrapeAndLogError(timestamp, prevTick.UnixMilli())
 	}
 	defer ticker.Stop()
 	for {
@@ -384,6 +401,9 @@ func (sw *scrapeWork) run(stopCh <-chan struct{}, globalStopCh <-chan struct{}) 
 			if d := math.Abs(float64(t - timestamp)); d > 0 && d/float64(scrapeInterval.Milliseconds()) > 0.1 {
 				// Too big jitter. Adjust timestamp
 				timestamp = t
+				if alignedTimestamp > 0 {
+					timestamp = getNearestAlignedTimestamp(t, alignedTimestamp, scrapeInterval.Milliseconds())
+				}
 			}
 			sw.scrapeAndLogError(timestamp, t)
 		}
@@ -413,6 +433,18 @@ func (sw *scrapeWork) logParseError(s string) {
 	logger.ErrorfSkipframes(1, "error when scraping %q from job %q with labels %s: %s; "+
 		"see how to limit or disable these errors at https://docs.victoriametrics.com/victoriametrics/vmagent/#troubleshooting",
 		sw.Config.ScrapeURL, sw.Config.Job(), sw.Config.Labels.String(), s)
+}
+
+// staleTimestamp returns the timestamp for stale markers of disappeared metrics.
+//
+// The real timestamp guarantees that queries do not return data after it for the disappeared metrics.
+// Aligned scrapes use the scrape timestamp instead, so the markers tie with the samples of a vmagent replica,
+// and deduplication prefers the real samples. See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11963
+func (sw *scrapeWork) staleTimestamp(scrapeTimestamp, realTimestamp int64) int64 {
+	if sw.Config.ScrapeAlignInterval > 0 || sw.Config.ScrapeOffset > 0 {
+		return scrapeTimestamp
+	}
+	return realTimestamp
 }
 
 func (sw *scrapeWork) scrapeAndLogError(scrapeTimestamp, realTimestamp int64) {
@@ -656,9 +688,7 @@ func (sw *scrapeWork) processDataOneShot(scrapeTimestamp, realTimestamp int64, b
 	writeRequestCtxPool.Put(wc)
 
 	if !areIdenticalSeries && (lastScrapeSuccess || err == nil) {
-		// Send stale markers for disappeared metrics with the real scrape timestamp
-		// in order to guarantee that query doesn't return data after this time for the disappeared metrics.
-		sw.sendStaleSeries(lastScrapeStr, bodyString, realTimestamp, false)
+		sw.sendStaleSeries(lastScrapeStr, bodyString, sw.staleTimestamp(scrapeTimestamp, realTimestamp), false)
 	}
 
 	if !areIdenticalSeries && err == nil {
@@ -768,9 +798,7 @@ func (sw *scrapeWork) processDataInStreamMode(scrapeTimestamp, realTimestamp int
 	sw.pushAutoMetrics(am, scrapeTimestamp)
 
 	if !areIdenticalSeries && (lastScrapeSuccess || err == nil) {
-		// Send stale markers for disappeared metrics with the real scrape timestamp
-		// in order to guarantee that query doesn't return data after this time for the disappeared metrics.
-		sw.sendStaleSeries(lastScrapeStr, bodyString, realTimestamp, false)
+		sw.sendStaleSeries(lastScrapeStr, bodyString, sw.staleTimestamp(scrapeTimestamp, realTimestamp), false)
 	}
 
 	if !areIdenticalSeries && err == nil {
