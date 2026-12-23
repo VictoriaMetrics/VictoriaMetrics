@@ -76,6 +76,7 @@ func TestBlockStreamWriterSharedTimestamps_HashCollision(t *testing.T) {
 
 	rng := rand.New(rand.NewSource(1))
 	var ph partHeader
+	ph.Reset()
 	var rows []rawRow
 	var rowsMerged uint64
 	writeBlock := func(metricID uint64, timestamps []int64) {

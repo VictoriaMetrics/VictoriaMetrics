@@ -67,6 +67,7 @@ func benchmarkMergeFileParts(b *testing.B, targets int, maxJitter int64) {
 		var bsw blockStreamWriter
 		bsw.MustInitFromFilePart(path, false, 1)
 		var ph partHeader
+		ph.Reset()
 		values := make([]int64, rowsPerSeries)
 		for metric := range metricsPerTarget {
 			for target := range targets {

@@ -321,7 +321,13 @@ func (w *Writer) MustReadAt(p []byte, off int64) {
 	if off+int64(len(p)) > w.writtenSize-int64(w.bw.Buffered()) {
 		w.flush()
 	}
-	if _, err := w.f.ReadAt(p, off); err != nil {
+	startTime := time.Now()
+	readCallsReal.Inc()
+	n, err := w.f.ReadAt(p, off)
+	d := time.Since(startTime).Seconds()
+	readDuration.Add(d)
+	readBytesReal.Add(n)
+	if err != nil {
 		logger.Panicf("FATAL: cannot read %d bytes at offset %d from %q: %s", len(p), off, w.f.Name(), err)
 	}
 }
