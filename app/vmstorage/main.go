@@ -68,7 +68,8 @@ var (
 
 	useTimestampsRef = flag.Bool("storage.useTimestampsRef", false, "Whether to store timestamps as a difference to almost identical timestamps from other time series. "+
 		"This reduces disk space usage for time series collected from the same source at irregular intervals, when their timestamps differ by a few milliseconds. "+
-		"Data parts created with this flag cannot be read by VictoriaMetrics versions without support for this flag, so it isn't safe to downgrade to such versions")
+		"Data parts created with this flag cannot be read by VictoriaMetrics versions without support for this flag, so it isn't safe to downgrade to such versions. "+
+		"See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#storing-timestamps-as-differences")
 
 	logNewSeries = flag.Bool("logNewSeries", false, "Whether to log new series. This option is for debug purposes only. It can lead to performance issues "+
 		"when big number of new series are ingested into VictoriaMetrics")

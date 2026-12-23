@@ -1521,7 +1521,8 @@ See more details in [monitoring docs](#monitoring).
 
 See [this article](https://valyala.medium.com/how-victoriametrics-makes-instant-snapshots-for-multi-terabyte-time-series-data-e1f3fb0e0282) for more details.
 
-See also [how to work with snapshots](#how-to-work-with-snapshots), [sharing identical timestamps](#sharing-identical-timestamps) and [IndexDB](#indexdb).
+See also [how to work with snapshots](#how-to-work-with-snapshots), [sharing identical timestamps](#sharing-identical-timestamps),
+[storing timestamps as differences](#storing-timestamps-as-differences) and [IndexDB](#indexdb).
 
 ### Sharing identical timestamps
 
@@ -1551,6 +1552,32 @@ The flag can be disabled at any time. The already created parts remain readable 
 > Such versions crash with `invalid TimestampsBlockOffset` error during background merge. If you need to downgrade, then disable the flag
 > and run [forced merge](#forced-merge) for every per-month partition. Forced merge runs in background and skips partitions with already running merges
 > or without enough free disk space. So wait until it is finished and make sure that all the partitions are merged before the downgrade.
+> Alternatively, restore the data from the [backup](#backups) made before enabling the flag.
+
+### Storing timestamps as differences
+
+[Time series](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#time-series) collected from the same source may have almost identical timestamps,
+which differ by a few milliseconds. For example, this is the case when a device is polled register by register. Such timestamps cannot be [shared](#sharing-identical-timestamps).
+
+Pass `-storage.useTimestampsRef`{{% available_from "#" %}} command-line flag to single-node VictoriaMetrics or to `vmstorage`
+in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/)
+for storing such timestamps as small differences to timestamps of a similar time series from the same `part`. The original timestamps are always restored exactly.
+It is recommended to enable this flag together with `-storage.shareTimestampsBlocks`, since [sharing](#sharing-identical-timestamps) is cheaper for identical timestamps.
+
+The flag has the following costs:
+
+* Background merges need more CPU time for searching similar time series. They also need up to 16MiB of additional memory per merge.
+* Queries need more CPU time, since timestamps of the similar time series must be read and decoded too.
+
+The flag doesn't help if timestamps have constant intervals, since they are already compressed to almost zero bytes, or if timestamps of distinct time series are unrelated.
+
+The flag is applied to parts created on disk, including the parts created during background merges. The existing parts aren't changed until they are merged.
+The flag can be disabled at any time. The already created parts remain readable in this case.
+
+> Parts created with `-storage.useTimestampsRef` cannot be queried and merged by VictoriaMetrics versions without support for this flag.
+> If you need to downgrade, then disable the flag and run [forced merge](#forced-merge) for every per-month partition.
+> Forced merge runs in background and skips partitions with already running merges or without enough free disk space.
+> So wait until it is finished and make sure that all the partitions are merged before the downgrade.
 > Alternatively, restore the data from the [backup](#backups) made before enabling the flag.
 
 ## IndexDB
