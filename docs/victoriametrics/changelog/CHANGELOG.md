@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [MetricsQL](https://docs.victoriametrics.com/victoriametrics/metricsql/): correctly calculate [`histogram_share()`](https://docs.victoriametrics.com/victoriametrics/metricsql/#histogram_share) and [`histogram_fraction()`](https://docs.victoriametrics.com/victoriametrics/metricsql/#histogram_fraction) for histograms with negative bucket boundaries. See [#12250](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12250).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
