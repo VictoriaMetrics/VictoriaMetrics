@@ -1521,7 +1521,37 @@ See more details in [monitoring docs](#monitoring).
 
 See [this article](https://valyala.medium.com/how-victoriametrics-makes-instant-snapshots-for-multi-terabyte-time-series-data-e1f3fb0e0282) for more details.
 
-See also [how to work with snapshots](#how-to-work-with-snapshots) and [IndexDB](#indexdb).
+See also [how to work with snapshots](#how-to-work-with-snapshots), [sharing identical timestamps](#sharing-identical-timestamps) and [IndexDB](#indexdb).
+
+### Sharing identical timestamps
+
+[Time series](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#time-series) collected from the same source frequently have identical timestamps.
+VictoriaMetrics stores identical timestamps only once if they belong to adjacent [blocks](#storage).
+This doesn't help for timestamps shared by different time series if they have more than 8K [raw samples](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#raw-samples) per `part`,
+since every such time series consists of multiple adjacent blocks, so blocks with identical timestamps are located far away from each other.
+
+Pass `-storage.shareTimestampsBlocks`{{% available_from "#" %}} command-line flag to single-node VictoriaMetrics or to `vmstorage`
+in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/)
+for storing identical timestamps only once per `part` independently of their location. This reduces disk space usage if the following conditions are met:
+
+* Many time series have identical timestamps. For example, they are pushed by the same client in a single request.
+* Intervals between timestamps are irregular. Timestamps with constant intervals are already compressed to almost zero bytes.
+  For example, this is the case for metrics scraped by [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/), so the flag doesn't help there.
+
+The flag is applied to parts created on disk, including the parts created during background merges. The existing parts aren't changed until they are merged.
+Parts, which are still in memory, aren't affected. Their timestamps are shared when they are merged into parts on disk.
+VictoriaMetrics remembers from 128K to 256K of the most recently used blocks with distinct timestamps while creating the `part`. This limits memory usage to 16MiB per merge.
+Older timestamps are stored again if they are met later in the same `part`.
+The number of shared blocks can be monitored via `vm_timestamps_blocks_merged_total` [metric](#monitoring), while the saved disk space - via `vm_timestamps_bytes_saved_total` metric.
+These metrics take into account all the merges, so the same data may be counted multiple times.
+
+The flag can be disabled at any time. The already created parts remain readable in this case.
+
+> Parts created with `-storage.shareTimestampsBlocks` cannot be merged by VictoriaMetrics versions without support for this flag.
+> Such versions crash with `invalid TimestampsBlockOffset` error during background merge. If you need to downgrade, then disable the flag
+> and run [forced merge](#forced-merge) for every per-month partition. Forced merge runs in background and skips partitions with already running merges
+> or without enough free disk space. So wait until it is finished and make sure that all the partitions are merged before the downgrade.
+> Alternatively, restore the data from the [backup](#backups) made before enabling the flag.
 
 ## IndexDB
 
