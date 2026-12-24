@@ -3,14 +3,17 @@
 DOCKER_REGISTRIES ?= docker.io quay.io
 DOCKER_NAMESPACE ?= victoriametrics
 
-ROOT_IMAGE ?= alpine:3.25.1	
-ROOT_IMAGE_SCRATCH ?= scratch
-CERTS_IMAGE := alpine:3.25.1
+# The defaults must match the digests in the Dockerfiles. Other values replace
+# the `root` and `go_builder` stages via BuildKit named build contexts.
+ROOT_IMAGE_DEFAULT := alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+ROOT_IMAGE ?= $(ROOT_IMAGE_DEFAULT)
+ROOT_IMAGE_CONTEXT := $(if $(filter-out $(ROOT_IMAGE_DEFAULT) scratch,$(ROOT_IMAGE)),--build-context root=docker-image://$(ROOT_IMAGE))
 
-GO_BUILDER_IMAGE := golang:1.27.5
+GO_BUILDER_IMAGE_DEFAULT := golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a
+GO_BUILDER_IMAGE := $(GO_BUILDER_IMAGE_DEFAULT)
+GO_BUILDER_IMAGE_CONTEXT := $(if $(filter-out $(GO_BUILDER_IMAGE_DEFAULT),$(GO_BUILDER_IMAGE)),--build-context go_builder=docker-image://$(GO_BUILDER_IMAGE))
 
-BUILDER_IMAGE := local/builder:2.0.0-$(shell echo $(GO_BUILDER_IMAGE) | tr :/ __)-1
-BASE_IMAGE := local/base:1.1.4-$(shell echo $(ROOT_IMAGE) | tr :/ __)-$(shell echo $(CERTS_IMAGE) | tr :/ __)
+BUILDER_IMAGE := local/builder:2.0.0-$(shell echo $(GO_BUILDER_IMAGE) | cksum | cut -d' ' -f1)-1
 DOCKER ?= docker
 DOCKER_RUN ?= $(DOCKER) run
 DOCKER_BUILD ?= $(DOCKER) build
@@ -23,18 +26,10 @@ DOCKER_IMAGE_LS ?= $(DOCKER) image ls --format '{{.Repository}}:{{.Tag}}'
 DOCKER_BUILDX_BUILDER ?= vm-multiarch
 DOCKER_BUILDX_BUILD ?= $(DOCKER) buildx build $(if $(DOCKER_BUILDX_BUILDER),--builder $(DOCKER_BUILDX_BUILDER))
 
-package-base:
-	($(DOCKER_IMAGE_LS) | grep -q '$(BASE_IMAGE)$$') \
-		|| $(DOCKER_BUILD) \
-			--build-arg root_image=$(ROOT_IMAGE) \
-			--build-arg certs_image=$(CERTS_IMAGE) \
-			--tag $(BASE_IMAGE) \
-			deployment/docker/base
-
 package-builder:
 	($(DOCKER_IMAGE_LS) | grep -q '$(BUILDER_IMAGE)$$') \
 		|| $(DOCKER_BUILD) \
-			--build-arg go_builder_image=$(GO_BUILDER_IMAGE) \
+			$(GO_BUILDER_IMAGE_CONTEXT) \
 			--tag $(BUILDER_IMAGE) \
 			deployment/docker/builder
 
@@ -80,12 +75,17 @@ app-via-docker-windows: package-builder
 			-tags 'netgo osusergo $(EXTRA_GO_BUILD_TAGS)' \
 			-o bin/$(APP_NAME)-windows$(APP_SUFFIX)-prod.exe $(PKG_PREFIX)/app/$(APP_NAME)
 
-package-via-docker: package-base
+DOCKERFILE_DEPLOYMENT := app/$(APP_NAME)/deployment/Dockerfile
+ifeq ($(ROOT_IMAGE),scratch)
+DOCKERFILE_DEPLOYMENT := app/$(APP_NAME)/deployment/Dockerfile.scratch
+endif
+
+package-via-docker:
 	($(DOCKER_IMAGE_LS) | grep -q '$(DOCKER_NAMESPACE)/$(APP_NAME):$(PKG_TAG)$(APP_SUFFIX)$(RACE)$$') || (\
 		$(MAKE) app-via-docker && \
 		$(DOCKER_BUILD) \
 			--build-arg src_binary=$(APP_NAME)$(APP_SUFFIX)-prod \
-			--build-arg base_image=$(BASE_IMAGE) \
+			$(ROOT_IMAGE_CONTEXT) \
 			--label "org.opencontainers.image.source=https://github.com/VictoriaMetrics/VictoriaMetrics" \
 			--label "org.opencontainers.image.documentation=https://docs.victoriametrics.com/" \
 			--label "org.opencontainers.image.title=$(APP_NAME)" \
@@ -93,7 +93,7 @@ package-via-docker: package-base
 			--label "org.opencontainers.image.version=$(PKG_TAG)" \
 			--label "org.opencontainers.image.created=$(shell date -u +"%Y-%m-%dT%H:%M:%SZ")" \
 			--tag $(DOCKER_NAMESPACE)/$(APP_NAME):$(PKG_TAG)$(APP_SUFFIX)$(RACE) \
-			-f app/$(APP_NAME)/deployment/Dockerfile bin)
+			-f $(DOCKERFILE_DEPLOYMENT) bin)
 
 publish-via-docker:
 	$(MAKE_PARALLEL) app-via-docker-linux-amd64 \
@@ -116,8 +116,7 @@ publish-via-docker-alpine: docker-builder
 	$(DOCKER_BUILDX_BUILD) \
 		--progress=plain \
 		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/s390x,linux/386 \
-		--build-arg certs_image=$(CERTS_IMAGE) \
-		--build-arg root_image=$(ROOT_IMAGE) \
+		$(ROOT_IMAGE_CONTEXT) \
 		--build-arg APP_NAME=$(APP_NAME) \
 		--build-arg BINARY_SUFFIX="" \
 		--label "org.opencontainers.image.source=https://github.com/VictoriaMetrics/VictoriaMetrics" \
@@ -138,8 +137,6 @@ publish-via-docker-scratch: docker-builder
 	$(DOCKER_BUILDX_BUILD) \
 		--progress=plain \
 		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/s390x,linux/386 \
-		--build-arg certs_image=$(CERTS_IMAGE) \
-		--build-arg root_image=$(ROOT_IMAGE_SCRATCH) \
 		--build-arg APP_NAME=$(APP_NAME) \
 		--build-arg BINARY_SUFFIX="" \
 		--label "org.opencontainers.image.source=https://github.com/VictoriaMetrics/VictoriaMetrics" \
@@ -153,7 +150,7 @@ publish-via-docker-scratch: docker-builder
 		) \
 		--provenance=false \
 		--sbom=true \
-		-f app/$(APP_NAME)/multiarch/Dockerfile \
+		-f app/$(APP_NAME)/multiarch/Dockerfile.scratch \
 		bin
 
 publish-via-docker-from-rc:
