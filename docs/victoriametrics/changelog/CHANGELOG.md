@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/): render annotation values that are `http://` or `https://` URLs as clickable links on the alert page of the vmalert web UI. See [#10397](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/10397).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
