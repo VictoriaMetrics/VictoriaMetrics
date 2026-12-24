@@ -98,6 +98,10 @@ var vmuiFiles embed.FS
 
 var vmuiFileServer = http.FileServer(http.FS(vmuiFiles))
 
+func isVMUIHashedAsset(path string) bool {
+	return strings.HasPrefix(path, "/vmui/assets/") && path != "/vmui/assets/favicon.svg"
+}
+
 // RequestHandler handles remote read API requests
 func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 	path := strings.ReplaceAll(r.URL.Path, "//", "/")
@@ -501,11 +505,11 @@ func handleStaticAndSimpleRequests(w http.ResponseWriter, r *http.Request, path 
 			fmt.Fprint(w, vmuiConfig)
 			return true
 		}
-		if strings.HasPrefix(path, "/vmui/static/") {
+		if isVMUIHashedAsset(path) {
 			// Allow clients caching static contents for long period of time, since it shouldn't change over time.
 			// Path to static contents (such as js and css) must be changed whenever its contents is changed.
 			// See https://developer.chrome.com/docs/lighthouse/performance/uses-long-cache-ttl/
-			w.Header().Set("Cache-Control", "max-age=31536000")
+			w.Header().Set("Cache-Control", "max-age=31536000, immutable")
 		}
 		r.URL.Path = path
 		vmuiFileServer.ServeHTTP(w, r)
