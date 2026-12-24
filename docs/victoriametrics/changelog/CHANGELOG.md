@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): allow browsers to cache [vmui](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#vmui) JS and CSS files. Previously, browsers downloaded about 265 KB of vmui files on every visit. See [#12255](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12255).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
