@@ -38,6 +38,8 @@ npm run start:playground
 ```
 
 This proxies queries to [play.victoriametrics.com](https://play.victoriametrics.com/), so no local backend is needed.
+Only requests under `/prometheus/` are proxied, so open `Settings` in the UI and set `Server URL` to
+`http://localhost:3000/prometheus`.
 
 ## Available scripts
 
