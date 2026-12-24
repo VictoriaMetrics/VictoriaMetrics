@@ -10383,6 +10383,34 @@ func TestExecSuccess(t *testing.T) {
 		resultExpected := []netstorage.Result{r}
 		f(q, resultExpected)
 	})
+	t.Run(`series or on() series keeps the left side when another left series is present`, func(t *testing.T) {
+		// The left side alternates between {v="a"} and {v="b"}. At timestamps where
+		// {v="b"} is present, the right side {v="a"} must not fill the gap of {v="a"},
+		// no matter in which order the left side series are evaluated.
+		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12253
+		t.Parallel()
+		a := `(label_set(1, "v", "a") and on() (time() <= 1400))`
+		b := `(label_set(1, "v", "b") and on() (time() > 1400))`
+		right := `label_set(2, "v", "a")`
+		ra := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{1, 1, 1, nan, nan, nan},
+			Timestamps: timestampsExpected,
+		}
+		ra.MetricName.Tags = []storage.Tag{{Key: []byte("v"), Value: []byte("a")}}
+		rb := netstorage.Result{
+			MetricName: metricNameExpected,
+			Values:     []float64{nan, nan, nan, 1, 1, 1},
+			Timestamps: timestampsExpected,
+		}
+		rb.MetricName.Tags = []storage.Tag{{Key: []byte("v"), Value: []byte("b")}}
+		for _, q := range []string{
+			"(" + a + " or " + b + ") or on() " + right,
+			"(" + b + " or " + a + ") or on() " + right,
+		} {
+			f(q, []netstorage.Result{ra, rb})
+		}
+	})
 	t.Run(`scalar or timeseries`, func(t *testing.T) {
 		t.Parallel()
 		q := `time() > 1400 or label_set(123, "foo", "bar")`
