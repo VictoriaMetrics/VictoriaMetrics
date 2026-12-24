@@ -638,40 +638,44 @@ func fillLeftNaNsWithRightValues(tssLeft, tssRight []*timeseries) {
 	}
 }
 
-// fill gaps in tssLeft with values from tssRight when labels match
-// Set NaNs to tssRight when tssLeft has corresponding values
-// or if tssLeft and tssRight can be merged.
+// fillLeftNaNsWithRightValuesOrMerge drops tssRight values at timestamps where at least a single tssLeft series has a value.
+// The remaining tssRight values are moved to tssLeft series with the same labels, in order to avoid duplicate series in the output.
 //
 // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/7759
 // https://github.com/VictoriaMetrics/VictoriaMetrics/issues/7640
+// https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12253
 func fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight []*timeseries) {
-	if isScalar(tssRight) {
-		// fast path: if tssRight is scalar then it can be merged
-		// with tssLeft only when tssLeft is also a scalar.
-		// If tssLeft is not a scalar, then no need in comparing MetricNames.
-		// Typical case is: metric_selector or on() vector(0)
-		canBeMerged := isScalar(tssLeft)
-		valuesRight := tssRight[0].Values
-		for _, tsLeft := range tssLeft {
-			valuesLeft := tsLeft.Values
-			for i, v := range valuesLeft {
-				leftIsNaN := math.IsNaN(v)
-				valueRight := valuesRight[i]
-				if leftIsNaN && canBeMerged {
-					// fill NaNs with valueRight if labels match
-					valuesLeft[i] = valueRight
-				}
-				if !leftIsNaN || canBeMerged {
-					// set NaN to valueRight if valueLeft is not NaN
-					// or if left and right can be merged
-					valuesRight[i] = nan
-				}
-			}
-		}
+	if len(tssLeft) == 0 {
 		return
 	}
 
-	if len(tssLeft) == 0 {
+	// Process all the tssLeft series before moving any values from tssRight.
+	// Otherwise the result depends on the order of tssLeft series.
+	leftHasValue := make([]bool, len(tssLeft[0].Values))
+	for _, tsLeft := range tssLeft {
+		for i, v := range tsLeft.Values {
+			if !math.IsNaN(v) {
+				leftHasValue[i] = true
+			}
+		}
+	}
+	for _, tsRight := range tssRight {
+		for i, hasValue := range leftHasValue {
+			if hasValue {
+				tsRight.Values[i] = nan
+			}
+		}
+	}
+
+	if isScalar(tssRight) {
+		// fast path: scalar can be merged only with the series without labels,
+		// so there is no need in comparing MetricNames.
+		// Typical case is: metric_selector or on() vector(0)
+		for _, tsLeft := range tssLeft {
+			if isEmptyMetricName(&tsLeft.MetricName) {
+				moveNonNaNValues(tsLeft.Values, tssRight[0].Values)
+			}
+		}
 		return
 	}
 
@@ -687,30 +691,23 @@ func fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight []*timeseries) {
 	}
 	namesRightStarts[len(tssRight)] = len(namesRight)
 
-	// canMergeRight[j] reports whether the current tsLeft can be merged with tssRight[j].
-	canMergeRight := make([]bool, len(tssRight))
 	for _, tsLeft := range tssLeft {
-		valuesLeft := tsLeft.Values
 		nameLeft = marshalMetricNameSorted(nameLeft[:0], &tsLeft.MetricName)
-		for j := range tssRight {
+		for j, tsRight := range tssRight {
 			nameRight := namesRight[namesRightStarts[j]:namesRightStarts[j+1]]
-			canMergeRight[j] = bytes.Equal(nameLeft, nameRight)
-		}
-		for i, v := range valuesLeft {
-			leftIsNaN := math.IsNaN(v)
-			for j, tsRight := range tssRight {
-				canBeMerged := canMergeRight[j]
-				valueRight := tsRight.Values[i]
-				if leftIsNaN && canBeMerged {
-					// fill NaNs with valueRight if labels match
-					valuesLeft[i] = valueRight
-				}
-				if !leftIsNaN || canBeMerged {
-					// set NaN to valueRight if valueLeft is not NaN
-					// or if left and right can be merged
-					tsRight.Values[i] = nan
-				}
+			if bytes.Equal(nameLeft, nameRight) {
+				moveNonNaNValues(tsLeft.Values, tsRight.Values)
 			}
+		}
+	}
+}
+
+// moveNonNaNValues moves non-NaN values from src to dst and replaces them with NaNs at src.
+func moveNonNaNValues(dst, src []float64) {
+	for i, v := range src {
+		if !math.IsNaN(v) {
+			dst[i] = v
+			src[i] = nan
 		}
 	}
 }
@@ -817,9 +814,10 @@ func isScalar(arg []*timeseries) bool {
 	if len(arg) != 1 {
 		return false
 	}
-	mn := &arg[0].MetricName
-	if len(mn.MetricGroup) > 0 {
-		return false
-	}
-	return len(mn.Tags) == 0
+	return isEmptyMetricName(&arg[0].MetricName)
+}
+
+// isEmptyMetricName returns true if mn has neither metric name nor labels.
+func isEmptyMetricName(mn *storage.MetricName) bool {
+	return len(mn.MetricGroup) == 0 && len(mn.Tags) == 0
 }
