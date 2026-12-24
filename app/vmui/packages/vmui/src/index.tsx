@@ -4,6 +4,19 @@ import App from "./App";
 import reportWebVitals from "./reportWebVitals";
 import "./styles/style.scss";
 
+const chunkReloadKey = "vmui-chunk-reload-at";
+window.addEventListener("vite:preloadError", (event) => {
+  try {
+    const lastReloadAt = Number(sessionStorage.getItem(chunkReloadKey));
+    if (Date.now() - lastReloadAt < 10_000) return;
+    sessionStorage.setItem(chunkReloadKey, String(Date.now()));
+  } catch {
+    return;
+  }
+  event.preventDefault();
+  window.location.reload();
+});
+
 const root = document.getElementById("root");
 if (root) render(<App/>, root);
 

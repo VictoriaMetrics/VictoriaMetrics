@@ -1,25 +1,26 @@
-import { FC, useState } from "preact/compat";
+import { FC, lazy, useState } from "preact/compat";
 import { HashRouter, Route, Routes } from "react-router-dom";
 import router from "./router";
 import AppContextProvider from "./contexts/AppContextProvider";
 import MainLayout from "./layouts/MainLayout/MainLayout";
 import CustomPanel from "./pages/CustomPanel";
-import DashboardsLayout from "./pages/PredefinedPanels";
-import CardinalityPanel from "./pages/CardinalityPanel";
-import TopQueries from "./pages/TopQueries";
 import ThemeProvider from "./components/Main/ThemeProvider/ThemeProvider";
-import TracePage from "./pages/TracePage";
-import ExploreMetrics from "./pages/ExploreMetrics";
-import PreviewIcons from "./components/Main/Icons/PreviewIcons";
-import WithTemplate from "./pages/WithTemplate";
-import Relabel from "./pages/Relabel";
-import ActiveQueries from "./pages/ActiveQueries";
-import QueryAnalyzer from "./pages/QueryAnalyzer";
-import DownsamplingFilters from "./pages/DownsamplingFilters";
-import RetentionFilters from "./pages/RetentionFilters";
-import RawQueryPage from "./pages/RawQueryPage";
-import ExploreRules from "./pages/ExploreAlerts/ExploreRules";
-import ExploreNotifiers from "./pages/ExploreAlerts/ExploreNotifiers";
+
+const DashboardsLayout = lazy(() => import("./pages/PredefinedPanels"));
+const CardinalityPanel = lazy(() => import("./pages/CardinalityPanel"));
+const TopQueries = lazy(() => import("./pages/TopQueries"));
+const TracePage = lazy(() => import("./pages/TracePage"));
+const ExploreMetrics = lazy(() => import("./pages/ExploreMetrics"));
+const PreviewIcons = lazy(() => import("./components/Main/Icons/PreviewIcons"));
+const WithTemplate = lazy(() => import("./pages/WithTemplate"));
+const Relabel = lazy(() => import("./pages/Relabel"));
+const ActiveQueries = lazy(() => import("./pages/ActiveQueries"));
+const QueryAnalyzer = lazy(() => import("./pages/QueryAnalyzer"));
+const DownsamplingFilters = lazy(() => import("./pages/DownsamplingFilters"));
+const RetentionFilters = lazy(() => import("./pages/RetentionFilters"));
+const RawQueryPage = lazy(() => import("./pages/RawQueryPage"));
+const ExploreRules = lazy(() => import("./pages/ExploreAlerts/ExploreRules"));
+const ExploreNotifiers = lazy(() => import("./pages/ExploreAlerts/ExploreNotifiers"));
 
 const App: FC = () => {
   const [loadedTheme, setLoadedTheme] = useState(false);

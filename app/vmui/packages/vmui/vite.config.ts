@@ -45,9 +45,16 @@ export default defineConfig(() => {
       outDir: "./build",
       rollupOptions: {
         output: {
-          manualChunks(id) {
-            if (id.includes("node_modules")) {
-              return "vendor";
+          manualChunks(id, { getModuleInfo }) {
+            const seen = new Set<string>();
+            const isImportedByEntry = (moduleId: string): boolean => {
+              if (seen.has(moduleId)) return false;
+              seen.add(moduleId);
+              const info = getModuleInfo(moduleId);
+              return !!info && (info.isEntry || info.importers.some(isImportedByEntry));
+            };
+            if (isImportedByEntry(id)) {
+              return "app";
             }
           },
           assetFileNames: (assetInfo) => {
