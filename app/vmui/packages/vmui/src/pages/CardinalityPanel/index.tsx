@@ -32,7 +32,7 @@ const CardinalityPanel: FC = () => {
   const match = searchParams.get("match") || "";
   const focusLabel = searchParams.get("focusLabel") || "";
 
-  const { isLoading, appConfigurator, error, isCluster } = useFetchQuery();
+  const { isLoading, isFirstLoadDone, appConfigurator, error, isCluster } = useFetchQuery();
   const { tsdbStatusData, metricNameStatsData, getDefaultState, tablesHeaders, sectionsTips } = appConfigurator;
   const defaultState = getDefaultState(match, focusLabel);
 
@@ -57,10 +57,11 @@ const CardinalityPanel: FC = () => {
     <div
       className={classNames({
         "vm-cardinality-panel": true,
-        "vm-cardinality-panel_mobile": isMobile
+        "vm-cardinality-panel_mobile": isMobile,
+        "vm-cardinality-panel_loading": !isFirstLoadDone
       })}
     >
-      {isLoading && <Spinner message={spinnerMessage}/>}
+      {(isLoading || !isFirstLoadDone) && <Spinner message={spinnerMessage}/>}
       <CardinalityConfigurator
         isPrometheus={appConfigurator.isPrometheusData}
         totalSeries={tsdbStatusData.totalSeries}
@@ -83,7 +84,8 @@ const CardinalityPanel: FC = () => {
 
       {error && <Alert variant="error">{error}</Alert>}
 
-      {appConfigurator.keys(match, focusLabel).map((keyName) => {
+      {/* Empty sections grow when the first response arrives and shift the page, so render them after it. */}
+      {isFirstLoadDone && appConfigurator.keys(match, focusLabel).map((keyName) => {
         return <MetricsContent
           key={keyName}
           sectionTitle={appConfigurator.sectionsTitles(focusLabel)[keyName]}
