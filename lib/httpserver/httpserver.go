@@ -790,6 +790,9 @@ func SendError(w http.ResponseWriter, err error) {
 		errStrEscaped := html.EscapeString(errStr)
 
 		fmt.Fprintf(w, "\n%s\n", errStrEscaped)
+
+		// Flush the buffered response data, since rwa.abort() drops it.
+		rwa.Flush()
 		rwa.abort()
 		return
 	}
