@@ -704,6 +704,15 @@ func fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight []*timeseries) {
 		}
 	}
 
+	// Drop all the right-hand side values at timestamps where some left-hand side series has a value.
+	for _, tsRight := range tssRight {
+		for i, hasValue := range leftHasValue {
+			if hasValue {
+				tsRight.Values[i] = nan
+			}
+		}
+	}
+
 	for _, tsLeft := range tssLeft {
 		valuesLeft := tsLeft.Values
 		nameLeft = marshalMetricNameSorted(nameLeft[:0], &tsLeft.MetricName)
@@ -713,11 +722,6 @@ func fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight []*timeseries) {
 		}
 		for i := range valuesLeft {
 			if leftHasValue[i] {
-				// Some left-hand side series has a value at this timestamp,
-				// so drop all the right-hand side series here.
-				for _, tsRight := range tssRight {
-					tsRight.Values[i] = nan
-				}
 				continue
 			}
 			for j, tsRight := range tssRight {
