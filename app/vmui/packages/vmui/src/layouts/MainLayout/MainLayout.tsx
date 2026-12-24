@@ -1,5 +1,5 @@
 import Header from "../Header/Header";
-import { FC, useEffect } from "preact/compat";
+import { FC, Suspense, useEffect } from "preact/compat";
 import { Outlet, useLocation, useSearchParams } from "react-router-dom";
 import qs from "qs";
 import "./style.scss";
@@ -12,6 +12,7 @@ import useDeviceDetect from "../../hooks/useDeviceDetect";
 import ControlsMainLayout from "./ControlsMainLayout";
 import useFetchDefaultTimezone from "../../hooks/useFetchDefaultTimezone";
 import useFetchAppConfig from "../../hooks/useFetchAppConfig";
+import Spinner from "../../components/Main/Spinner/Spinner";
 import WebStorageCheck from "../../components/WebStorageCheck/WebStorageCheck";
 import { migrateStorageToPrefixedKeys } from "../../utils/storage";
 import {
@@ -67,7 +68,9 @@ const MainLayout: FC = () => {
         "vm-container-body_app": appModeEnable
       })}
     >
-      <Outlet/>
+      <Suspense fallback={<Spinner/>}>
+        <Outlet/>
+      </Suspense>
     </div>
     {!appModeEnable && <Footer/>}
 
