@@ -9,6 +9,11 @@
     gap: $padding-small;
   }
 
+  &_loading {
+    // Keep the footer below the fold until the sections are rendered, so it doesn't jump down.
+    min-height: calc($vh * 100);
+  }
+
   &-tips {
     display: inline-flex;
     flex-wrap: wrap;

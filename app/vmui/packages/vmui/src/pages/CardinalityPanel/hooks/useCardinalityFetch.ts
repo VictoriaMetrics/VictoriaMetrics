@@ -12,6 +12,7 @@ import usePrevious from "../../../hooks/usePrevious";
 export const useFetchQuery = (): {
   fetchUrl?: string[],
   isLoading: boolean,
+  isFirstLoadDone: boolean,
   error?: ErrorTypes | string
   appConfigurator: AppConfigurator,
   isCluster: boolean,
@@ -28,6 +29,9 @@ export const useFetchQuery = (): {
 
   const { tenantId, serverUrl } = useAppState();
   const [isLoading, setIsLoading] = useState(false);
+  // A late response from a previous server or tenant must not mark the current one as loaded.
+  const [loadedServerUrl, setLoadedServerUrl] = useState<string>();
+  const isFirstLoadDone = !!serverUrl && loadedServerUrl === serverUrl;
   const [error, setError] = useState<ErrorTypes | string>();
   const [tsdbStatus, setTSDBStatus] = useState<TSDBStatus>(appConfigurator.defaultTSDBStatus);
   const [metricNamesStats, setMetricNamesStats] = useState<MetricNameStats>(appConfigurator.defaultMetricNameStats);
@@ -121,6 +125,7 @@ export const useFetchQuery = (): {
       setIsLoading(false);
       if (e instanceof Error) setError(`${e.name}: ${e.message}`);
     }
+    setLoadedServerUrl(serverUrl);
   };
 
   const fetchMetricNamesStats = async () => {
@@ -163,5 +168,5 @@ export const useFetchQuery = (): {
 
   appConfigurator.tsdbStatusData = tsdbStatus;
   appConfigurator.metricNameStatsData = metricNamesStats;
-  return { isLoading, appConfigurator: appConfigurator, error, isCluster };
+  return { isLoading, isFirstLoadDone, appConfigurator: appConfigurator, error, isCluster };
 };
