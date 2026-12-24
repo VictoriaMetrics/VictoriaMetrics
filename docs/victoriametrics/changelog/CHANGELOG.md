@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and `vmselect` in [VictoriaMetrics cluster](https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/): return the error message to the client if the request fails after a part of the response is already sent, for example, when [`/api/v1/export`](https://docs.victoriametrics.com/victoriametrics/#how-to-export-data-in-json-line-format) exceeds `-search.maxExportDuration`. Previously the error message and the last part of the response could be lost. See [VictoriaLogs#738](https://github.com/VictoriaMetrics/VictoriaLogs/issues/738).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
