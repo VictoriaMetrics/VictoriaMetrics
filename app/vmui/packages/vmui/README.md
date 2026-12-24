@@ -1,47 +1,56 @@
-# Getting Started with Create React App
+# vmui development
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A short guide to running and checking `vmui` locally. For building `vmui` with Docker, embedding it into VictoriaMetrics
+and configuring it, see the [vmui README](https://github.com/VictoriaMetrics/VictoriaMetrics/blob/master/app/vmui/README.md).
 
-## Available Scripts
+`vmui` is built with [Preact](https://preactjs.com/), TypeScript and [Vite](https://vite.dev/).
 
-In the project directory, you can run:
+## Prerequisites
 
-### `npm start`
+Install [Node.js](https://nodejs.org/) 22.22.2 or newer in the 22.x line, 24.15.0 or newer in the 24.x line, or 26 and newer.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.\
-Open [http://localhost:3000/#/icons](http://localhost:3000/#/icons) to view the icons used in the project.
+Then install the dependencies from this directory (`app/vmui/packages/vmui`):
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+```sh
+npm ci
+```
 
-### `npm test`
+Run all the commands below from this directory too.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+## Running locally
 
-### `npm run build`
+Both commands start the Vite development server at [http://localhost:3000](http://localhost:3000)
+and update the page when you edit the sources.
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+### With a custom backend
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+```sh
+npm start
+```
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+Then open `Settings` in the UI and set `Server URL` to the backend to query,
+for example `http://localhost:8428/prometheus` for a local single-node VictoriaMetrics.
 
-### `npm run eject`
+### With the public playground
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+```sh
+npm run start:playground
+```
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+This proxies queries to [play.victoriametrics.com](https://play.victoriametrics.com/), so no local backend is needed.
+Only requests under `/prometheus/` are proxied, so open `Settings` in the UI and set `Server URL` to
+`http://localhost:3000/prometheus`.
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
+## Available scripts
 
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
+| Command             | Description                                                          |
+|:--------------------|:---------------------------------------------------------------------|
+| `npm test`          | Run the tests once.                                                  |
+| `npm run test:dev`  | Run the tests in watch mode.                                         |
+| `npm run lint`      | Check the sources with ESLint.                                       |
+| `npm run lint:fix`  | Check the sources with ESLint and fix what can be fixed automatically. |
+| `npm run typecheck` | Check the types with the TypeScript compiler.                        |
+| `npm run build`     | Build the static files into the `build` directory.                   |
+| `npm run preview`   | Serve the result of `npm run build` locally.                         |
 
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
+Run `npm run precommit` before opening a pull request. It runs the linter, the type check and the tests.
