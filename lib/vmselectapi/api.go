@@ -57,7 +57,7 @@ type API interface {
 //
 // MustClose must be called in order to free up allocated resources when BlockIterator is no longer needed.
 type BlockIterator interface {
-	// NextBlock marshals next storage.MetricBlock into dst.
+	// NextBlock appends the next batch of zstd-compressed marshaled storage.MetricBlock blocks to dst.
 	//
 	// It returns true on success, false on error or if no blocks to read.
 	NextBlock(ctx context.Context, dst []byte) ([]byte, bool)

@@ -170,11 +170,7 @@ func (s *Server) run() {
 				s.vmselectConns.Dec()
 			}()
 
-			// Compress responses to vmselect even if they already contain compressed blocks.
-			// Responses contain uncompressed metric names, which should compress well
-			// when the response contains high number of time series.
-			// Additionally, recently added metric blocks are usually uncompressed, so the compression
-			// should save network bandwidth.
+			// TODO: consider disable it unconditionally
 			compressionLevel := 1
 			if s.disableResponseCompression {
 				compressionLevel = 0
@@ -564,8 +560,11 @@ func (s *Server) endConcurrentRequest() {
 
 func (s *Server) processRPC(ctx *vmselectRequestCtx, rpcName string) error {
 	switch rpcName {
-	case "search_v7":
+	// TODO: add backward compatibility
+	case "search_v8":
 		return s.processSearch(ctx)
+	// TODO: labels and label values APIs benefit from streaming compression,
+	// make descision about it.
 	case "searchMetricNames_v3":
 		return s.processSearchMetricNames(ctx)
 	case "labelValues_v5":

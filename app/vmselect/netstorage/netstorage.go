@@ -1999,17 +1999,28 @@ func PrepareProcessRawBlocks(ctx context.Context, qt *querytracer.Tracer, denyPa
 func processBlocks(ctx context.Context, qt *querytracer.Tracer, sns []*storageNode, denyPartialResponse bool, sq *storage.SearchQuery,
 	processBlock func(mb *storage.MetricBlock, workerID uint) error,
 ) (bool, error) {
-	mbs := make([]storage.MetricBlock, len(sns))
-	f := func(rawBlock []byte, workerID uint) error {
-		mb := &mbs[workerID]
-		tail, err := mb.Unmarshal(rawBlock)
+	type unpackWorkerItem struct {
+		buf []byte
+		mb  storage.MetricBlock
+	}
+	states := make([]unpackWorkerItem, len(sns))
+	f := func(packedBlocks []byte, workerID uint) error {
+		us := &states[workerID]
+		var err error
+		us.buf, err = encoding.DecompressZSTD(us.buf[:0], packedBlocks)
 		if err != nil {
-			return fmt.Errorf("cannot unmarshal MetricBlock from %d bytes: %w", len(rawBlock), err)
+			return fmt.Errorf("cannot decompress packed MetricBlocks from %d bytes: %w", len(packedBlocks), err)
 		}
-		if len(tail) > 0 {
-			return fmt.Errorf("non-empty tail after unmarshaling MetricBlock: (len=%d) %q", len(tail), tail)
+		for tail := us.buf; len(tail) > 0; {
+			tail, err = us.mb.Unmarshal(tail)
+			if err != nil {
+				return fmt.Errorf("cannot unmarshal MetricBlock from %d bytes: %w", len(tail), err)
+			}
+			if err := processBlock(&us.mb, workerID); err != nil {
+				return err
+			}
 		}
-		return processBlock(mb, workerID)
+		return nil
 	}
 	return processBlocksInternal(ctx, qt, sns, denyPartialResponse, sq, f)
 }
@@ -2575,7 +2586,7 @@ func (sn *storageNode) processSearchQuery(ctx context.Context, qt *querytracer.T
 	f := func(bc *handshake.BufferedConn) error {
 		return sn.processSearchQueryOnConn(ctx, bc, requestData, processBlock, workerID)
 	}
-	return sn.execOnConnWithPossibleRetry(ctx, qt, "search_v7", f)
+	return sn.execOnConnWithPossibleRetry(ctx, qt, "search_v8", f)
 }
 
 func (sn *storageNode) execOnConnWithPossibleRetry(ctx context.Context, qt *querytracer.Tracer, funcName string, f func(bc *handshake.BufferedConn) error) error {
@@ -3109,7 +3120,7 @@ func (sn *storageNode) getSeriesCountOnConn(bc *handshake.BufferedConn, accountI
 	return n, nil
 }
 
-// maxMetricBlockSize is the maximum size of serialized MetricBlock.
+// maxMetricBlockSize is the maximum size of a batch of packed MetricBlocks.
 const maxMetricBlockSize = 1024 * 1024
 
 // maxErrorMessageSize is the maximum size of error message received
@@ -3199,7 +3210,7 @@ func (sn *storageNode) processSearchQueryOnConn(ctx context.Context, bc *handsha
 		blocksRead++
 		sn.metricBlocksRead.Inc()
 		if err := processBlock(buf, workerID); err != nil {
-			return fmt.Errorf("cannot process Raw MetricBlock #%d: %w", blocksRead, err)
+			return fmt.Errorf("cannot process Raw MetricBlocks #%d: %w", blocksRead, err)
 		}
 	}
 	if err := ctx.Err(); err != nil {

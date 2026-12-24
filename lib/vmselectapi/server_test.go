@@ -181,7 +181,7 @@ func TestSearchV7(t *testing.T) {
 
 		sq := newSearchQuery()
 
-		c.WriteRPCName("search_v7", false, 1)
+		c.WriteRPCName("search_v8", false, 1)
 		c.WriteSearchQuery(sq)
 		if gotErr := c.ReadString(); gotErr != wantErr {
 			t.Fatalf("unexpected remote error: got %q, want %q", gotErr, wantErr)
@@ -1395,7 +1395,7 @@ func TestSearchV7ClosedConn(t *testing.T) {
 		defer s.MustStop()
 		c := newConn(t, s)
 
-		c.WriteRPCName("search_v7", false, 60)
+		c.WriteRPCName("search_v8", false, 60)
 		c.WriteSearchQuery(newSearchQuery())
 		closeConnAndCheckCanceled(t, api, c)
 	}
@@ -1464,7 +1464,7 @@ func TestSearchV7Cancel(t *testing.T) {
 		t.Helper()
 
 		sq := newSearchQuery()
-		c.WriteRPCName("search_v7", false, 2)
+		c.WriteRPCName("search_v8", false, 2)
 		c.WriteSearchQuery(sq)
 		if gotErr := c.ReadString(); gotErr != "" {
 			t.Fatalf("unexpected remote error: got %q, want empty", gotErr)
