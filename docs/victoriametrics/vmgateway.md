@@ -504,7 +504,7 @@ Below is the list of configuration flags (it can be viewed by running `./vmgatew
   -http.header.hsts string
      Value for 'Strict-Transport-Security' header, recommended: 'max-age=31536000; includeSubDomains'
   -http.idleConnTimeout duration
-     Timeout for incoming idle http connections (default 1m0s)
+     Timeout for incoming idle http connections (default 1m5s)
   -http.maxGracefulShutdownDuration duration
      The maximum duration for a graceful shutdown of the HTTP server. A highly loaded server may require increased value for a graceful shutdown (default 7s)
   -http.pathPrefix string

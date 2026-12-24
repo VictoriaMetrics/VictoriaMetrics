@@ -63,7 +63,7 @@ var (
 		"The remaining in-flight requests are canceled before the deadline, so the shutdown can finish within this duration. "+
 		"A highly loaded server may require increased value for a graceful shutdown")
 	shutdownDelay   = flag.Duration("http.shutdownDelay", 0, `Optional delay before http server shutdown. During this delay, the server returns non-OK responses from /health page, so load balancers can route new requests to other servers`)
-	idleConnTimeout = flag.Duration("http.idleConnTimeout", time.Minute, "Timeout for incoming idle http connections")
+	idleConnTimeout = flag.Duration("http.idleConnTimeout", 65*time.Second, "Timeout for incoming idle http connections") // above the 60s idle timeout of most load balancers, see https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12116
 	connTimeout     = flag.Duration("http.connTimeout", 2*time.Minute, "Incoming connections to -httpListenAddr are closed after the configured timeout. "+
 		"This may help evenly spreading load among a cluster of services behind TCP-level load balancer. Zero value disables closing of incoming connections")
 

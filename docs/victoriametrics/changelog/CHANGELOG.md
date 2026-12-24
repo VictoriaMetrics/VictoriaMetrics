@@ -26,6 +26,13 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+**Update Note 1:** all VictoriaMetrics components: the default value of `-http.idleConnTimeout` command-line flag has changed from `1m` to `65s`. Set `-http.idleConnTimeout=1m` to restore the previous behavior.
+
+**Update Note 2:** [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/): the default value of `-http.shutdownDelay` command-line flag has changed from `0` to `5s`, so vmauth stops 5 seconds later after receiving a shutdown signal. Set `-http.shutdownDelay=0` to restore the previous behavior.
+
+* FEATURE: [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/): set the default value for `-http.shutdownDelay` command-line flag to `5s`. During this delay vmauth keeps serving requests and returns non-OK responses from `/health`, so load balancers in front of vmauth can route new requests to other instances before it stops. See [#12116](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12116).
+* FEATURE: all VictoriaMetrics components: increase the default value for `-http.idleConnTimeout` command-line flag from `1m` to `65s`, so it is above the default idle timeout of most load balancers (for example, 60s in AWS ALB). Previously, the server could close an idle connection at the moment the load balancer sent a new request over it, which resulted in `502` errors. See [#12116](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12116).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

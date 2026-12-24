@@ -99,6 +99,7 @@ func main() {
 	// Write flags and help message to stdout, since it is easier to grep or pipe.
 	flag.CommandLine.SetOutput(os.Stdout)
 	flag.Usage = usage
+	setDefaultShutdownDelay()
 	envflag.Parse()
 	initSecretFlags()
 	buildinfo.Init()
@@ -1005,4 +1006,12 @@ func slowdownUnauthorizedResponse(r *http.Request) {
 // initSecretFlags manages the secret flags for this app and must be called after flag parsing and before logger init.
 func initSecretFlags() {
 	pushmetrics.InitSecretFlags()
+}
+
+// vmauth usually runs behind a load balancer, so give it time to route new requests
+// to other instances before shutdown. See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12116
+func setDefaultShutdownDelay() {
+	f := flag.Lookup("http.shutdownDelay")
+	f.DefValue = "5s"
+	_ = f.Value.Set(f.DefValue)
 }
