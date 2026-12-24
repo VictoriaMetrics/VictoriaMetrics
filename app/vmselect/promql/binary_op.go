@@ -689,6 +689,30 @@ func fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight []*timeseries) {
 
 	// canMergeRight[j] reports whether the current tsLeft can be merged with tssRight[j].
 	canMergeRight := make([]bool, len(tssRight))
+
+	// The right-hand side may only fill gaps at timestamps where none of the
+	// left-hand side series of this group has a value. Otherwise a left-hand
+	// side series with a gap would be filled from a right-hand side series with
+	// the same labels even though another left-hand side series is present.
+	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12253
+	leftHasValue := make([]bool, len(tssLeft[0].Values))
+	for _, tsLeft := range tssLeft {
+		for i, v := range tsLeft.Values {
+			if !math.IsNaN(v) {
+				leftHasValue[i] = true
+			}
+		}
+	}
+
+	// Drop all the right-hand side values at timestamps where some left-hand side series has a value.
+	for _, tsRight := range tssRight {
+		for i, hasValue := range leftHasValue {
+			if hasValue {
+				tsRight.Values[i] = nan
+			}
+		}
+	}
+
 	for _, tsLeft := range tssLeft {
 		valuesLeft := tsLeft.Values
 		nameLeft = marshalMetricNameSorted(nameLeft[:0], &tsLeft.MetricName)
@@ -696,20 +720,18 @@ func fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight []*timeseries) {
 			nameRight := namesRight[namesRightStarts[j]:namesRightStarts[j+1]]
 			canMergeRight[j] = bytes.Equal(nameLeft, nameRight)
 		}
-		for i, v := range valuesLeft {
-			leftIsNaN := math.IsNaN(v)
+		for i := range valuesLeft {
+			if leftHasValue[i] {
+				continue
+			}
 			for j, tsRight := range tssRight {
-				canBeMerged := canMergeRight[j]
-				valueRight := tsRight.Values[i]
-				if leftIsNaN && canBeMerged {
-					// fill NaNs with valueRight if labels match
-					valuesLeft[i] = valueRight
+				if !canMergeRight[j] {
+					continue
 				}
-				if !leftIsNaN || canBeMerged {
-					// set NaN to valueRight if valueLeft is not NaN
-					// or if left and right can be merged
-					tsRight.Values[i] = nan
-				}
+				// fill NaNs with valueRight if labels match
+				valuesLeft[i] = tsRight.Values[i]
+				// set NaN to valueRight if left and right can be merged
+				tsRight.Values[i] = nan
 			}
 		}
 	}
