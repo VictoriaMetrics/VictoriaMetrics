@@ -1,6 +1,7 @@
 package promql
 
 import (
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -10381,6 +10382,77 @@ func TestExecSuccess(t *testing.T) {
 		}}
 
 		resultExpected := []netstorage.Result{r}
+		f(q, resultExpected)
+	})
+	t.Run(`(series1 or series2) or on() series`, func(t *testing.T) {
+		t.Parallel()
+		// The right-hand side must be ignored at timestamps where any left-hand side series has a value,
+		// independently of the order of left-hand side series.
+		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12253
+		newResult := func(v string, values []float64) netstorage.Result {
+			r := netstorage.Result{
+				MetricName: metricNameExpected,
+				Values:     values,
+				Timestamps: timestampsExpected,
+			}
+			if v != "" {
+				r.MetricName.Tags = []storage.Tag{{Key: []byte("v"), Value: []byte(v)}}
+			}
+			return r
+		}
+		check := func(left1, left2, right string, resultExpected ...netstorage.Result) {
+			t.Helper()
+			f(fmt.Sprintf(`(%s or %s) or on() %s`, left1, left2, right), resultExpected)
+			f(fmt.Sprintf(`(%s or %s) or on() %s`, left2, left1, right), resultExpected)
+		}
+
+		a := `(label_set(1, "v", "a") and on() (time() <= 1400))`
+		b := `(label_set(1, "v", "b") and on() (time() > 1400))`
+		check(a, b, `label_set(2, "v", "a")`,
+			newResult("a", []float64{1, 1, 1, nan, nan, nan}),
+			newResult("b", []float64{nan, nan, nan, 1, 1, 1}))
+
+		// All the right-hand side series must be returned when the whole left-hand side is missing.
+		b = `(label_set(1, "v", "b") and on() (time() > 1400 and time() <= 1800))`
+		check(a, b, `(label_set(2, "v", "a") or label_set(3, "v", "b") or label_set(4, "v", "c"))`,
+			newResult("a", []float64{1, 1, 1, nan, nan, 2}),
+			newResult("b", []float64{nan, nan, nan, 1, 1, 3}),
+			newResult("c", []float64{nan, nan, nan, nan, nan, 4}))
+
+		// The right-hand side without labels must be merged with the left-hand side series without labels.
+		noLabels := `(vector(1) and on() (time() <= 1400))`
+		check(noLabels, b, `vector(2)`,
+			newResult("", []float64{1, 1, 1, nan, nan, 2}),
+			newResult("b", []float64{nan, nan, nan, 1, 1, nan}))
+	})
+	t.Run(`series or on(host) series with multiple groups`, func(t *testing.T) {
+		t.Parallel()
+		// Groups must be processed independently of each other.
+		q := `(
+			(label_set(1, "host", "x", "v", "a") and on() (time() <= 1400))
+				or
+			(label_set(1, "host", "y", "v", "a") and on() (time() > 1400))
+		) or on(host) (
+			label_set(2, "host", "x", "v", "b") or label_set(3, "host", "y", "v", "b")
+		)`
+		newResult := func(host, v string, values []float64) netstorage.Result {
+			r := netstorage.Result{
+				MetricName: metricNameExpected,
+				Values:     values,
+				Timestamps: timestampsExpected,
+			}
+			r.MetricName.Tags = []storage.Tag{
+				{Key: []byte("host"), Value: []byte(host)},
+				{Key: []byte("v"), Value: []byte(v)},
+			}
+			return r
+		}
+		resultExpected := []netstorage.Result{
+			newResult("x", "a", []float64{1, 1, 1, nan, nan, nan}),
+			newResult("y", "a", []float64{nan, nan, nan, 1, 1, 1}),
+			newResult("x", "b", []float64{nan, nan, nan, 2, 2, 2}),
+			newResult("y", "b", []float64{3, 3, 3, nan, nan, nan}),
+		}
 		f(q, resultExpected)
 	})
 	t.Run(`scalar or timeseries`, func(t *testing.T) {
