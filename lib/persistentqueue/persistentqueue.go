@@ -530,7 +530,13 @@ func (q *queue) skipBrokenChunkFile() error {
 	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/1030
 	q.readerOffset += q.chunkFileSize - q.readerOffset%q.chunkFileSize
 	if q.readerOffset >= q.writerOffset {
-		q.mustResetFiles()
+		if q.readerPath == q.writerPath {
+			q.mustResetFiles()
+			return errEmptyQueue
+		}
+		if err := q.nextChunkFileForRead(); err != nil {
+			return err
+		}
 		return errEmptyQueue
 	}
 	return q.nextChunkFileForRead()
