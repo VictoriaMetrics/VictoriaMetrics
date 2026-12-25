@@ -10425,6 +10425,36 @@ func TestExecSuccess(t *testing.T) {
 			newResult("", []float64{1, 1, 1, nan, nan, 2}),
 			newResult("b", []float64{nan, nan, nan, 1, 1, nan}))
 	})
+	t.Run(`series or on(host) series with multiple groups`, func(t *testing.T) {
+		t.Parallel()
+		// Groups must be processed independently of each other.
+		q := `(
+			(label_set(1, "host", "x", "v", "a") and on() (time() <= 1400))
+				or
+			(label_set(1, "host", "y", "v", "a") and on() (time() > 1400))
+		) or on(host) (
+			label_set(2, "host", "x", "v", "b") or label_set(3, "host", "y", "v", "b")
+		)`
+		newResult := func(host, v string, values []float64) netstorage.Result {
+			r := netstorage.Result{
+				MetricName: metricNameExpected,
+				Values:     values,
+				Timestamps: timestampsExpected,
+			}
+			r.MetricName.Tags = []storage.Tag{
+				{Key: []byte("host"), Value: []byte(host)},
+				{Key: []byte("v"), Value: []byte(v)},
+			}
+			return r
+		}
+		resultExpected := []netstorage.Result{
+			newResult("x", "a", []float64{1, 1, 1, nan, nan, nan}),
+			newResult("y", "a", []float64{nan, nan, nan, 1, 1, 1}),
+			newResult("x", "b", []float64{nan, nan, nan, 2, 2, 2}),
+			newResult("y", "b", []float64{3, 3, 3, nan, nan, nan}),
+		}
+		f(q, resultExpected)
+	})
 	t.Run(`scalar or timeseries`, func(t *testing.T) {
 		t.Parallel()
 		q := `time() > 1400 or label_set(123, "foo", "bar")`
