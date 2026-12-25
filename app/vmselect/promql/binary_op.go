@@ -639,7 +639,8 @@ func fillLeftNaNsWithRightValues(tssLeft, tssRight []*timeseries) {
 }
 
 // fillLeftNaNsWithRightValuesOrMerge drops tssRight values at timestamps where at least a single tssLeft series has a value.
-// The remaining tssRight values are moved to tssLeft series with the same labels, in order to avoid duplicate series in the output.
+// The remaining values of tssRight series are moved to tssLeft series with the same labels, if any.
+// This avoids duplicate series in the output.
 //
 // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/7759
 // https://github.com/VictoriaMetrics/VictoriaMetrics/issues/7640
