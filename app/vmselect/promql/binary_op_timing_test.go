@@ -111,6 +111,27 @@ func BenchmarkBinaryOpOr(b *testing.B) {
 			}
 		})
 	})
+	b.Run("tss:1000 or on(instance) tss:1000 points:300", func(b *testing.B) {
+		// Every left-hand side series is matched with a single right-hand side series, so there are 1000 groups.
+		benchmarkBinaryOpOr(b, func() *binaryOpFuncArg {
+			left, right := make([]*timeseries, 1000), make([]*timeseries, 1000)
+			for i := range left {
+				left[i] = tsWithPoints("a", 300)
+				right[i] = tsWithPoints("b", 300)
+				instance := fmt.Appendf(nil, "10.0.0.1:%d", i)
+				left[i].MetricName.Tags[1].Value = instance
+				right[i].MetricName.Tags[1].Value = instance
+				for j := i % 3; j < 300; j += 3 {
+					left[i].Values[j] = nan
+				}
+			}
+			return &binaryOpFuncArg{
+				be:    mustParseMetricsQL("a or on(instance) b"),
+				left:  left,
+				right: right,
+			}
+		})
+	})
 	b.Run("tss:1000 or on() vector(0)", func(b *testing.B) {
 		benchmarkBinaryOpOr(b, func() *binaryOpFuncArg {
 			left := make([]*timeseries, 1000)
@@ -127,6 +148,7 @@ func BenchmarkBinaryOpOr(b *testing.B) {
 }
 
 func benchmarkBinaryOpOr(b *testing.B, newBfa func() *binaryOpFuncArg) {
+	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
 		// binaryOpOr modifies series in place, so every goroutine needs its own series.
 		bfa := newBfa()
