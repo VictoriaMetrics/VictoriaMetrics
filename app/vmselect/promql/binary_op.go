@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/slicesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
 	"github.com/VictoriaMetrics/metricsql"
 	"github.com/VictoriaMetrics/metricsql/binaryop"
@@ -600,13 +601,15 @@ func binaryOpOr(bfa *binaryOpFuncArg) ([]*timeseries, error) {
 	sortSeriesByMetricName(rvs)
 	rvsLen := len(rvs)
 
+	// Re-use leftHasValue across groups in order to reduce memory allocations.
+	var leftHasValue []bool
 	for k, tssRight := range mRight {
 		tssLeft := mLeft[k]
 		if tssLeft == nil {
 			rvs = append(rvs, tssRight...)
 			continue
 		}
-		fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight)
+		leftHasValue = fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight, leftHasValue)
 		// tssRight might be filled with NaNs after merge
 		tssRight = removeEmptySeries(tssRight)
 		rvs = append(rvs, tssRight...)
@@ -642,17 +645,20 @@ func fillLeftNaNsWithRightValues(tssLeft, tssRight []*timeseries) {
 // The remaining values of tssRight series are moved to tssLeft series with the same labels, if any.
 // This avoids duplicate series in the output.
 //
+// leftHasValue is a scratch buffer. The returned buffer can be passed to the next call in order to reduce memory allocations.
+//
 // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/7759
 // https://github.com/VictoriaMetrics/VictoriaMetrics/issues/7640
 // https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12253
-func fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight []*timeseries) {
+func fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight []*timeseries, leftHasValue []bool) []bool {
 	if len(tssLeft) == 0 {
-		return
+		return leftHasValue
 	}
 
 	// Process all the tssLeft series before moving any values from tssRight.
 	// Otherwise the result depends on the order of tssLeft series.
-	leftHasValue := make([]bool, len(tssLeft[0].Values))
+	leftHasValue = slicesutil.SetLength(leftHasValue, len(tssLeft[0].Values))
+	clear(leftHasValue)
 	for _, tsLeft := range tssLeft {
 		for i, v := range tsLeft.Values {
 			if !math.IsNaN(v) {
@@ -677,7 +683,7 @@ func fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight []*timeseries) {
 				moveNonNaNValues(tsLeft.Values, tssRight[0].Values)
 			}
 		}
-		return
+		return leftHasValue
 	}
 
 	var nameLeft []byte
@@ -701,6 +707,7 @@ func fillLeftNaNsWithRightValuesOrMerge(tssLeft, tssRight []*timeseries) {
 			}
 		}
 	}
+	return leftHasValue
 }
 
 // moveNonNaNValues moves non-NaN values from src to dst and replaces them with NaNs at src.
