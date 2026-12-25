@@ -390,3 +390,42 @@ func mustCreateEmptyMetainfo(path, name string) {
 		panic(fmt.Errorf("cannot create metainfo: %w", err))
 	}
 }
+
+func TestSkipBrokenChunkBeforeEmptyWriteChunk(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "queue")
+	q := mustOpenInternal(path, "foobar", 1024, 256, 0)
+	for range 4 {
+		q.MustWriteBlock(make([]byte, 200))
+	}
+	if err := q.nextChunkFileForWrite(); err != nil {
+		t.Fatalf("unexpected error rotating write chunk: %s", err)
+	}
+	q.MustClose()
+
+	// Simulate truncated previous chunk file after unclean shutdown.
+	if err := os.Truncate(filepath.Join(path, fmt.Sprintf("%016X", 0)), 500); err != nil {
+		t.Fatalf("unexpected error truncating chunk file: %s", err)
+	}
+
+	q = mustOpenInternal(path, "foobar", 1024, 256, 0)
+	// First two blocks succeed; the 3rd (truncated) block triggers skipBrokenChunkFile
+	// and must recover cleanly onto the empty write chunk without panicking.
+	for i := range 2 {
+		if _, ok := q.MustReadBlockNonblocking(nil); !ok {
+			t.Fatalf("expected block %d to be readable", i)
+		}
+	}
+	if _, ok := q.MustReadBlockNonblocking(nil); ok {
+		t.Fatalf("expected queue to be empty after skipping broken chunk")
+	}
+	q.MustClose()
+
+	// Reopening after recovery must succeed and accept new writes cleanly.
+	q = mustOpenInternal(path, "foobar", 1024, 256, 0)
+	defer q.MustClose()
+	q.MustWriteBlock([]byte("after-recovery"))
+	got, ok := q.MustReadBlockNonblocking(nil)
+	if !ok || string(got) != "after-recovery" {
+		t.Fatalf("unexpected block after recovery: ok=%v, got=%q", ok, got)
+	}
+}
