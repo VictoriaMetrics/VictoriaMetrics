@@ -756,6 +756,7 @@ var (
 	missingRouteRequests     = metrics.NewCounter(`vmauth_http_request_errors_total{reason="missing_route"}`)
 	deniedRequests           = metrics.NewCounter(`vmauth_http_request_errors_total{reason="denied_paths"}`)
 	clientCanceledRequests   = metrics.NewCounter(`vmauth_http_request_errors_total{reason="client_canceled"}`)
+	shutdownCanceledRequests = metrics.NewCounter(`vmauth_http_request_errors_total{reason="shutdown_canceled"}`)
 	rejectSlowClientRequests = metrics.NewCounter(`vmauth_http_request_errors_total{reason="reject_slow_client"}`)
 
 	bufferRequestBodyDuration = metrics.NewSummary(`vmauth_buffer_request_body_duration_seconds`)
@@ -850,16 +851,18 @@ func handleDeniedPathError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func handleRequestContextCanceled(w http.ResponseWriter, r *http.Request) {
-	clientCanceledRequests.Inc()
-	if httpserver.IsServerShutdown(r.Context()) {
-		// The client connection is still open, so return an error instead of
-		// letting net/http send an implicit 200 OK response.
-		err := &httpserver.ErrorWithStatusCode{
-			Err:        errors.New("request canceled because the server is shutting down"),
-			StatusCode: http.StatusServiceUnavailable,
-		}
-		httpserver.Errorf(w, r, "%s", err)
+	if !httpserver.IsServerShutdown(r.Context()) {
+		clientCanceledRequests.Inc()
+		return
 	}
+	shutdownCanceledRequests.Inc()
+	// The client connection is still open, so return an error instead of
+	// letting net/http send an implicit 200 OK response.
+	err := &httpserver.ErrorWithStatusCode{
+		Err:        errors.New("request canceled because the server is shutting down"),
+		StatusCode: http.StatusServiceUnavailable,
+	}
+	httpserver.Errorf(w, r, "%s", err)
 }
 
 func handleConcurrencyLimitError(w http.ResponseWriter, r *http.Request, err error) {

@@ -26,7 +26,7 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
-* BUGFIX: [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/): return `503 Service Unavailable` instead of an empty `200 OK` response when an in-flight request is canceled during graceful shutdown. See [#12271](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12271).
+* BUGFIX: [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/): return `503 Service Unavailable` instead of an empty `200 OK` response when an in-flight request is canceled during graceful shutdown. Such requests are counted by the new `vmauth_http_request_errors_total{reason="shutdown_canceled"}` metric. See [#12271](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12271).
 
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 

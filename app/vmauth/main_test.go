@@ -26,6 +26,8 @@ import (
 func TestHandleRequestContextCanceled(t *testing.T) {
 	f := func(cause error, wantResponse bool) {
 		t.Helper()
+		clientCanceledBefore := clientCanceledRequests.Get()
+		shutdownCanceledBefore := shutdownCanceledRequests.Get()
 		ctx, cancel := context.WithCancelCause(context.Background())
 		cancel(cause)
 		r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost/foo", nil)
@@ -41,8 +43,22 @@ func TestHandleRequestContextCanceled(t *testing.T) {
 			if w.Body.Len() == 0 {
 				t.Fatalf("response body must contain an error message")
 			}
-		} else if w.Body.Len() != 0 {
-			t.Fatalf("unexpected response body for client-canceled request: %q", w.Body.String())
+			if got := clientCanceledRequests.Get() - clientCanceledBefore; got != 0 {
+				t.Fatalf("unexpected client_canceled counter increase for shutdown cancellation; got %d; want 0", got)
+			}
+			if got := shutdownCanceledRequests.Get() - shutdownCanceledBefore; got != 1 {
+				t.Fatalf("unexpected shutdown_canceled counter increase; got %d; want 1", got)
+			}
+		} else {
+			if w.Body.Len() != 0 {
+				t.Fatalf("unexpected response body for client-canceled request: %q", w.Body.String())
+			}
+			if got := clientCanceledRequests.Get() - clientCanceledBefore; got != 1 {
+				t.Fatalf("unexpected client_canceled counter increase; got %d; want 1", got)
+			}
+			if got := shutdownCanceledRequests.Get() - shutdownCanceledBefore; got != 0 {
+				t.Fatalf("unexpected shutdown_canceled counter increase; got %d; want 0", got)
+			}
 		}
 	}
 	f(context.Canceled, false)

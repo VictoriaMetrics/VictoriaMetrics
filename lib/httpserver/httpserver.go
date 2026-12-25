@@ -793,7 +793,7 @@ func SendError(w http.ResponseWriter, err error) {
 		statusCode = esc.StatusCode
 	}
 
-	if rwa, ok := w.(*responseWriterWithAbort); ok && rwa.sentHeaders {
+	if rwa := unwrapResponseWriterWithAbort(w); rwa != nil && rwa.sentHeaders {
 		// HTTP status code has been already sent to client, so it cannot be sent again.
 		// Just write errStr to the response and abort the client connection, so the client could notice the error.
 		//
@@ -805,6 +805,24 @@ func SendError(w http.ResponseWriter, err error) {
 		return
 	}
 	http.Error(w, errStr, statusCode)
+}
+
+// unwrapResponseWriterWithAbort returns the responseWriterWithAbort wrapped by w, if any.
+//
+// Handlers may wrap w (for example, to capture the response status code for access
+// logging), so the abort support must be searched through the Unwrap chain.
+func unwrapResponseWriterWithAbort(w http.ResponseWriter) *responseWriterWithAbort {
+	for w != nil {
+		if rwa, ok := w.(*responseWriterWithAbort); ok {
+			return rwa
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return nil
+		}
+		w = u.Unwrap()
+	}
+	return nil
 }
 
 // LogHTTPError logs the errStr with the client remote address and the request URI obtained from r.
