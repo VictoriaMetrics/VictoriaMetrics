@@ -83,7 +83,16 @@ var (
 type server struct {
 	shutdownDelayDeadline atomic.Int64
 	s                     *http.Server
-	cancel                context.CancelFunc
+	cancel                context.CancelCauseFunc
+}
+
+// ErrServerShutdown is the cancellation cause for in-flight requests canceled
+// because the HTTP server is shutting down.
+var ErrServerShutdown = errors.New("http server is shutting down")
+
+// IsServerShutdown returns true if ctx was canceled because the HTTP server is shutting down.
+func IsServerShutdown(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), ErrServerShutdown)
 }
 
 // RequestHandler must serve the given request r and write response to w.
@@ -185,7 +194,7 @@ func serve(addr string, rh RequestHandler, idx int, opts ServeOptions) {
 func serveWithListener(addr string, ln net.Listener, rh RequestHandler, disableBuiltinRoutes bool) {
 	var s server
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	s.s = &http.Server{
 		BaseContext: func(l net.Listener) context.Context {
 			return ctx
@@ -308,7 +317,9 @@ func stop(addr string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), *maxGracefulShutdownDuration)
 	defer cancel()
 
-	t := time.AfterFunc(cancelInflightAfter, s.cancel)
+	t := time.AfterFunc(cancelInflightAfter, func() {
+		s.cancel(ErrServerShutdown)
+	})
 	defer t.Stop()
 
 	if err := s.s.Shutdown(ctx); err != nil {
@@ -782,7 +793,7 @@ func SendError(w http.ResponseWriter, err error) {
 		statusCode = esc.StatusCode
 	}
 
-	if rwa, ok := w.(*responseWriterWithAbort); ok && rwa.sentHeaders {
+	if rwa := unwrapResponseWriterWithAbort(w); rwa != nil && rwa.sentHeaders {
 		// HTTP status code has been already sent to client, so it cannot be sent again.
 		// Just write errStr to the response and abort the client connection, so the client could notice the error.
 		//
@@ -794,6 +805,24 @@ func SendError(w http.ResponseWriter, err error) {
 		return
 	}
 	http.Error(w, errStr, statusCode)
+}
+
+// unwrapResponseWriterWithAbort returns the responseWriterWithAbort wrapped by w, if any.
+//
+// Handlers may wrap w (for example, to capture the response status code for access
+// logging), so the abort support must be searched through the Unwrap chain.
+func unwrapResponseWriterWithAbort(w http.ResponseWriter) *responseWriterWithAbort {
+	for w != nil {
+		if rwa, ok := w.(*responseWriterWithAbort); ok {
+			return rwa
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return nil
+		}
+		w = u.Unwrap()
+	}
+	return nil
 }
 
 // LogHTTPError logs the errStr with the client remote address and the request URI obtained from r.

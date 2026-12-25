@@ -1,7 +1,10 @@
 package httpserver
 
 import (
+	"bufio"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -142,6 +145,33 @@ func TestAuthKeyMetrics(t *testing.T) {
 	tstWithOutAuthKey("test", "wrong", 401)
 	tstWithOutAuthKey("wrong", "pass", 401)
 	tstWithOutAuthKey("wrong", "wrong", 401)
+}
+
+func TestUnwrapResponseWriterWithAbort(t *testing.T) {
+	rw := &responseWriterWithAbort{ResponseWriter: httptest.NewRecorder()}
+	type plainWrapper struct {
+		http.ResponseWriter
+	}
+	f := func(w http.ResponseWriter, want *responseWriterWithAbort) {
+		t.Helper()
+		if got := unwrapResponseWriterWithAbort(w); got != want {
+			t.Fatalf("unexpected responseWriterWithAbort; got %p; want %p", got, want)
+		}
+	}
+	f(nil, nil)
+	f(httptest.NewRecorder(), nil)
+	f(rw, rw)
+	f(&unwrappingWrapper{ResponseWriter: rw}, rw)
+	f(&unwrappingWrapper{ResponseWriter: &unwrappingWrapper{ResponseWriter: rw}}, rw)
+	f(&plainWrapper{ResponseWriter: rw}, nil)
+}
+
+type unwrappingWrapper struct {
+	http.ResponseWriter
+}
+
+func (w *unwrappingWrapper) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 func TestHandlerWrapperOptionsRequest(t *testing.T) {
@@ -318,4 +348,50 @@ func TestIsProtectedByAuthFlag(t *testing.T) {
 
 	f("/api/v1/query", false, false)
 	f("/api/v1/query", true, true)
+}
+
+func TestSendErrorAbortsWrappedResponseWriterWithAbort(t *testing.T) {
+	conn := &stubConn{}
+	rw := &responseWriterWithAbort{ResponseWriter: &fakeHijackWriter{conn: conn}}
+	rw.WriteHeader(http.StatusOK)
+	SendError(&unwrappingWrapper{ResponseWriter: rw}, &ErrorWithStatusCode{
+		Err:        fmt.Errorf("response is already started"),
+		StatusCode: http.StatusServiceUnavailable,
+	})
+	if !rw.aborted {
+		t.Fatalf("the response connection must be aborted when SendError receives a wrapped responseWriterWithAbort")
+	}
+}
+
+type stubConn struct {
+	net.Conn
+}
+
+func (c *stubConn) Write(p []byte) (int, error) { return len(p), nil }
+func (c *stubConn) Close() error                { return nil }
+func (c *stubConn) LocalAddr() net.Addr         { return stubAddr{} }
+func (c *stubConn) RemoteAddr() net.Addr        { return stubAddr{} }
+
+type stubAddr struct{}
+
+func (stubAddr) Network() string { return "tcp" }
+func (stubAddr) String() string  { return "127.0.0.1:0" }
+
+type fakeHijackWriter struct {
+	http.ResponseWriter
+	conn net.Conn
+}
+
+func (w *fakeHijackWriter) Header() http.Header {
+	return http.Header{}
+}
+
+func (w *fakeHijackWriter) Write(p []byte) (int, error) {
+	return len(p), nil
+}
+
+func (w *fakeHijackWriter) WriteHeader(int) {}
+
+func (w *fakeHijackWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return w.conn, bufio.NewReadWriter(bufio.NewReader(w.conn), bufio.NewWriter(w.conn)), nil
 }

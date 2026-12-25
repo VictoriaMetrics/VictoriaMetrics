@@ -558,7 +558,7 @@ func tryProcessingRequest(w http.ResponseWriter, r *http.Request, targetURL *url
 
 	if errors.Is(r.Context().Err(), context.Canceled) {
 		// Do not retry canceled requests.
-		clientCanceledRequests.Inc()
+		handleRequestContextCanceled(w, r)
 		return true, false
 	}
 
@@ -618,7 +618,7 @@ func tryProcessingRequest(w http.ResponseWriter, r *http.Request, targetURL *url
 
 	if errors.Is(r.Context().Err(), context.Canceled) {
 		// Do not retry canceled requests.
-		clientCanceledRequests.Inc()
+		handleRequestContextCanceled(w, r)
 		return true, false
 	}
 
@@ -756,6 +756,7 @@ var (
 	missingRouteRequests     = metrics.NewCounter(`vmauth_http_request_errors_total{reason="missing_route"}`)
 	deniedRequests           = metrics.NewCounter(`vmauth_http_request_errors_total{reason="denied_paths"}`)
 	clientCanceledRequests   = metrics.NewCounter(`vmauth_http_request_errors_total{reason="client_canceled"}`)
+	shutdownCanceledRequests = metrics.NewCounter(`vmauth_http_request_errors_total{reason="shutdown_canceled"}`)
 	rejectSlowClientRequests = metrics.NewCounter(`vmauth_http_request_errors_total{reason="reject_slow_client"}`)
 
 	bufferRequestBodyDuration = metrics.NewSummary(`vmauth_buffer_request_body_duration_seconds`)
@@ -849,11 +850,26 @@ func handleDeniedPathError(w http.ResponseWriter, r *http.Request, err error) {
 	httpserver.Errorf(w, r, "%s", err)
 }
 
+func handleRequestContextCanceled(w http.ResponseWriter, r *http.Request) {
+	if !httpserver.IsServerShutdown(r.Context()) {
+		clientCanceledRequests.Inc()
+		return
+	}
+	shutdownCanceledRequests.Inc()
+	// The client connection is still open, so return an error instead of
+	// letting net/http send an implicit 200 OK response.
+	err := &httpserver.ErrorWithStatusCode{
+		Err:        errors.New("request canceled because the server is shutting down"),
+		StatusCode: http.StatusServiceUnavailable,
+	}
+	httpserver.Errorf(w, r, "%s", err)
+}
+
 func handleConcurrencyLimitError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(r.Context().Err(), context.Canceled) {
 		// Do not return any response for the request canceled by the client,
 		// since the connection to the client is already closed.
-		clientCanceledRequests.Inc()
+		handleRequestContextCanceled(w, r)
 		return
 	}
 
