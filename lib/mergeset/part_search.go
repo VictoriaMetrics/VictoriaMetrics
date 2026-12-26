@@ -339,6 +339,12 @@ func (ps *partSearch) getInmemoryBlock(bh *blockHeader) (*inmemoryBlock, error) 
 		ib.unmarshalSingleItem(bh.commonPrefix, bh.firstItem, bh.marshalType)
 		return ib, nil
 	}
+	if bh.itemsBlockSize == 0 {
+		// Blocks with zero-size items data contain identical items equal to commonPrefix.
+		// Skip the cache because itemsBlockOffset doesn't advance for such blocks,
+		// so they may share the cache key with the next block.
+		return ps.readInmemoryBlock(bh)
+	}
 	ibKey := blockcache.Key{
 		Part:   ps.p,
 		Offset: bh.itemsBlockOffset,
