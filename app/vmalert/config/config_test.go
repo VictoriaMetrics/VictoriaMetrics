@@ -1,10 +1,12 @@
 package config
 
 import (
+	"flag"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -679,4 +681,56 @@ rules:
     expr: sum by(job) (up == 1)
 `, url.Values{"nocache": {"1"}, "denyPartialResponse": {"true"}})
 	})
+}
+
+func TestParseIgnoreDotFiles(t *testing.T) {
+	dir := t.TempDir()
+	nested := filepath.Join(dir, ".team")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths := []string{filepath.Join(dir, "**", "*.yaml")}
+	hidden := filepath.Join(dir, ".alerts.yaml")
+	write(hidden, "groups:\n- name: hidden\n")
+	write(filepath.Join(nested, "visible.yaml"), "groups:\n- name: visible\n")
+	groups, err := Parse(paths, nil, false)
+	if err != nil || len(groups) != 2 {
+		t.Fatalf("expected both files by default; got %v, err: %v", groups, err)
+	}
+
+	f := flag.Lookup("rule.ignoreDotFiles")
+	if f == nil {
+		t.Fatal("missing -rule.ignoreDotFiles flag")
+	}
+	original := f.Value.String()
+	if err := flag.Set("rule.ignoreDotFiles", "true"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := flag.Set("rule.ignoreDotFiles", original); err != nil {
+			t.Error(err)
+		}
+	})
+	groups, err = Parse(paths, nil, false)
+	if err != nil || len(groups) != 1 || groups[0].Name != "visible" {
+		t.Fatalf("expected only visible.yaml; got %v, err: %v", groups, err)
+	}
+
+	// Reload the cached glob after adding a pipeline file and a new rule file.
+	write(filepath.Join(nested, ".pipeline.yaml"), "invalid: [")
+	write(filepath.Join(dir, "new.yaml"), "groups:\n- name: new\n")
+	groups, err = ParseSilent(paths, nil, false)
+	if err != nil || len(groups) != 2 {
+		t.Fatalf("expected both visible files on reload; got %v, err: %v", groups, err)
+	}
+	groups, err = Parse(append(paths, "fs://"+hidden), nil, false)
+	if err != nil || len(groups) != 3 {
+		t.Fatalf("expected explicit dot file alongside glob matches; got %v, err: %v", groups, err)
+	}
 }
