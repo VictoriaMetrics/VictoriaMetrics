@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/): add `-rule.ignoreDotFiles` to skip dot files matched by local rule globs. See [this issue](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5003).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

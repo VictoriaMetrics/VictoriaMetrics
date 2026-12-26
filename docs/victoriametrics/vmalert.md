@@ -83,6 +83,11 @@ Then run `vmalert`:
     -external.label=replica=a                # Multiple external labels may be set
 ```
 
+Local `-rule` glob patterns include dot files by default. To skip files such as `.pipeline.yaml`
+on startup and reload, use `-rule='rules/**/*.yaml' -rule.ignoreDotFiles` {{% available_from "#" %}}.
+Only the file name is checked, so `rules/.team/alerts.yaml` still matches.
+You can include a specific dot file by adding its explicit path, such as `-rule=rules/.alerts.yaml`.
+
 > _To validate configured rules, including expressions and templates, run vmalert with `-rule` and `-dryRun` cmd-line flags._
 
 Note there's a separate `-remoteWrite.url` command-line flag to allow writing results of
