@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/): add `$ruleID` and `.RuleID` [template variables](https://docs.victoriametrics.com/victoriametrics/vmalert/#templating), so annotations can link to the rule page in vmalert or VMUI. See [#11652](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11652).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

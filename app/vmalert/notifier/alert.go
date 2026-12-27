@@ -19,6 +19,8 @@ import (
 type Alert struct {
 	// GroupID contains the ID of the parent rules group
 	GroupID uint64
+	// RuleID contains the ID of the parent rule
+	RuleID uint64
 	// Name represents Alert name
 	Name string
 	// Type defines the datasource type of the Alert
@@ -89,6 +91,7 @@ type AlertTplData struct {
 	Interval  time.Duration
 	AlertID   uint64
 	GroupID   uint64
+	RuleID    uint64
 	ActiveAt  time.Time
 	For       time.Duration
 	IsPartial bool
@@ -104,6 +107,7 @@ var tplHeaders = []string{
 	"{{ $externalURL := .ExternalURL }}",
 	"{{ $alertID := .AlertID }}",
 	"{{ $groupID := .GroupID }}",
+	"{{ $ruleID := .RuleID }}",
 	"{{ $activeAt := .ActiveAt }}",
 	"{{ $for := .For }}",
 	"{{ $isPartial := .IsPartial }}",
@@ -122,6 +126,7 @@ func (a *Alert) ExecTemplate(q templates.QueryFn, labels, annotations map[string
 		Interval: a.Interval,
 		AlertID:  a.ID,
 		GroupID:  a.GroupID,
+		RuleID:   a.RuleID,
 		ActiveAt: a.ActiveAt,
 		For:      a.For,
 	}

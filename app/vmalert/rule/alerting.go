@@ -629,6 +629,7 @@ func (ar *AlertingRule) expandAnnotationTemplates(m datasource.Metric, qFn templ
 		Interval:  ar.EvalInterval,
 		AlertID:   hash(ls.processed),
 		GroupID:   ar.GroupID,
+		RuleID:    ar.RuleID,
 		ActiveAt:  activeAt,
 		For:       ar.For,
 		IsPartial: isPartial,
@@ -685,6 +686,7 @@ func (ar *AlertingRule) newAlert(m datasource.Metric, start time.Time, labels, a
 	}
 	return &notifier.Alert{
 		GroupID:     ar.GroupID,
+		RuleID:      ar.RuleID,
 		Name:        ar.Name,
 		Type:        ar.Type.String(),
 		Expr:        ar.Expr,

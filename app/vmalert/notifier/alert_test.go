@@ -168,14 +168,15 @@ func TestAlertExecTemplate(t *testing.T) {
 		"description": fmt.Sprintf("It is 10000 connections for localhost (cluster-%s)", extCluster),
 	})
 
-	// alert and group IDs
+	// alert, group and rule IDs
 	f(&Alert{
 		ID:      42,
 		GroupID: 24,
+		RuleID:  7,
 	}, map[string]string{
-		"url": "/api/v1/alert?alertID={{$alertID}}&groupID={{$groupID}}",
+		"url": "/api/v1/alert?alertID={{$alertID}}&groupID={{$groupID}}&ruleID={{$ruleID}}",
 	}, map[string]string{
-		"url": "/api/v1/alert?alertID=42&groupID=24",
+		"url": "/api/v1/alert?alertID=42&groupID=24&ruleID=7",
 	})
 
 	// ActiveAt time
