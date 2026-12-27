@@ -2,12 +2,16 @@ package netstorage
 
 import (
 	"flag"
+	"fmt"
 	"math"
 	"reflect"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/querytracer"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
 )
 
 func TestInitStopNodes(t *testing.T) {
@@ -15,24 +19,129 @@ func TestInitStopNodes(t *testing.T) {
 		t.Fatalf("cannot set vmstorageDialTimeout flag: %s", err)
 	}
 	for range 3 {
-		Init([]string{"host1", "host2"})
+		Init([]string{"host1", "host2"}, nil)
 		runtime.Gosched()
 		MustStop()
 	}
 
 	// Try initializing the netstorage with bigger number of nodes
 	for range 3 {
-		Init([]string{"host1", "host2", "host3"})
+		Init([]string{"host1", "host2", "host3"}, nil)
 		runtime.Gosched()
 		MustStop()
 	}
 
 	// Try initializing the netstorage with smaller number of nodes
 	for range 3 {
-		Init([]string{"host1"})
+		Init([]string{"host1"}, nil)
 		runtime.Gosched()
 		MustStop()
 	}
+}
+
+func TestCollectResultsSkipSlowReplicas(t *testing.T) {
+	origSkipSlowReplicas, origGlobalReplicationFactor := *skipSlowReplicas, *globalReplicationFactor
+	defer func() {
+		*skipSlowReplicas, *globalReplicationFactor = origSkipSlowReplicas, origGlobalReplicationFactor
+	}()
+	*skipSlowReplicas = true
+
+	f := func(addrs, labelFilters []string, groupRF, globalRF, resultsExpected int) {
+		t.Helper()
+		*globalReplicationFactor = globalRF
+		Init(addrs, labelFilters)
+		defer MustStop()
+		for _, sn := range getStorageNodes() {
+			sn.group.replicationFactor = groupRF
+		}
+
+		tfss := [][]storage.TagFilter{{{Key: []byte("region"), Value: []byte("eu")}}}
+		sns := getStorageNodesForTagFilterss(nil, tfss)
+		snr := startStorageNodesRequest(nil, sns, true, func(_ *querytracer.Tracer, _ uint, _ *storageNode) any {
+			return nil
+		})
+		results := 0
+		_, err := snr.collectResults(partialSearchResults, func(_ any) error {
+			results++
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		if results != resultsExpected {
+			t.Fatalf("unexpected number of collected results; got %d; want %d", results, resultsExpected)
+		}
+	}
+
+	// no label filters
+	f([]string{"host1", "host2", "host3"}, nil, 2, 1, 2)
+
+	// a node is skipped
+	f([]string{"host1", "host2", "host3", "host4"}, []string{"region=eu", "region=eu", "region=eu", "region=us"}, 2, 1, 2)
+
+	// a node is skipped, no replication
+	f([]string{"host1", "host2", "host3"}, []string{"region=eu", "region=eu", "region=us"}, 1, 1, 2)
+
+	// a whole group is skipped
+	f([]string{"g1/host1", "g1/host2", "g2/host3", "g2/host4"}, []string{"region=eu", "region=eu", "region=us", "region=us"}, 2, 1, 1)
+
+	// a whole group is skipped, with global replication
+	f([]string{"g1/host1", "g2/host2", "g3/host3"}, []string{"region=eu", "region=eu", "region=us"}, 1, 2, 1)
+}
+
+func TestCollectResultsUnavailableNodes(t *testing.T) {
+	origGlobalReplicationFactor := *globalReplicationFactor
+	defer func() {
+		*globalReplicationFactor = origGlobalReplicationFactor
+	}()
+
+	f := func(addrs, labelFilters, unavailableAddrs []string, groupRF, globalRF int, errExpected bool) {
+		t.Helper()
+		*globalReplicationFactor = globalRF
+		Init(addrs, labelFilters)
+		defer MustStop()
+		for _, sn := range getStorageNodes() {
+			sn.group.replicationFactor = groupRF
+		}
+
+		tfss := [][]storage.TagFilter{{{Key: []byte("region"), Value: []byte("eu")}}}
+		sns := getStorageNodesForTagFilterss(nil, tfss)
+		for _, denyPartialResponse := range []bool{false, true} {
+			snr := startStorageNodesRequest(nil, sns, denyPartialResponse, func(_ *querytracer.Tracer, _ uint, sn *storageNode) any {
+				if slices.Contains(unavailableAddrs, sn.connPool.Addr()) {
+					return fmt.Errorf("%s is unavailable", sn.connPool.Addr())
+				}
+				return nil
+			})
+			isPartial, err := snr.collectResults(partialSearchResults, func(result any) error {
+				if result != nil {
+					return result.(error)
+				}
+				return nil
+			})
+			if (err != nil) != errExpected {
+				t.Fatalf("unexpected error for denyPartialResponse=%v; got %v; want error: %v", denyPartialResponse, err, errExpected)
+			}
+			if isPartial {
+				t.Fatalf("unexpected partial response for denyPartialResponse=%v", denyPartialResponse)
+			}
+		}
+	}
+
+	// a replica is unavailable
+	f([]string{"host1", "host2", "host3"}, []string{"region=eu", "region=eu", "region=us"}, []string{"host1:8401"}, 2, 1, false)
+
+	// all the queried nodes are unavailable
+	f([]string{"host1", "host2", "host3"}, []string{"region=eu", "region=eu", "region=us"}, []string{"host1:8401", "host2:8401"}, 2, 1, true)
+
+	// fewer queried nodes than -replicationFactor
+	f([]string{"host1", "host2", "host3"}, []string{"region=eu", "region=us", "region=us"}, []string{"host1:8401"}, 2, 1, true)
+
+	// a replica group is unavailable
+	f([]string{"g1/host1", "g2/host2", "g3/host3"}, []string{"region=eu", "region=eu", "region=us"}, []string{"host1:8401"}, 1, 2, false)
+
+	// fewer queried groups than -globalReplicationFactor
+	f([]string{"g1/host1", "g2/host2", "g3/host3"}, []string{"region=eu", "region=us", "region=us"}, []string{"host1:8401"}, 1, 2, true)
 }
 
 func TestMergeSortBlocks(t *testing.T) {

@@ -960,7 +960,7 @@ func LabelNames(ctx context.Context, qt *querytracer.Tracer, denyPartialResponse
 	if err != nil {
 		return nil, false, err
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	snr := startStorageNodesRequest(qt, sns, denyPartialResponse, func(qt *querytracer.Tracer, _ uint, sn *storageNode) any {
 		return execSearchQuery(qt, sq, func(qt *querytracer.Tracer, requestData []byte, _ storage.TenantToken) any {
 			sn.labelNamesRequests.Inc()
@@ -1084,7 +1084,7 @@ func LabelValues(ctx context.Context, qt *querytracer.Tracer, denyPartialRespons
 		labelValues []string
 		err         error
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	snr := startStorageNodesRequest(qt, sns, denyPartialResponse, func(qt *querytracer.Tracer, _ uint, sn *storageNode) any {
 		return execSearchQuery(qt, sq, func(qt *querytracer.Tracer, requestData []byte, _ storage.TenantToken) any {
 			sn.labelValuesRequests.Inc()
@@ -1338,7 +1338,7 @@ func TSDBStatus(ctx context.Context, qt *querytracer.Tracer, denyPartialResponse
 	if err != nil {
 		return nil, false, err
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	snr := startStorageNodesRequest(qt, sns, denyPartialResponse, func(qt *querytracer.Tracer, _ uint, sn *storageNode) any {
 		return execSearchQuery(qt, sq, func(qt *querytracer.Tracer, requestData []byte, _ storage.TenantToken) any {
 			sn.tsdbStatusRequests.Inc()
@@ -1768,7 +1768,7 @@ func ExportBlocks(ctx context.Context, qt *querytracer.Tracer, sq *storage.Searc
 		MinTimestamp: sq.MinTimestamp,
 		MaxTimestamp: sq.MaxTimestamp,
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	blocksRead := newPerNodeCounter(sns)
 	samples := newPerNodeCounter(sns)
 	processBlock := func(mb *storage.MetricBlock, workerID uint) error {
@@ -1817,7 +1817,7 @@ func SearchMetricNames(ctx context.Context, qt *querytracer.Tracer, denyPartialR
 	if err != nil {
 		return nil, false, err
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	snr := startStorageNodesRequest(qt, sns, denyPartialResponse, func(qt *querytracer.Tracer, _ uint, sn *storageNode) any {
 		return execSearchQuery(qt, sq, func(qt *querytracer.Tracer, requestData []byte, t storage.TenantToken) any {
 			sn.searchMetricNamesRequests.Inc()
@@ -1930,7 +1930,10 @@ func ProcessSearchQueryWithMergeLabel(ctx context.Context, qt *querytracer.Trace
 		MinTimestamp: sq.MinTimestamp,
 		MaxTimestamp: sq.MaxTimestamp,
 	}
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
+	if len(sns) == 0 {
+		return &Results{tr: tr}, false, nil
+	}
 	tbfw := newTmpBlocksFileWrapper(sns, mergeLabel)
 	blocksRead := newPerNodeCounter(sns)
 	samples := newPerNodeCounter(sns)
@@ -1990,7 +1993,7 @@ func ProcessSearchQueryWithMergeLabel(ctx context.Context, qt *querytracer.Trace
 // Returns workers count and processBlocks function
 func PrepareProcessRawBlocks(ctx context.Context, qt *querytracer.Tracer, denyPartialResponse bool, sq *storage.SearchQuery,
 ) (int, func(processBlock func(mb []byte, workerID uint) error) (bool, error)) {
-	sns := getStorageNodes()
+	sns := getStorageNodesForTagFilterss(qt, sq.TagFilterss)
 	return len(sns), func(processBlock func(mb []byte, workerID uint) error) (bool, error) {
 		return processBlocksInternal(ctx, qt, sns, denyPartialResponse, sq, processBlock)
 	}
@@ -2190,7 +2193,11 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 	if len(sns) == 0 {
 		return false, nil
 	}
-	groupsCount := sns[0].group.groupsCount
+	nodesPerGroup := make(map[*storageNodesGroup]int)
+	for _, sn := range sns {
+		nodesPerGroup[sn.group]++
+	}
+	groupsCount := len(nodesPerGroup)
 	resultsCollectedPerGroup := make(map[*storageNodesGroup]int, groupsCount)
 	errsPartialPerGroup := make(map[*storageNodesGroup][]error)
 	groupsPartial := make(map[*storageNodesGroup]struct{})
@@ -2231,9 +2238,9 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 			}
 
 			errsPartialPerGroup[group] = append(errsPartialPerGroup[group], err)
-			if snr.denyPartialResponse && len(errsPartialPerGroup[group]) >= group.replicationFactor {
+			if snr.denyPartialResponse && len(errsPartialPerGroup[group]) >= min(group.replicationFactor, nodesPerGroup[group]) {
 				groupsPartial[group] = struct{}{}
-				if len(groupsPartial) < *globalReplicationFactor {
+				if len(groupsPartial) < min(*globalReplicationFactor, groupsCount) {
 					// Ignore this error, since the number of groups with partial results is smaller than the globalReplicationFactor.
 					continue
 				}
@@ -2241,8 +2248,8 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 				// Return the error to the caller if partial responses are denied
 				// and the number of partial responses for the given group reach its replicationFactor,
 				// since this means that the response is partial.
-				snr.finishQueryTracers(fmt.Sprintf("cancel request because partial responses are denied and replicationFactor=%d vmstorage nodes at group %q failed to return response",
-					group.replicationFactor, group.name))
+				snr.finishQueryTracers(fmt.Sprintf("cancel request because partial responses are denied and %d out of %d queried vmstorage nodes at group %q failed to return response",
+					len(errsPartialPerGroup[group]), nodesPerGroup[group], group.name))
 
 				// Returns 503 status code for partial response, so the caller could retry it if needed.
 				err = &httpserver.ErrorWithStatusCode{
@@ -2258,7 +2265,7 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 		if *skipSlowReplicas && len(resultsCollectedPerGroup) > groupsCount-*globalReplicationFactor {
 			groupsWithFullResult := 0
 			for g, n := range resultsCollectedPerGroup {
-				if n > g.nodesCount-g.replicationFactor {
+				if n > nodesPerGroup[g]-g.replicationFactor {
 					groupsWithFullResult++
 				}
 			}
@@ -2276,11 +2283,11 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 	// Verify whether the full result can be returned
 	failedGroups := 0
 	for g, errsPartial := range errsPartialPerGroup {
-		if len(errsPartial) >= g.replicationFactor {
+		if len(errsPartial) >= min(g.replicationFactor, nodesPerGroup[g]) {
 			failedGroups++
 		}
 	}
-	if failedGroups < *globalReplicationFactor {
+	if failedGroups < min(*globalReplicationFactor, groupsCount) {
 		// Assume that the result is full if the the number of failed groups is smaller than the globalReplicationFactor.
 		return false, nil
 	}
@@ -2291,7 +2298,7 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 			// Return only the first error, since it has no sense in returning all errors.
 			firstErr = errsPartial[0]
 		}
-		partialErrorsLogger.Warnf("%d out of %d vmstorage nodes at group %q were unavailable during the query; a sample error: %s", len(errsPartial), g.nodesCount, g.name, errsPartial[0])
+		partialErrorsLogger.Warnf("%d out of %d vmstorage nodes at group %q were unavailable during the query; a sample error: %s", len(errsPartial), nodesPerGroup[g], g.name, errsPartial[0])
 	}
 	if snr.denyPartialResponse || len(resultsCollectedPerGroup) == 0 {
 		// The response cannot be returned as partial.
@@ -2320,32 +2327,18 @@ type storageNodesGroup struct {
 
 	// replicationFactor for the given group
 	replicationFactor int
-
-	// the number of nodes in the group
-	nodesCount int
-
-	// groupsCount is the number of groups in the list the given group belongs to
-	groupsCount int
 }
 
 func initStorageNodeGroups(addrs []string) map[string]*storageNodesGroup {
 	m := make(map[string]*storageNodesGroup)
 	for _, addr := range addrs {
 		groupName, _ := netutil.ParseGroupAddr(addr)
-		g, ok := m[groupName]
-		if !ok {
-			g = &storageNodesGroup{
+		if _, ok := m[groupName]; !ok {
+			m[groupName] = &storageNodesGroup{
 				name:              groupName,
 				replicationFactor: replicationFactor.Get(groupName),
 			}
-			m[groupName] = g
 		}
-		g.nodesCount++
-	}
-
-	groupsCount := len(m)
-	for _, g := range m {
-		g.groupsCount = groupsCount
 	}
 
 	return m
@@ -2354,6 +2347,9 @@ func initStorageNodeGroups(addrs []string) map[string]*storageNodesGroup {
 type storageNode struct {
 	// The group this storageNode belongs to.
 	group *storageNodesGroup
+
+	// Optional -storageNode.labelFilter for the given storageNode.
+	labelFilter storageNodeLabelFilter
 
 	// Connection pool for the given storageNode.
 	connPool *netutil.ConnPool
@@ -3327,6 +3323,9 @@ func readUint64(bc *handshake.BufferedConn) (uint64, error) {
 type storageNodesBucket struct {
 	ms  *metrics.Set
 	sns []*storageNode
+
+	// hasLabelFilters is set if some sns item has -storageNode.labelFilter.
+	hasLabelFilters bool
 }
 
 var storageNodes atomic.Pointer[storageNodesBucket]
@@ -3346,9 +3345,12 @@ func getStorageNodes() []*storageNode {
 
 // Init initializes storage nodes' connections to the given addrs.
 //
+// labelFilters must be empty or contain an optional -storageNode.labelFilter per each addr.
+//
 // MustStop must be called when the initialized connections are no longer needed.
-func Init(addrs []string) {
-	snb := initStorageNodes(addrs)
+func Init(addrs, labelFilters []string) {
+	snlfs := mustParseStorageNodeLabelFilters(addrs, labelFilters)
+	snb := initStorageNodes(addrs, snlfs)
 	setStorageNodesBucket(snb)
 }
 
@@ -3358,7 +3360,10 @@ func MustStop() {
 	mustStopStorageNodes(snb)
 }
 
-func initStorageNodes(addrs []string) *storageNodesBucket {
+// initStorageNodes initializes storage nodes for the given addrs.
+//
+// snlfs contains optional -storageNode.labelFilter values keyed by addrs items.
+func initStorageNodes(addrs []string, snlfs map[string]storageNodeLabelFilter) *storageNodesBucket {
 	if len(addrs) == 0 {
 		logger.Panicf("BUG: addrs must be non-empty")
 	}
@@ -3371,20 +3376,29 @@ func initStorageNodes(addrs []string) *storageNodesBucket {
 	// initialize connections to storage nodes in parallel in order speed up the initialization
 	// for big number of storage nodes.
 	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/4364
+	hasLabelFilters := false
 	for i, addr := range addrs {
+		labelFilter := snlfs[normalizeStorageNodeAddr(addr)]
+		if labelFilter != nil {
+			hasLabelFilters = true
+		}
+
 		var groupName string
 		groupName, addr = netutil.ParseGroupAddr(addr)
 		group := groupsMap[groupName]
 
 		wg.Go(func() {
-			sns[i] = newStorageNode(ms, group, addr)
+			sn := newStorageNode(ms, group, addr)
+			sn.labelFilter = labelFilter
+			sns[i] = sn
 		})
 	}
 	wg.Wait()
 	metrics.RegisterSet(ms)
 	return &storageNodesBucket{
-		sns: sns,
-		ms:  ms,
+		sns:             sns,
+		ms:              ms,
+		hasLabelFilters: hasLabelFilters,
 	}
 }
 
