@@ -29,6 +29,10 @@ func TestParseStorageNodeLabelFilterFailure(t *testing.T) {
 
 	// metric name
 	f(`__name__=up`)
+
+	// tenant labels
+	f(`vm_account_id=1`)
+	f(`vm_project_id=1`)
 }
 
 func TestStorageNodeLabelFilterMayMatchFilterss(t *testing.T) {

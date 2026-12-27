@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/querytracer"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
 )
 
 func TestInitStopNodes(t *testing.T) {
@@ -33,6 +35,56 @@ func TestInitStopNodes(t *testing.T) {
 		runtime.Gosched()
 		MustStop()
 	}
+}
+
+func TestCollectResultsSkipSlowReplicas(t *testing.T) {
+	origSkipSlowReplicas, origGlobalReplicationFactor := *skipSlowReplicas, *globalReplicationFactor
+	defer func() {
+		*skipSlowReplicas, *globalReplicationFactor = origSkipSlowReplicas, origGlobalReplicationFactor
+	}()
+	*skipSlowReplicas = true
+
+	f := func(addrs, labelFilters []string, groupRF, globalRF, resultsExpected int) {
+		t.Helper()
+		*globalReplicationFactor = globalRF
+		Init(addrs, labelFilters)
+		defer MustStop()
+		for _, sn := range getStorageNodes() {
+			sn.group.replicationFactor = groupRF
+		}
+
+		tfss := [][]storage.TagFilter{{{Key: []byte("region"), Value: []byte("eu")}}}
+		sns := getStorageNodesForTagFilterss(nil, tfss)
+		snr := startStorageNodesRequest(nil, sns, true, func(_ *querytracer.Tracer, _ uint, _ *storageNode) any {
+			return nil
+		})
+		results := 0
+		_, err := snr.collectResults(partialSearchResults, func(_ any) error {
+			results++
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		if results != resultsExpected {
+			t.Fatalf("unexpected number of collected results; got %d; want %d", results, resultsExpected)
+		}
+	}
+
+	// no label filters
+	f([]string{"host1", "host2", "host3"}, nil, 2, 1, 2)
+
+	// a node is skipped
+	f([]string{"host1", "host2", "host3", "host4"}, []string{"region=eu", "region=eu", "region=eu", "region=us"}, 2, 1, 2)
+
+	// a node is skipped, no replication
+	f([]string{"host1", "host2", "host3"}, []string{"region=eu", "region=eu", "region=us"}, 1, 1, 2)
+
+	// a whole group is skipped
+	f([]string{"g1/host1", "g1/host2", "g2/host3", "g2/host4"}, []string{"region=eu", "region=eu", "region=us", "region=us"}, 2, 1, 1)
+
+	// a whole group is skipped, with global replication
+	f([]string{"g1/host1", "g2/host2", "g3/host3"}, []string{"region=eu", "region=eu", "region=us"}, 1, 2, 1)
 }
 
 func TestMergeSortBlocks(t *testing.T) {

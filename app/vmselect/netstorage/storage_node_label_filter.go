@@ -90,8 +90,8 @@ func parseStorageNodeLabelFilter(s string) (storageNodeLabelFilter, error) {
 		if name == "" {
 			return nil, fmt.Errorf("label name cannot be empty in %q", pair)
 		}
-		if name == "__name__" {
-			return nil, fmt.Errorf("label name cannot be `__name__` in %q", pair)
+		if name == "__name__" || isTenancyLabel(name) {
+			return nil, fmt.Errorf("label name cannot be `%s` in %q", name, pair)
 		}
 		if value == "" {
 			return nil, fmt.Errorf("label value cannot be empty in %q", pair)

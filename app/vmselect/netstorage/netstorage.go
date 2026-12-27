@@ -2133,7 +2133,11 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 	if len(sns) == 0 {
 		return false, nil
 	}
-	groupsCount := sns[0].group.groupsCount
+	nodesPerGroup := make(map[*storageNodesGroup]int)
+	for _, sn := range sns {
+		nodesPerGroup[sn.group]++
+	}
+	groupsCount := len(nodesPerGroup)
 	resultsCollectedPerGroup := make(map[*storageNodesGroup]int, groupsCount)
 	errsPartialPerGroup := make(map[*storageNodesGroup][]error)
 	groupsPartial := make(map[*storageNodesGroup]struct{})
@@ -2201,7 +2205,7 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 		if *skipSlowReplicas && len(resultsCollectedPerGroup) > groupsCount-*globalReplicationFactor {
 			groupsWithFullResult := 0
 			for g, n := range resultsCollectedPerGroup {
-				if n > g.nodesCount-g.replicationFactor {
+				if n > nodesPerGroup[g]-g.replicationFactor {
 					groupsWithFullResult++
 				}
 			}
@@ -2266,9 +2270,6 @@ type storageNodesGroup struct {
 
 	// the number of nodes in the group
 	nodesCount int
-
-	// groupsCount is the number of groups in the list the given group belongs to
-	groupsCount int
 }
 
 func initStorageNodeGroups(addrs []string) map[string]*storageNodesGroup {
@@ -2284,11 +2285,6 @@ func initStorageNodeGroups(addrs []string) map[string]*storageNodesGroup {
 			m[groupName] = g
 		}
 		g.nodesCount++
-	}
-
-	groupsCount := len(m)
-	for _, g := range m {
-		g.groupsCount = groupsCount
 	}
 
 	return m

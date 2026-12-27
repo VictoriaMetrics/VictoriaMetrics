@@ -202,7 +202,7 @@ The optional `-storageNode.labelFilter` command-line flag sets a label filter fo
 For each [label](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#labels) in the label filter,
 the label filter must contain all the values of this label in the series stored at the node.
 The label filter may contain multiple values for the same label and multiple distinct labels.
-The `__name__` label isn't supported.
+The `__name__`, `vm_account_id` and `vm_project_id` labels aren't supported.
 `vmselect` doesn't send the query to the node if some [query filter](https://docs.victoriametrics.com/victoriametrics/keyconcepts/#filtering)
 cannot match any value of the same label in the node label filter.
 The first `-storageNode.labelFilter` value applies to the first `-storageNode` address, the second value applies to the second address, and so on.
