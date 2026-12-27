@@ -510,8 +510,9 @@ again:
 	dst = bytesutil.ResizeWithCopyMayOverallocate(dst, dstLen+int(blockLen))
 	if err := q.readFull(dst[dstLen:]); err != nil {
 		logger.Errorf("skipping corrupted %q, since contents with size %d bytes cannot be read from it: %s", q.readerPath, blockLen, err)
+		dst = dst[:dstLen]
 		if err := q.skipBrokenChunkFile(); err != nil {
-			return dst[:dstLen], err
+			return dst, err
 		}
 		goto again
 	}

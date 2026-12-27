@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/): prevent corruption of the first valid block after skipping a truncated chunk in the on-disk persistent queue. Previously, vmagent could prepend data from the truncated block to the next block, causing remote storage to reject it. See [#12215](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12215).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
