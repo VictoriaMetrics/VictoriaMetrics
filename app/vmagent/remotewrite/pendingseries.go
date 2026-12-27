@@ -251,9 +251,10 @@ func (wr *writeRequest) tryPushTimeSeries(src []prompb.TimeSeries) bool {
 			tssDst = wr.tss
 		}
 		tsSrc := &src[i]
-		adjustSampleValues(tsSrc.Samples, wr.significantFigures, wr.roundDigits)
 		tssDst = append(tssDst, prompb.TimeSeries{})
-		wr.copyTimeSeries(&tssDst[len(tssDst)-1], tsSrc)
+		tsDst := &tssDst[len(tssDst)-1]
+		wr.copyTimeSeries(tsDst, tsSrc)
+		adjustSampleValues(tsDst.Samples, wr.significantFigures, wr.roundDigits)
 	}
 
 	wr.tss = tssDst
