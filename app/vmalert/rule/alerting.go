@@ -45,6 +45,9 @@ type AlertingRule struct {
 	alertsMu sync.RWMutex
 	// stores list of active alerts
 	alerts map[uint64]*notifier.Alert
+	// holdAlertStateAt is the end of the time range of the execRange call, which saved alert states to alerts.
+	// These states can be restored only by the execRange call starting at holdAlertStateAt.
+	holdAlertStateAt time.Time
 
 	// state stores recent state changes
 	// during evaluations
@@ -396,8 +399,9 @@ func (ar *AlertingRule) execRange(ctx context.Context, start, end time.Time) ([]
 		prevT := time.Time{}
 		for i := range s.Values {
 			at := time.Unix(s.Timestamps[i], 0)
-			// try to restore alert's state on the first iteration
-			if at.Equal(start) {
+			// try to restore alert's state on the first iteration,
+			// if it was saved by the previous execRange call, which ended at start
+			if at.Equal(start) && start.Equal(ar.holdAlertStateAt) {
 				if _, ok := ar.alerts[alertID]; ok {
 					a = ar.alerts[alertID]
 					prevT = at
@@ -427,6 +431,7 @@ func (ar *AlertingRule) execRange(ctx context.Context, start, end time.Time) ([]
 	}
 	if len(holdAlertState) > 0 {
 		ar.alerts = holdAlertState
+		ar.holdAlertStateAt = end
 	}
 	return result, nil
 }

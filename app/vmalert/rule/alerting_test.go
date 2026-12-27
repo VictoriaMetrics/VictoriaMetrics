@@ -20,6 +20,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmalert/vmalertutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/promrelabel"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/promutil"
 )
 
@@ -819,6 +820,115 @@ func TestAlertingRuleExecRange(t *testing.T) {
 			},
 		},
 	}, nil)
+}
+
+func TestAlertingRuleExecRange_ConsecutiveCalls(t *testing.T) {
+	type execRangeCall struct {
+		start, end int64
+		timestamps []int64
+		err        error
+	}
+
+	// f executes the given calls one by one, the same way replay does for consecutive time ranges,
+	// and checks alert states returned by the last call.
+	f := func(calls []execRangeCall, statesExpected []notifier.AlertState) {
+		t.Helper()
+
+		rule := newTestAlertingRule("for-10s", 10*time.Second)
+		rule.EvalInterval = time.Second
+		fq := &datasource.FakeQuerier{}
+		rule.q = fq
+
+		var tss []prompb.TimeSeries
+		for _, c := range calls {
+			fq.Reset()
+			fq.SetErr(c.err)
+			if len(c.timestamps) > 0 {
+				m := datasource.Metric{Timestamps: c.timestamps}
+				for range c.timestamps {
+					m.Values = append(m.Values, 1)
+				}
+				fq.Add(m)
+			}
+			var err error
+			tss, err = rule.execRange(context.TODO(), time.Unix(c.start, 0), time.Unix(c.end, 0))
+			if c.err != nil {
+				if err == nil {
+					t.Fatalf("expecting non-nil error for range [%d, %d]", c.start, c.end)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatalf("unexpected error for range [%d, %d]: %s", c.start, c.end, err)
+			}
+		}
+
+		var statesGot []string
+		for _, ts := range tss {
+			if promrelabel.GetLabelByName(ts.Labels, "__name__").Value != alertMetricName {
+				continue
+			}
+			statesGot = append(statesGot, promrelabel.GetLabelByName(ts.Labels, alertStateLabel).Value)
+		}
+		var statesExp []string
+		for _, s := range statesExpected {
+			statesExp = append(statesExp, s.String())
+		}
+		if !reflect.DeepEqual(statesGot, statesExp) {
+			t.Fatalf("unexpected alert states returned by the last call;\ngot\n%v\nwant\n%v", statesGot, statesExp)
+		}
+	}
+
+	// the alert is active since 3s, so it becomes firing at 13s
+	f([]execRangeCall{
+		{start: 0, end: 5, timestamps: []int64{3, 4, 5}},
+		{start: 5, end: 10, timestamps: []int64{5, 6, 7, 8, 9, 10}},
+		{start: 10, end: 15, timestamps: []int64{10, 11, 12, 13, 14, 15}},
+	}, []notifier.AlertState{
+		notifier.StatePending, notifier.StatePending, notifier.StatePending,
+		notifier.StateFiring, notifier.StateFiring, notifier.StateFiring,
+	})
+
+	// the alert isn't active during the second range, so it becomes active again at 10s
+	f([]execRangeCall{
+		{start: 0, end: 5, timestamps: []int64{3, 4, 5}},
+		{start: 5, end: 10},
+		{start: 10, end: 15, timestamps: []int64{10, 11, 12, 13, 14, 15}},
+	}, []notifier.AlertState{
+		notifier.StatePending, notifier.StatePending, notifier.StatePending,
+		notifier.StatePending, notifier.StatePending, notifier.StatePending,
+	})
+
+	// the alert stops being active in the middle of the second range
+	f([]execRangeCall{
+		{start: 0, end: 5, timestamps: []int64{3, 4, 5}},
+		{start: 5, end: 10, timestamps: []int64{5, 6}},
+		{start: 10, end: 15, timestamps: []int64{10, 11, 12, 13, 14, 15}},
+	}, []notifier.AlertState{
+		notifier.StatePending, notifier.StatePending, notifier.StatePending,
+		notifier.StatePending, notifier.StatePending, notifier.StatePending,
+	})
+
+	// the second range fails and is skipped, e.g. with -replay.continueWithExecutionErr
+	f([]execRangeCall{
+		{start: 0, end: 5, timestamps: []int64{3, 4, 5}},
+		{start: 5, end: 10, err: fmt.Errorf("query error")},
+		{start: 10, end: 15, timestamps: []int64{10, 11, 12, 13, 14, 15}},
+	}, []notifier.AlertState{
+		notifier.StatePending, notifier.StatePending, notifier.StatePending,
+		notifier.StatePending, notifier.StatePending, notifier.StatePending,
+	})
+
+	// the second range fails and is retried, so the alert state must be restored on retry
+	f([]execRangeCall{
+		{start: 0, end: 5, timestamps: []int64{3, 4, 5}},
+		{start: 5, end: 10, err: fmt.Errorf("temporary error")},
+		{start: 5, end: 10, timestamps: []int64{5, 6, 7, 8, 9, 10}},
+		{start: 10, end: 15, timestamps: []int64{10, 11, 12, 13, 14, 15}},
+	}, []notifier.AlertState{
+		notifier.StatePending, notifier.StatePending, notifier.StatePending,
+		notifier.StateFiring, notifier.StateFiring, notifier.StateFiring,
+	})
 }
 
 func TestGroup_Restore(t *testing.T) {
