@@ -2238,9 +2238,9 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 			}
 
 			errsPartialPerGroup[group] = append(errsPartialPerGroup[group], err)
-			if snr.denyPartialResponse && len(errsPartialPerGroup[group]) >= group.replicationFactor {
+			if snr.denyPartialResponse && len(errsPartialPerGroup[group]) >= min(group.replicationFactor, nodesPerGroup[group]) {
 				groupsPartial[group] = struct{}{}
-				if len(groupsPartial) < *globalReplicationFactor {
+				if len(groupsPartial) < min(*globalReplicationFactor, groupsCount) {
 					// Ignore this error, since the number of groups with partial results is smaller than the globalReplicationFactor.
 					continue
 				}
@@ -2283,11 +2283,11 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 	// Verify whether the full result can be returned
 	failedGroups := 0
 	for g, errsPartial := range errsPartialPerGroup {
-		if len(errsPartial) >= g.replicationFactor {
+		if len(errsPartial) >= min(g.replicationFactor, nodesPerGroup[g]) {
 			failedGroups++
 		}
 	}
-	if failedGroups < *globalReplicationFactor {
+	if failedGroups < min(*globalReplicationFactor, groupsCount) {
 		// Assume that the result is full if the the number of failed groups is smaller than the globalReplicationFactor.
 		return false, nil
 	}

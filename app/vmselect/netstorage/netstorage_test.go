@@ -2,9 +2,11 @@ package netstorage
 
 import (
 	"flag"
+	"fmt"
 	"math"
 	"reflect"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
@@ -85,6 +87,61 @@ func TestCollectResultsSkipSlowReplicas(t *testing.T) {
 
 	// a whole group is skipped, with global replication
 	f([]string{"g1/host1", "g2/host2", "g3/host3"}, []string{"region=eu", "region=eu", "region=us"}, 1, 2, 1)
+}
+
+func TestCollectResultsUnavailableNodes(t *testing.T) {
+	origGlobalReplicationFactor := *globalReplicationFactor
+	defer func() {
+		*globalReplicationFactor = origGlobalReplicationFactor
+	}()
+
+	f := func(addrs, labelFilters, unavailableAddrs []string, groupRF, globalRF int, errExpected bool) {
+		t.Helper()
+		*globalReplicationFactor = globalRF
+		Init(addrs, labelFilters)
+		defer MustStop()
+		for _, sn := range getStorageNodes() {
+			sn.group.replicationFactor = groupRF
+		}
+
+		tfss := [][]storage.TagFilter{{{Key: []byte("region"), Value: []byte("eu")}}}
+		sns := getStorageNodesForTagFilterss(nil, tfss)
+		for _, denyPartialResponse := range []bool{false, true} {
+			snr := startStorageNodesRequest(nil, sns, denyPartialResponse, func(_ *querytracer.Tracer, _ uint, sn *storageNode) any {
+				if slices.Contains(unavailableAddrs, sn.connPool.Addr()) {
+					return fmt.Errorf("%s is unavailable", sn.connPool.Addr())
+				}
+				return nil
+			})
+			isPartial, err := snr.collectResults(partialSearchResults, func(result any) error {
+				if result != nil {
+					return result.(error)
+				}
+				return nil
+			})
+			if (err != nil) != errExpected {
+				t.Fatalf("unexpected error for denyPartialResponse=%v; got %v; want error: %v", denyPartialResponse, err, errExpected)
+			}
+			if isPartial {
+				t.Fatalf("unexpected partial response for denyPartialResponse=%v", denyPartialResponse)
+			}
+		}
+	}
+
+	// a replica is unavailable
+	f([]string{"host1", "host2", "host3"}, []string{"region=eu", "region=eu", "region=us"}, []string{"host1:8401"}, 2, 1, false)
+
+	// all the queried nodes are unavailable
+	f([]string{"host1", "host2", "host3"}, []string{"region=eu", "region=eu", "region=us"}, []string{"host1:8401", "host2:8401"}, 2, 1, true)
+
+	// fewer queried nodes than -replicationFactor
+	f([]string{"host1", "host2", "host3"}, []string{"region=eu", "region=us", "region=us"}, []string{"host1:8401"}, 2, 1, true)
+
+	// a replica group is unavailable
+	f([]string{"g1/host1", "g2/host2", "g3/host3"}, []string{"region=eu", "region=eu", "region=us"}, []string{"host1:8401"}, 1, 2, false)
+
+	// fewer queried groups than -globalReplicationFactor
+	f([]string{"g1/host1", "g2/host2", "g3/host3"}, []string{"region=eu", "region=us", "region=us"}, []string{"host1:8401"}, 1, 2, true)
 }
 
 func TestMergeSortBlocks(t *testing.T) {
