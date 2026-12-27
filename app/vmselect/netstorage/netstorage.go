@@ -2248,8 +2248,8 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 				// Return the error to the caller if partial responses are denied
 				// and the number of partial responses for the given group reach its replicationFactor,
 				// since this means that the response is partial.
-				snr.finishQueryTracers(fmt.Sprintf("cancel request because partial responses are denied and replicationFactor=%d vmstorage nodes at group %q failed to return response",
-					group.replicationFactor, group.name))
+				snr.finishQueryTracers(fmt.Sprintf("cancel request because partial responses are denied and %d out of %d queried vmstorage nodes at group %q failed to return response",
+					len(errsPartialPerGroup[group]), nodesPerGroup[group], group.name))
 
 				// Returns 503 status code for partial response, so the caller could retry it if needed.
 				err = &httpserver.ErrorWithStatusCode{
@@ -2298,7 +2298,7 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 			// Return only the first error, since it has no sense in returning all errors.
 			firstErr = errsPartial[0]
 		}
-		partialErrorsLogger.Warnf("%d out of %d vmstorage nodes at group %q were unavailable during the query; a sample error: %s", len(errsPartial), g.nodesCount, g.name, errsPartial[0])
+		partialErrorsLogger.Warnf("%d out of %d vmstorage nodes at group %q were unavailable during the query; a sample error: %s", len(errsPartial), nodesPerGroup[g], g.name, errsPartial[0])
 	}
 	if snr.denyPartialResponse || len(resultsCollectedPerGroup) == 0 {
 		// The response cannot be returned as partial.
@@ -2327,24 +2327,18 @@ type storageNodesGroup struct {
 
 	// replicationFactor for the given group
 	replicationFactor int
-
-	// the number of nodes in the group
-	nodesCount int
 }
 
 func initStorageNodeGroups(addrs []string) map[string]*storageNodesGroup {
 	m := make(map[string]*storageNodesGroup)
 	for _, addr := range addrs {
 		groupName, _ := netutil.ParseGroupAddr(addr)
-		g, ok := m[groupName]
-		if !ok {
-			g = &storageNodesGroup{
+		if _, ok := m[groupName]; !ok {
+			m[groupName] = &storageNodesGroup{
 				name:              groupName,
 				replicationFactor: replicationFactor.Get(groupName),
 			}
-			m[groupName] = g
 		}
-		g.nodesCount++
 	}
 
 	return m
