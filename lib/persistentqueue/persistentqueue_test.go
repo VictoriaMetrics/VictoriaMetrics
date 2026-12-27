@@ -262,6 +262,7 @@ func TestQueueReadBlockAfterTruncatedChunks(t *testing.T) {
 		q.MustClose()
 
 		// Keep the length header and only part of the payload.
+		// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12215
 		for i := range n {
 			if err := os.Truncate(q.chunkFilePath(i*chunkFileSize), 8+5); err != nil {
 				t.Fatalf("cannot truncate chunk %d: %s", i, err)
