@@ -247,6 +247,38 @@ func TestQueueWriteCloseRead(t *testing.T) {
 	}
 }
 
+func TestQueueReadBlockAfterTruncatedChunks(t *testing.T) {
+	f := func(n uint64, dst []byte) {
+		t.Helper()
+		path := t.TempDir()
+		// Fit just one block per chunk.
+		const chunkFileSize = 32
+		const maxBlockSize = 16
+		q := mustOpenInternal(path, "foobar", chunkFileSize, maxBlockSize, 0)
+		for range n {
+			q.MustWriteBlock([]byte("incomplete"))
+		}
+		q.MustWriteBlock([]byte("valid"))
+		q.MustClose()
+
+		// Keep the length header and only part of the payload.
+		for i := range n {
+			if err := os.Truncate(q.chunkFilePath(i*chunkFileSize), 8+5); err != nil {
+				t.Fatalf("cannot truncate chunk %d: %s", i, err)
+			}
+		}
+		q = mustOpenInternal(path, "foobar", chunkFileSize, maxBlockSize, 0)
+		defer q.MustClose()
+		want := string(dst) + "valid"
+		data, ok := q.MustReadBlockNonblocking(dst)
+		if !ok || string(data) != want {
+			t.Errorf("unexpected block after %d truncated chunks; got %q, %t; want %q, true", n, data, ok, want)
+		}
+	}
+	f(1, nil)
+	f(2, []byte("prefix"))
+}
+
 func TestQueueChunkManagementSimple(t *testing.T) {
 	path := "queue-chunk-management-simple"
 	fs.MustRemoveDir(path)
