@@ -227,6 +227,11 @@ func TestCalibrateScale(t *testing.T) {
 	testCalibrateScale(t, []int64{123, vInfPos, vInfNeg, 456}, []int64{}, 0, 0, []int64{123, vInfPos, vInfNeg, 456}, []int64{}, 0)
 	testCalibrateScale(t, []int64{123, vInfPos}, []int64{vInfNeg, 456}, 0, 0, []int64{123, vInfPos}, []int64{vInfNeg, 456}, 0)
 	testCalibrateScale(t, []int64{123, vInfPos}, []int64{vInfNeg, 456}, 0, 10, []int64{123, vInfPos}, []int64{vInfNeg, 456e10}, 0)
+
+	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12189
+	testCalibrateScale(t, []int64{0, 0}, []int64{vStaleNaN, vInfNeg}, 0, -1024, []int64{0, 0}, []int64{vStaleNaN, vInfNeg}, 0)
+	testCalibrateScale(t, []int64{-6669038595}, []int64{0, vStaleNaN}, 0, -1024, []int64{-6669038595}, []int64{0, vStaleNaN}, 0)
+	testCalibrateScale(t, []int64{0, vStaleNaN}, []int64{vInfPos}, -1024, -1024, []int64{0, vStaleNaN}, []int64{vInfPos}, -1024)
 }
 
 func testCalibrateScale(t *testing.T, a, b []int64, ae, be int16, aExpected, bExpected []int64, eExpected int16) {
@@ -381,6 +386,8 @@ func TestAppendFloatToDecimal(t *testing.T) {
 	// downExp
 	testAppendFloatToDecimal(t, []float64{3e17, 7e-2, 5e-7, 45, 7e-1}, []int64{3e18, 0, 0, 450, 7}, -1)
 	testAppendFloatToDecimal(t, []float64{3e18, 1, 0.1, 13}, []int64{3e18, 1, 0, 13}, 0)
+
+	testAppendFloatToDecimal(t, []float64{StaleNaN, StaleNaN, infNeg, infPos}, []int64{vStaleNaN, vStaleNaN, vInfNeg, vInfPos}, 0)
 }
 
 func testAppendFloatToDecimal(t *testing.T, fa []float64, daExpected []int64, eExpected int16) {

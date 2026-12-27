@@ -44,6 +44,11 @@ type Deduplicator struct {
 //
 // MustStop must be called on the returned deduplicator in order to free up occupied resources.
 func NewDeduplicator(pushFunc PushFunc, enableWindows bool, interval time.Duration, dropLabels []string, alias string) *Deduplicator {
+	// use 3*interval as the worst case margin since of dedup_interval and enable_windows can bring extra lag
+	if err := checkLabelsCleanupWindow(3*interval, "3*dedupInterval"); err != nil {
+		logger.Fatalf("%s", err)
+	}
+
 	d := &Deduplicator{
 		dropLabels:    dropLabels,
 		interval:      interval,
@@ -67,6 +72,8 @@ func NewDeduplicator(pushFunc PushFunc, enableWindows bool, interval time.Durati
 	d.da = newDedupAggr(ms, metricLabels)
 
 	metrics.RegisterSet(ms)
+
+	startLabelsCleaner()
 
 	d.wg.Go(func() {
 		d.runFlusher(pushFunc)

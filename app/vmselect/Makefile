@@ -76,6 +76,9 @@ package-vmselect-arm64:
 package-vmselect-ppc64le:
 	APP_NAME=vmselect $(MAKE) package-via-docker-ppc64le
 
+package-vmselect-s390x:
+	APP_NAME=vmselect $(MAKE) package-via-docker-s390x
+
 package-vmselect-386:
 	APP_NAME=vmselect $(MAKE) package-via-docker-386
 

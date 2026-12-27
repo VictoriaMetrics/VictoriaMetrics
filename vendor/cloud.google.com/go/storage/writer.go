@@ -24,9 +24,6 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
-
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/metric"
 )
 
 // Interface internalWriter wraps low-level implementations which may vary
@@ -466,18 +463,20 @@ func (w *Writer) markClosed(err error) error {
 	w.mu.Unlock()
 
 	if state := metricsStateFromContext(w.ctx); state != nil {
-		if state.metrics != nil && total > 0 {
-			state.metrics.requestBodySize.Record(w.ctx, total, metric.WithAttributes(attribute.String("rpc.system.name", state.getSystemName()), attribute.String("rpc.method", "WriteObject"), attribute.String("server.address", stripPort(state.getTarget()))))
-		}
-		if state.record != nil {
-			state.record(closingErr)
-		}
+		state.recordRequestBodySize(w.ctx, "WriteObject", total, closingErr)
+		state.recordOp(w.ctx, closingErr)
 	}
+	// Update write mode on close once it is known whether the payload fit in a
+	// single chunk (oneshot) or used a resumable session.
+	recordWriterTraceAttributes(w.ctx, w)
 	endSpan(w.ctx, closingErr)
 	return closingErr
 }
 
 func (w *Writer) openWriter() (err error) {
+	// Record initial write mode before validation so spans on failed opens still
+	// carry the configured attribute.
+	recordWriterTraceAttributes(w.ctx, w)
 	if err := w.validateWriteAttrs(); err != nil {
 		return err
 	}
@@ -490,7 +489,7 @@ func (w *Writer) openWriter() (err error) {
 	isIdempotent = isIdempotent || w.Append && w.o.gen > 0
 	opts := makeStorageOpts(isIdempotent, w.o.retry, w.o.userProject)
 	params := &openWriterParams{
-		ctx:                  w.ctx,
+		ctx:                  withWriterBytes(w.ctx, &w.bytesWritten),
 		chunkSize:            w.ChunkSize,
 		chunkRetryDeadline:   w.ChunkRetryDeadline,
 		chunkTransferTimeout: w.ChunkTransferTimeout,

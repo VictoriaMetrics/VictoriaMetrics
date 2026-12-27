@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -170,13 +171,9 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	rt := t.base
 	newReq := *req
 	newReq.Header = make(http.Header)
-	for k, vv := range req.Header {
-		newReq.Header[k] = vv
-	}
+	maps.Copy(newReq.Header, req.Header)
 
-	for k, v := range t.headers {
-		newReq.Header[k] = v
-	}
+	maps.Copy(newReq.Header, t.headers)
 
 	return rt.RoundTrip(&newReq)
 }
@@ -533,11 +530,7 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 		}()
 	}
-	token, err := t.creds.Token(req.Context())
-	if err != nil {
-		return nil, err
-	}
-	if !t.skipUniverseDomainValidation && token.MetadataString("auth.google.tokenSource") != "compute-metadata" {
+	if !t.skipUniverseDomainValidation {
 		credentialsUniverseDomain, err := t.creds.UniverseDomain(req.Context())
 		if err != nil {
 			return nil, err
@@ -545,6 +538,10 @@ func (t *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err := transport.ValidateUniverseDomain(t.getClientUniverseDomain(), credentialsUniverseDomain); err != nil {
 			return nil, err
 		}
+	}
+	token, err := t.creds.Token(req.Context())
+	if err != nil {
+		return nil, err
 	}
 	req2 := req.Clone(req.Context())
 	headers.SetAuthHeader(token, req2)

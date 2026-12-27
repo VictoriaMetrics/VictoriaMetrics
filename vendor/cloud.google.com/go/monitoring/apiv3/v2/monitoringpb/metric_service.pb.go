@@ -99,14 +99,14 @@ type ListMonitoredResourceDescriptorsRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name) on which
 	// to execute the request. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	Name string `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
 	// An optional [filter](https://cloud.google.com/monitoring/api/v3/filters)
 	// describing the descriptors to be returned.  The filter can reference the
 	// descriptor's type and labels. For example, the following filter returns
 	// only Google Compute Engine descriptors that have an `id` label:
 	//
-	//	resource.type = starts_with("gce_") AND resource.label:id
+	//     resource.type = starts_with("gce_") AND resource.label:id
 	Filter string `protobuf:"bytes,2,opt,name=filter,proto3" json:"filter,omitempty"`
 	// A positive number that is the maximum number of results to return.
 	PageSize int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
@@ -239,7 +239,7 @@ type GetMonitoredResourceDescriptorRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The monitored resource descriptor to get.  The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/monitoredResourceDescriptors/[RESOURCE_TYPE]
+	//     projects/[PROJECT_ID_OR_NUMBER]/monitoredResourceDescriptors/[RESOURCE_TYPE]
 	//
 	// The `[RESOURCE_TYPE]` is a predefined type, such as
 	// `cloudsql_database`.
@@ -292,7 +292,7 @@ type ListMetricDescriptorsRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name) on which
 	// to execute the request. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	Name string `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
 	// Optional. If this field is empty, all custom and
 	// system-defined metric descriptors are returned.
@@ -301,7 +301,7 @@ type ListMetricDescriptorsRequest struct {
 	// returned. For example, the following filter matches all
 	// [custom metrics](https://cloud.google.com/monitoring/custom-metrics):
 	//
-	//	metric.type = starts_with("custom.googleapis.com/")
+	//     metric.type = starts_with("custom.googleapis.com/")
 	Filter string `protobuf:"bytes,2,opt,name=filter,proto3" json:"filter,omitempty"`
 	// Optional. A positive number that is the maximum number of results to
 	// return. The default and maximum value is 10,000. If a page_size <= 0 or >
@@ -314,14 +314,14 @@ type ListMetricDescriptorsRequest struct {
 	PageToken string `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// Optional. If true, only metrics and monitored resource types that have
 	// recent data (within roughly 25 hours) will be included in the response.
-	//   - If a metric descriptor enumerates monitored resource types, only the
-	//     monitored resource types for which the metric type has recent data will
-	//     be included in the returned metric descriptor, and if none of them have
-	//     recent data, the metric descriptor will not be returned.
-	//   - If a metric descriptor does not enumerate the compatible monitored
-	//     resource types, it will be returned only if the metric type has recent
-	//     data for some monitored resource type. The returned descriptor will not
-	//     enumerate any monitored resource types.
+	//  - If a metric descriptor enumerates monitored resource types, only the
+	//    monitored resource types for which the metric type has recent data will
+	//    be included in the returned metric descriptor, and if none of them have
+	//    recent data, the metric descriptor will not be returned.
+	//  - If a metric descriptor does not enumerate the compatible monitored
+	//    resource types, it will be returned only if the metric type has recent
+	//    data for some monitored resource type. The returned descriptor will not
+	//    enumerate any monitored resource types.
 	ActiveOnly    bool `protobuf:"varint,6,opt,name=active_only,json=activeOnly,proto3" json:"active_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -456,7 +456,7 @@ type GetMetricDescriptorRequest struct {
 	// Required. The metric descriptor on which to execute the request. The format
 	// is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/metricDescriptors/[METRIC_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/metricDescriptors/[METRIC_ID]
 	//
 	// An example value of `[METRIC_ID]` is
 	// `"compute.googleapis.com/instance/disk/read_bytes_count"`.
@@ -509,8 +509,7 @@ type CreateMetricDescriptorRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name) on which
 	// to execute the request. The format is:
 	// 4
-	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// Required. The new [custom
 	// metric](https://cloud.google.com/monitoring/custom-metrics) descriptor.
@@ -569,7 +568,7 @@ type DeleteMetricDescriptorRequest struct {
 	// Required. The metric descriptor on which to execute the request. The format
 	// is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/metricDescriptors/[METRIC_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/metricDescriptors/[METRIC_ID]
 	//
 	// An example of `[METRIC_ID]` is:
 	// `"custom.googleapis.com/my_test_metric"`.
@@ -622,9 +621,9 @@ type ListTimeSeriesRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name),
 	// organization or folder on which to execute the request. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
-	//	organizations/[ORGANIZATION_ID]
-	//	folders/[FOLDER_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]
+	//     organizations/[ORGANIZATION_ID]
+	//     folders/[FOLDER_ID]
 	Name string `protobuf:"bytes,10,opt,name=name,proto3" json:"name,omitempty"`
 	// Required. A [monitoring
 	// filter](https://cloud.google.com/monitoring/api/v3/filters) that specifies
@@ -632,8 +631,8 @@ type ListTimeSeriesRequest struct {
 	// metric type, and can additionally specify metric labels and other
 	// information. For example:
 	//
-	//	metric.type = "compute.googleapis.com/instance/cpu/usage_time" AND
-	//	    metric.labels.instance_name = "my-instance-name"
+	//     metric.type = "compute.googleapis.com/instance/cpu/usage_time" AND
+	//         metric.labels.instance_name = "my-instance-name"
 	Filter string `protobuf:"bytes,2,opt,name=filter,proto3" json:"filter,omitempty"`
 	// Required. The time interval for which results should be returned. Only time
 	// series that contain data points in the specified interval are included in
@@ -848,7 +847,7 @@ type CreateTimeSeriesRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name) on which
 	// to execute the request. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// Required. The new data to be added to a list of time series.
 	// Adds at most one data point to each of several time series.  The new data
@@ -1042,7 +1041,7 @@ type QueryTimeSeriesRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name) on which
 	// to execute the request. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Required. The query in the [Monitoring Query
 	// Language](https://cloud.google.com/monitoring/mql/reference) format.

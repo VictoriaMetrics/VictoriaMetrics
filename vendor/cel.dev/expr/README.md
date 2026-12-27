@@ -67,5 +67,15 @@ For more detail, see:
 
 *   [Introduction](doc/intro.md)
 *   [Language Definition](doc/langdef.md)
+*   [Conformance Coverage](doc/conformance.md)
+
+## Conformance Tests
+
+The CEL conformance test suites (`tests/`) and conformance test protos
+(`proto/cel/expr/conformance/{proto2,proto3,test}`) have moved to the
+[cel-expr/cel-conformance](https://github.com/cel-expr/cel-conformance)
+repository.
+
+## License
 
 Released under the [Apache License](LICENSE).

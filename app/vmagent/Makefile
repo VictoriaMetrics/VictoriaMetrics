@@ -66,6 +66,9 @@ package-vmagent-arm64:
 package-vmagent-ppc64le:
 	APP_NAME=vmagent $(MAKE) package-via-docker-ppc64le
 
+package-vmagent-s390x:
+	APP_NAME=vmagent $(MAKE) package-via-docker-s390x
+
 package-vmagent-386:
 	APP_NAME=vmagent $(MAKE) package-via-docker-386
 

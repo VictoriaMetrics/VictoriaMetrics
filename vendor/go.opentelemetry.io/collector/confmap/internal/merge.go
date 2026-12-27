@@ -22,7 +22,7 @@ func mergeAppend(src, dest map[string]any) error {
 		"service::**::receivers",
 		"service::**::exporters",
 	}
-	var globs []glob.Glob
+	var globs []*glob.Pattern
 	for _, p := range patterns {
 		if g, err := glob.Compile(p); err == nil {
 			globs = append(globs, g)
@@ -60,7 +60,7 @@ func mergeAppend(src, dest map[string]any) error {
 }
 
 // isMatch checks if a key matches any glob in the list
-func isMatch(key string, globs []glob.Glob) bool {
+func isMatch(key string, globs []*glob.Pattern) bool {
 	for _, g := range globs {
 		if g.Match(key) {
 			return true

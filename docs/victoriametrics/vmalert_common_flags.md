@@ -76,7 +76,7 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/vmalert/ .
   -disableAlertgroupLabel
      Whether to disable adding group's Name as label to generated alerts and time series.
   -dryRun
-     Whether to check only config files without running vmalert. The rules file are validated. The -rule flag must be specified.
+     Whether to check only config files without running vmalert. The files passed via -rule are validated, including rule expressions and annotation/label templates. The -rule flag must be specified.
   -enableTCP6
      Whether to enable IPv6 for listening and dialing. By default, only IPv4 TCP and UDP are used
   -envflag.enable
@@ -473,9 +473,9 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/vmalert/ .
   -rule.updateEntriesLimit int
      Defines the max number of rule's state updates stored in-memory. Rule's updates are available on rule's Details page and are used for debugging purposes. The number of stored updates can be overridden per rule via update_entries_limit param. (default 20)
   -rule.validateExpressions
-     Whether to validate rules expressions for different types. (default true)
+     Whether to validate rules expressions for different types. This flag is ignored with -dryRun (default true)
   -rule.validateTemplates
-     Whether to validate annotation and label templates (default true)
+     Whether to validate annotation and label templates. This flag is ignored with -dryRun (default true)
   -secret.flags array
      Comma-separated list of flag names with secret values. Values for these flags are hidden in logs and on /metrics page
      Supports an array of values separated by comma or specified via multiple flags.

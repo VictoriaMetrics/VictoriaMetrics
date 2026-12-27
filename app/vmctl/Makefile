@@ -66,6 +66,9 @@ package-vmctl-arm64:
 package-vmctl-ppc64le:
 	APP_NAME=vmctl $(MAKE) package-via-docker-ppc64le
 
+package-vmctl-s390x:
+	APP_NAME=vmctl $(MAKE) package-via-docker-s390x
+
 package-vmctl-386:
 	APP_NAME=vmctl $(MAKE) package-via-docker-386
 

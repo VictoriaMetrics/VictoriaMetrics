@@ -178,6 +178,11 @@ type EvalConfig struct {
 	// The caller must initialize QueryStats, otherwise it isn't collected.
 	QueryStats *QueryStats
 
+	// MergeLatestLabel is the name of the label with the update id of series updates.
+	//
+	// If it is non-empty, then series updates are applied to the selected series.
+	MergeLatestLabel string
+
 	timestamps     []int64
 	timestampsOnce sync.Once
 }
@@ -203,6 +208,7 @@ func copyEvalConfig(src *EvalConfig) *EvalConfig {
 	ec.DenyPartialResponse = src.DenyPartialResponse
 	ec.IsPartialResponse.Store(src.IsPartialResponse.Load())
 	ec.QueryStats = src.QueryStats
+	ec.MergeLatestLabel = src.MergeLatestLabel
 
 	// do not copy src.timestamps - they must be generated again.
 	return &ec
@@ -303,7 +309,14 @@ func evalExpr(qt *querytracer.Tracer, ec *EvalConfig, e metricsql.Expr) ([]*time
 	return rv, nil
 }
 
-func evalExprInternal(qt *querytracer.Tracer, ec *EvalConfig, e metricsql.Expr) ([]*timeseries, error) {
+func evalExprInternal(qt *querytracer.Tracer, ec *EvalConfig, e metricsql.Expr) (rv []*timeseries, err error) {
+	defer func() {
+		// query execution is always recursive,
+		// so we have to check for the context error only after function return.
+		if ec.Context.Err() != nil {
+			err = searchutil.AnnotateContextError(ec.Context)
+		}
+	}()
 	if me, ok := e.(*metricsql.MetricExpr); ok {
 		re := &metricsql.RollupExpr{
 			Expr: me,
@@ -1130,7 +1143,7 @@ func evalRollupFuncWithSubquery(qt *querytracer.Tracer, ec *EvalConfig, funcName
 	tsw := getTimeseriesByWorkerID()
 	defer putTimeseriesByWorkerID(tsw)
 	seriesByWorkerID := tsw.byWorkerID
-	doParallel(tssSQ, func(tsSQ *timeseries, values []float64, timestamps []int64, workerID uint) ([]float64, []int64) {
+	doParallel(ec.Context, tssSQ, func(tsSQ *timeseries, values []float64, timestamps []int64, workerID uint) ([]float64, []int64) {
 		values, timestamps = removeNanValues(values[:0], timestamps[:0], tsSQ.Values, tsSQ.Timestamps)
 		preFunc(values, timestamps)
 		for _, rc := range rcs {
@@ -1147,6 +1160,9 @@ func evalRollupFuncWithSubquery(qt *querytracer.Tracer, ec *EvalConfig, funcName
 		}
 		return values, timestamps
 	})
+	if err := ec.Context.Err(); err != nil {
+		return nil, err
+	}
 	tss := make([]*timeseries, 0, len(tssSQ)*len(rcs))
 	for i := range seriesByWorkerID {
 		tss = append(tss, seriesByWorkerID[i].tss...)
@@ -1175,7 +1191,7 @@ func getKeepMetricNames(expr metricsql.Expr) bool {
 	return false
 }
 
-func doParallel(tss []*timeseries, f func(ts *timeseries, values []float64, timestamps []int64, workerID uint) ([]float64, []int64)) {
+func doParallel(ctx context.Context, tss []*timeseries, f func(ts *timeseries, values []float64, timestamps []int64, workerID uint) ([]float64, []int64)) {
 	workers := min(netstorage.MaxWorkers(), len(tss))
 	seriesPerWorker := (len(tss) + workers - 1) / workers
 	workChs := make([]chan *timeseries, workers)
@@ -1196,6 +1212,9 @@ func doParallel(tss []*timeseries, f func(ts *timeseries, values []float64, time
 			var tmpValues []float64
 			var tmpTimestamps []int64
 			for ts := range workChs[workerID] {
+				if ctx.Err() != nil {
+					return
+				}
 				tmpValues, tmpTimestamps = f(ts, tmpValues, tmpTimestamps, uint(workerID))
 			}
 		})
@@ -1913,7 +1932,7 @@ func evalRollupFuncNoCache(qt *querytracer.Tracer, ec *EvalConfig, funcName stri
 	} else {
 		sq = storage.NewSearchQuery(ec.AuthTokens[0].AccountID, ec.AuthTokens[0].ProjectID, minTimestamp, ec.End, tfss, ec.MaxSeries)
 	}
-	rss, isPartial, err := netstorage.ProcessSearchQuery(ec.Context, qt, ec.DenyPartialResponse, sq)
+	rss, isPartial, err := netstorage.ProcessSearchQueryWithMergeLabel(ec.Context, qt, ec.DenyPartialResponse, sq, ec.MergeLatestLabel)
 	if err != nil {
 		return nil, err
 	}

@@ -388,6 +388,9 @@ var (
 type packedTimeseries struct {
 	metricName string
 	addrs      []tmpBlockAddr
+
+	// updates contains blocks of series updates sorted by update revision in ascending order.
+	updates [][]tmpBlockAddr
 }
 
 type unpackWork struct {
@@ -498,6 +501,31 @@ func (pts *packedTimeseries) Unpack(ctx context.Context, dst *Result, tbfs []*tm
 	dedupInterval := storage.GetDedupInterval()
 	mergeSortBlocks(dst, sbh, dedupInterval)
 	putSortBlocksHeap(sbh)
+	if len(pts.updates) == 0 || len(dst.Timestamps) == 0 {
+		return nil
+	}
+	// Slow path - apply updates to time series.
+	updateBrss := pts.updates
+	var updateResult Result
+	rowsSkipped := dst.rowsSkipped
+	sbh = getSortBlocksHeap()
+
+	var tmpPts packedTimeseries
+	for _, addrs := range updateBrss {
+		tmpPts.addrs = addrs
+		sbh.sbs, err = tmpPts.unpackTo(ctx, sbh.sbs[:0], tbfs, tr)
+		if err != nil {
+			putSortBlocksHeap(sbh)
+			return err
+		}
+		updateResult.reset()
+		mergeSortBlocks(&updateResult, sbh, dedupInterval)
+		rowsSkipped += updateResult.rowsSkipped
+		mergeResult(dst, &updateResult)
+	}
+	putSortBlocksHeap(sbh)
+
+	dst.rowsSkipped = rowsSkipped
 	return nil
 }
 
@@ -1510,6 +1538,11 @@ type tmpBlocksFileWrapperShard struct {
 
 	// prevAddrsIdx contains the addrssPool index previously seen at RegisterAndWriteBlock.
 	prevAddrsIdx int
+
+	// mergeLabel contains an optional name of the label for seriesUpdateContext below.
+	mergeLabel string
+	// suc holds series updates if mergeLabel is set.
+	suc *seriesUpdateContext[tmpBlockAddr]
 }
 
 func (tbfwLocal *tmpBlocksFileWrapperShard) initIfNeeded() {
@@ -1519,6 +1552,9 @@ func (tbfwLocal *tmpBlocksFileWrapperShard) initIfNeeded() {
 func (tbfwLocal *tmpBlocksFileWrapperShard) init() {
 	tbfwLocal.tbf = getTmpBlocksFile()
 	tbfwLocal.m = make(map[string]int)
+	if len(tbfwLocal.mergeLabel) > 0 {
+		tbfwLocal.suc = newSeriesUpdateContext[tmpBlockAddr](tbfwLocal.mergeLabel, 0)
+	}
 }
 
 type tmpBlocksFileWrapperShardWithPadding struct {
@@ -1565,9 +1601,14 @@ func (tbfwLocal *tmpBlocksFileWrapperShard) newBlockAddrs() int {
 	return idx
 }
 
-func newTmpBlocksFileWrapper(sns []*storageNode) *tmpBlocksFileWrapper {
+func newTmpBlocksFileWrapper(sns []*storageNode, mergeLabel string) *tmpBlocksFileWrapper {
 	n := len(sns)
 	shards := make([]tmpBlocksFileWrapperShardWithPadding, n)
+	if len(mergeLabel) > 0 {
+		for i := range shards {
+			shards[i].mergeLabel = mergeLabel
+		}
+	}
 	return &tmpBlocksFileWrapper{
 		shards: shards,
 	}
@@ -1588,6 +1629,14 @@ func (tbfw *tmpBlocksFileWrapper) RegisterAndWriteBlock(mb *storage.MetricBlock,
 
 	m := tbfwLocal.m
 	metricName := mb.MetricName
+	ok, err := tbfwLocal.suc.tryAddUpdate(metricName, addr)
+	if err != nil {
+		return err
+	}
+	if ok {
+		return nil
+	}
+
 	addrsIdx := tbfwLocal.prevAddrsIdx
 	if tbfwLocal.prevMetricName == nil || string(metricName) != string(tbfwLocal.prevMetricName) {
 		idx, ok := m[string(metricName)]
@@ -1640,7 +1689,7 @@ func (tbfw *tmpBlocksFileWrapper) RegisterAndWriteBlock(mb *storage.MetricBlock,
 	return nil
 }
 
-func (tbfw *tmpBlocksFileWrapper) Finalize() ([]string, []blockAddrs, map[string]int, uint64, error) {
+func (tbfw *tmpBlocksFileWrapper) Finalize() ([]string, []blockAddrs, map[string]int, *seriesUpdateContext[tmpBlockAddr], uint64, error) {
 	shards := tbfw.shards
 
 	var bytesTotal uint64
@@ -1649,7 +1698,7 @@ func (tbfw *tmpBlocksFileWrapper) Finalize() ([]string, []blockAddrs, map[string
 		shard.initIfNeeded()
 		if err := shard.tbf.Finalize(); err != nil {
 			tbfw.closeTmpBlockFiles()
-			return nil, nil, nil, 0, fmt.Errorf("cannot finalize temporary blocks file with %d series: %w", len(shard.m), err)
+			return nil, nil, nil, nil, 0, fmt.Errorf("cannot finalize temporary blocks file with %d series: %w", len(shard.m), err)
 		}
 		bytesTotal += shard.tbf.Len()
 	}
@@ -1673,9 +1722,10 @@ func (tbfw *tmpBlocksFileWrapper) Finalize() ([]string, []blockAddrs, map[string
 			dstAddrs := &tbfwFirst.addrssPool[dstAddrsIdx]
 			dstAddrs.addrs = append(dstAddrs.addrs, addrssPool[m[metricName]].addrs...)
 		}
+		tbfwFirst.suc.mergeFrom(tbfwLocal.suc)
 	}
 
-	return orderedMetricNames, tbfwFirst.addrssPool, addrsByMetricName, bytesTotal, nil
+	return orderedMetricNames, tbfwFirst.addrssPool, addrsByMetricName, tbfwFirst.suc, bytesTotal, nil
 }
 
 func (tbfw *tmpBlocksFileWrapper) closeTmpBlockFiles() {
@@ -1860,6 +1910,15 @@ func (e *tmpBlocksFileErr) Unwrap() error {
 //
 // Results.RunParallel or Results.Cancel must be called on the returned Results.
 func ProcessSearchQuery(ctx context.Context, qt *querytracer.Tracer, denyPartialResponse bool, sq *storage.SearchQuery) (*Results, bool, error) {
+	return ProcessSearchQueryWithMergeLabel(ctx, qt, denyPartialResponse, sq, "")
+}
+
+// ProcessSearchQueryWithMergeLabel performs sq with given optional mergeLabel.
+//
+// If mergeLabel is set, timeseries with mergeLabel are treated as updates for corresponding timeseries without that label.
+//
+// Results.RunParallel or Results.Cancel must be called on the returned Results.
+func ProcessSearchQueryWithMergeLabel(ctx context.Context, qt *querytracer.Tracer, denyPartialResponse bool, sq *storage.SearchQuery, mergeLabel string) (*Results, bool, error) {
 	qt = qt.NewChild("fetch matching series: %s", sq)
 	defer qt.Done()
 	if err := ctx.Err(); err != nil {
@@ -1875,7 +1934,7 @@ func ProcessSearchQuery(ctx context.Context, qt *querytracer.Tracer, denyPartial
 	if len(sns) == 0 {
 		return &Results{tr: tr}, false, nil
 	}
-	tbfw := newTmpBlocksFileWrapper(sns)
+	tbfw := newTmpBlocksFileWrapper(sns, mergeLabel)
 	blocksRead := newPerNodeCounter(sns)
 	samples := newPerNodeCounter(sns)
 	maxSamplesPerWorker := uint64(*maxSamplesPerQuery) / uint64(len(sns))
@@ -1907,7 +1966,7 @@ func ProcessSearchQuery(ctx context.Context, qt *querytracer.Tracer, denyPartial
 		tbfw.closeTmpBlockFiles()
 		return nil, false, fmt.Errorf("error occured during search: %w", err)
 	}
-	orderedMetricNames, addrssPool, m, bytesTotal, err := tbfw.Finalize()
+	orderedMetricNames, addrssPool, m, suc, bytesTotal, err := tbfw.Finalize()
 	if err != nil {
 		return nil, false, fmt.Errorf("cannot finalize temporary blocks files: %w", err)
 	}
@@ -1921,6 +1980,7 @@ func ProcessSearchQuery(ctx context.Context, qt *querytracer.Tracer, denyPartial
 		pts[i] = packedTimeseries{
 			metricName: metricName,
 			addrs:      addrssPool[m[metricName]].addrs,
+			updates:    suc.getUpdatesByMetricName(metricName),
 		}
 	}
 	rss.shouldConvertTenantToLabels = sq.IsMultiTenant
@@ -2149,7 +2209,7 @@ func (snr *storageNodesRequest) collectResults(partialResultsCounter *metrics.Co
 		if err := f(result.data); err != nil {
 			snr.finishQueryTracer(result.qt, fmt.Sprintf("error: %s", err))
 			var er *errRemote
-			if errors.As(err, &er) && !strings.Contains(er.msg, "search.maxConcurrentRequests") && !strings.Contains(er.msg, "vmselectClusterNative") {
+			if errors.As(err, &er) && !strings.Contains(er.msg, "search.maxConcurrentRequests") && !strings.Contains(er.msg, "clusternative.maxConcurrentRequests") && !strings.Contains(er.msg, "vmselectClusterNative") {
 				// Immediately return the error reported by vmstorage to the caller,
 				// since such errors usually mean misconfiguration at vmstorage.
 				// The misconfiguration must be known by the caller, so it is fixed ASAP.
@@ -3771,4 +3831,18 @@ func (sn *storageNode) getMetricsMetadata(ctx context.Context, qt *querytracer.T
 		return result, err
 	}
 	return result, nil
+}
+
+// mergeResult replaces dst samples with update samples within the update time range.
+//
+// The function expects that both dst and update timestamps are sorted.
+func mergeResult(dst, update *Result) {
+	if len(update.Timestamps) == 0 {
+		return
+	}
+	// search for update.Timestamps[0]-1 in order to get first timestamp greater or equal to the first update timestamp.
+	startIdx := binarySearchTimestamps(dst.Timestamps, update.Timestamps[0]-1)
+	endIdx := startIdx + binarySearchTimestamps(dst.Timestamps[startIdx:], update.Timestamps[len(update.Timestamps)-1])
+	dst.Timestamps = slices.Replace(dst.Timestamps, startIdx, endIdx, update.Timestamps...)
+	dst.Values = slices.Replace(dst.Values, startIdx, endIdx, update.Values...)
 }

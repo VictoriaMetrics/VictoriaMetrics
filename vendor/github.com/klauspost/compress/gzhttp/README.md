@@ -3,6 +3,7 @@ Gzip/Zstd HTTP Middleware
 
 This Go package wraps HTTP *server* handlers to transparently compress the
 response body using gzip or zstd, for clients which support it.
+Brotli can be added with an encoder of your choice, see [Brotli](#brotli).
 
 Both gzip and zstd compression are enabled by default. When a client supports both,
 zstd is preferred due to its better compression ratio and speed.
@@ -172,6 +173,128 @@ Default zstd settings are conservative for broad compatibility:
 - Window size: 128KB - minimal memory usage
 - Concurrency: 1 - single-threaded per request
 
+With `AllowCompressedRequests(true)`, gzip request bodies are decoded by default.
+To decode zstd request bodies too, set the codings to accept:
+
+```Go
+wrapper, _ := gzhttp.NewWrapper(
+	gzhttp.AllowCompressedRequests(true),
+	gzhttp.AcceptRequestEncodings(gzhttp.EncodingGzip|gzhttp.EncodingZstd),
+	// or, to also accept codings added in later versions:
+	// gzhttp.AcceptRequestEncodings(gzhttp.EncodingAll),
+)
+```
+
+A zstd request can hold about 8.3 MiB, against about 40 KiB for gzip,
+since its window may be up to 8 MiB, the limit RFC 9659 sets for HTTP.
+The decoded size is not limited; wrap the body with `http.MaxBytesReader` in the handler to limit it.
+
+### Brotli
+
+Brotli (`br`) is supported without this module depending on a brotli package:
+supply an encoder with `BrotliImplementation`, and decoders with `BrotliRequestDecoder`
+and `TransportBrotliDecoder`. Without them, brotli is not used.
+
+When a client accepts several codings with equal qvalues, zstd is chosen first, then brotli, then gzip.
+Browsers send all three with equal qvalues, so brotli then mostly serves clients without zstd.
+Change the order with `EncodingPreference`, for example `EncodingPreference(gzhttp.EncodingBrotli)`.
+`PreferZstd(false)` is `EncodingPreference(EncodingBrotli, EncodingGzip, EncodingZstd)`.
+
+Brotli cannot be combined with `RandomJitter`: the padding would need a brotli metadata block, which gzhttp does not write.
+`NewWrapper` returns an error if both are set.
+
+An adapter for [github.com/andybalholm/brotli](https://github.com/andybalholm/brotli) that pools encoders and decoders:
+
+```Go
+import (
+	"io"
+	"sync"
+
+	"github.com/andybalholm/brotli"
+	"github.com/klauspost/compress/gzhttp/writer"
+)
+
+// brotliWriters pools encoders per level.
+var brotliWriters [brotli.BestCompression + 1]sync.Pool
+
+type brotliWriter struct {
+	*brotli.Writer
+	level int
+}
+
+// Close ends the stream and returns the encoder to its pool.
+func (w *brotliWriter) Close() error {
+	err := w.Writer.Close() // Also drops the destination.
+	brotliWriters[w.level].Put(w.Writer)
+	return err
+}
+
+var brotliImpl = writer.BrotliWriterFactory{
+	Levels: func() (int, int) { return brotli.BestSpeed, brotli.BestCompression },
+	New: func(dst io.Writer, level int) writer.BrotliWriter {
+		bw, ok := brotliWriters[level].Get().(*brotli.Writer)
+		if ok {
+			bw.Reset(dst)
+		} else {
+			// The window is 1<<LGWin bytes. Memory a pooled encoder keeps at
+			// level 4 after a 128 KiB response:
+			//   LGWin 18 (256 KiB):         2.1 MiB
+			//   LGWin 20 (1 MiB):           3.6 MiB
+			//   LGWin 22 (4 MiB, default):  9.6 MiB
+			// Larger responses leave more, depending on the data and write sizes.
+			// A larger window compresses big responses better: the first 4 MiB
+			// of enwik9 was 3.8% smaller with LGWin 20 than with 18, and another
+			// 1% with 22.
+			bw = brotli.NewWriterOptions(dst, brotli.WriterOptions{Quality: level, LGWin: 18})
+		}
+		return &brotliWriter{Writer: bw, level: level}
+	},
+}
+
+var brotliReaders sync.Pool
+
+type brotliReader struct{ *brotli.Reader }
+
+// Close returns the decoder to its pool.
+func (r brotliReader) Close() error {
+	r.Reset(nil)
+	brotliReaders.Put(r.Reader)
+	return nil
+}
+
+func newBrotliReader(src io.Reader) (io.ReadCloser, error) {
+	if br, ok := brotliReaders.Get().(*brotli.Reader); ok {
+		return brotliReader{br}, br.Reset(src)
+	}
+	return brotliReader{brotli.NewReader(src)}, nil
+}
+```
+
+Use it with:
+
+```Go
+wrapper, err := gzhttp.NewWrapper(
+	gzhttp.BrotliImplementation(brotliImpl),
+	// Optional: also decode brotli request bodies.
+	gzhttp.AllowCompressedRequests(true),
+	gzhttp.AcceptRequestEncodings(gzhttp.EncodingGzip|gzhttp.EncodingBrotli),
+	gzhttp.BrotliRequestDecoder(newBrotliReader),
+)
+
+client := http.Client{
+	Transport: gzhttp.Transport(http.DefaultTransport, gzhttp.TransportBrotliDecoder(newBrotliReader)),
+}
+```
+
+A brotli request can hold about 16 MiB, against about 8.3 MiB for zstd and 40 KiB for gzip.
+A body of 4 bytes can make the decoder allocate a 16 MiB window, the largest brotli allows,
+on the handler's first Read. `http.MaxBytesReader` limits the decoded size, but not this allocation,
+and a pooled decoder keeps it until garbage collection empties the pool.
+
+Use `NewWriterLevel` or `NewWriterOptions`; the writer `NewWriterV2` returns has no `Flush`.
+
+The default level is 4; set another with `BrotliCompressionLevel`. Levels 5 and up are much slower.
+
 ### Performance
 
 #### Gzip vs Zstd
@@ -297,6 +420,8 @@ but if you do, or you are in doubt, you can apply mitigations.
 RandomJitter works with both gzip and zstd compression:
 - **gzip**: Jitter is added as a Comment field in the gzip header
 - **zstd**: Jitter is added as a skippable frame (RFC 8878 Section 3.1.2) after the compressed data
+
+It cannot be combined with brotli.
 
 ```Go
 // RandomJitter adds 1->n random bytes to output based on checksum of payload.

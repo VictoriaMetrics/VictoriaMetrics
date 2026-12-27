@@ -51,4 +51,26 @@ func BenchmarkLabelsCompressorDecompress(b *testing.B) {
 	})
 }
 
+func BenchmarkLabelsCompressorCompressAfterCleanup(b *testing.B) {
+	// Measures Cleanup and Compress for labels, which are marked as idle by Cleanup and used again by Compress.
+	var lc LabelsCompressor
+	series := newTestSeries(100, 10)
+	var dst []byte
+	for _, labels := range series {
+		dst = lc.Compress(dst[:0], labels)
+	}
+
+	b.ReportAllocs()
+	b.SetBytes(int64(len(series)))
+
+	for b.Loop() {
+		lc.Cleanup()
+		dst = dst[:0]
+		for _, labels := range series {
+			dst = lc.Compress(dst, labels)
+		}
+		Sink.Add(uint64(len(dst)))
+	}
+}
+
 var Sink atomic.Uint64

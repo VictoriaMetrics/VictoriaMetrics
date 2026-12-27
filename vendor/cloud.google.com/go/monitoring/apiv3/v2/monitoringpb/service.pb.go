@@ -108,7 +108,7 @@ type Service struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Identifier. Resource name for this Service. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Name used for UI elements listing this Service.
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
@@ -393,7 +393,7 @@ type ServiceLevelObjective struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Identifier. Resource name for this `ServiceLevelObjective`. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]/serviceLevelObjectives/[SLO_NAME]
+	//     projects/[PROJECT_ID_OR_NUMBER]/services/[SERVICE_ID]/serviceLevelObjectives/[SLO_NAME]
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Name used for UI elements listing this SLO.
 	DisplayName string `protobuf:"bytes,11,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`

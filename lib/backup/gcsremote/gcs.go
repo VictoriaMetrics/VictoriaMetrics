@@ -2,6 +2,7 @@ package gcsremote
 
 import (
 	"context"
+	"crypto/md5"
 	"errors"
 	"fmt"
 	"io"
@@ -104,6 +105,7 @@ func (fs *FS) String() string {
 var selectAttrs = []string{
 	"Name",
 	"Size",
+	"MD5",
 }
 
 // ListParts returns all the parts for fs.
@@ -138,6 +140,9 @@ func (fs *FS) ListParts() ([]common.Part, error) {
 			continue
 		}
 		p.ActualSize = uint64(attr.Size)
+		if len(attr.MD5) == md5.Size {
+			p.MD5 = attr.MD5
+		}
 		parts = append(parts, p)
 	}
 }

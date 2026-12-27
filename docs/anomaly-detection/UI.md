@@ -443,7 +443,7 @@ docker run -it --rm \
   -e VMANOMALY_MCP_SERVER_URL=http://mcp-vmanomaly:8081/mcp \
   -p 8080:8080 \
   -p 8490:8490 \
-  victoriametrics/vmanomaly:v1.34.0 \
+  victoriametrics/vmanomaly:v1.34.1 \
   vmanomaly_config.yaml -eula
 ```
 
@@ -503,7 +503,7 @@ docker run -it --rm \
   -e VMANOMALY_MCP_AUTH_TOKEN \
   -p 8080:8080 \
   -p 8490:8490 \
-  victoriametrics/vmanomaly:v1.34.0 \
+  victoriametrics/vmanomaly:v1.34.1 \
   vmanomaly_config.yaml -eula
 ```
 
@@ -888,7 +888,10 @@ If the results look good, export a production configuration through **More → E
 
 ![vmanomaly-ui-open-config-menu](vmanomaly-ui-open-config-menu.webp)
 
-{{< available_from "v1.28.0" anomaly >}} **Example alerting rules are generated** based on the current UI configuration. Hit the "Example Alert" button in the Model Panel to access and copy/download an example of parametrized [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/) alerting rule snippet in YAML format to finetune and use in production alerting setup.
+{{< available_from "v1.28.0" anomaly >}} **Example alerting rules are generated** based on the current UI configuration. Hit the "Example Alert" button in the Model Panel to access and copy/download an example of parametrized [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/) alerting rule snippet in YAML format to finetune and use in production alerting setup. The rule fires when a streak reaches the configured minimum number of anomalous points; its evaluation interval divides the sampling step, and an explicit `last_over_time` window keeps sparse or slightly delayed scores visible.
+
+> [!NOTE]
+> {{< available_from "v1.34.1" anomaly >}} The generated rule assumes one regular write per step. Regenerate rules created by earlier versions: they missed streaks of exactly the configured minimum length, including single anomalous points.
 
 For a production rule, add an [`investigation_url` annotation](#investigate-a-firing-alert) using the deployed model, scheduler, preset and query identities and the public vmanomaly URL. Keep these labels intact when adapting the generated expression.
 
@@ -933,6 +936,18 @@ In multivariate results, **Channels outside expected range** helps diagnose indi
 <div class="collapse-group mb-3">
 
 {{% collapse name="Release history" %}}
+
+### v1.12.3
+Released: 2026-12-16
+
+Recommended vmanomaly version: [v1.34.1](https://docs.victoriametrics.com/anomaly-detection/changelog/#v1341)
+
+- IMPROVEMENT: Keep the browser responsive after anomaly detection over thousands of series. In tests with 5,000+ series, selecting a series and changing the threshold became up to 45x faster, the page used up to 2.5x less memory and rendered over 15x fewer DOM elements.
+- IMPROVEMENT: Show the legend and peer ranking 100 rows at a time, with a "Showing N of M" indicator and a **Show more** button. Sorting and filtering still cover every row.
+- IMPROVEMENT: In the [model wizard](https://docs.victoriametrics.com/anomaly-detection/ui/#model-panel), edit plain list settings such as `period`, `quantiles`, `forecast_at` and `groupby` as chips: press Enter to add a value and click × to remove it. YAML views, such as the **YAML** tab in **Edit config**, **Last run summary** and **Export config (YAML)**, still show a list.
+- BUGFIX: Restore editing of the [STD](https://docs.victoriametrics.com/anomaly-detection/components/models/#seasonal-trend-decomposition) `period`, which stopped working after it gained list support in v1.34.0.
+- BUGFIX: Show the hovered series' own anomaly score in the anomaly chart tooltip. When one query returned several series, the tooltip could show another series' score.
+- BUGFIX: Show the true median in the legend and multivariate statistics. Previously, sorting numbers as text gave a median of 2 for 2, 10 and 9. For even counts, the median averages the two middle values.
 
 ### v1.12.2
 Released: 2026-12-10

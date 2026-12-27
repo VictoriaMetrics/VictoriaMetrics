@@ -72,6 +72,9 @@ package-vminsert-arm64:
 package-vminsert-ppc64le:
 	APP_NAME=vminsert $(MAKE) package-via-docker-ppc64le
 
+package-vminsert-s390x:
+	APP_NAME=vminsert $(MAKE) package-via-docker-s390x
+
 package-vminsert-386:
 	APP_NAME=vminsert $(MAKE) package-via-docker-386
 

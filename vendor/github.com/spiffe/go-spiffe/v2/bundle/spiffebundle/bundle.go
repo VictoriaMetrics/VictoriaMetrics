@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
+	josejson "github.com/go-jose/go-jose/v4/json"
 	"github.com/spiffe/go-spiffe/v2/bundle/jwtbundle"
 	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
 	"github.com/spiffe/go-spiffe/v2/exp/bundle/witbundle"
@@ -30,6 +33,15 @@ type bundleDoc struct {
 	jose.JSONWebKeySet
 	SequenceNumber *uint64 `json:"spiffe_sequence,omitempty"`
 	RefreshHint    *int64  `json:"spiffe_refresh_hint,omitempty"`
+}
+
+// parseBundleDoc is the form of bundleDoc used when parsing. Its keys are
+// decoded one at a time so that entries the specification says to ignore
+// don't cause the whole bundle to be rejected.
+type parseBundleDoc struct {
+	Keys           []json.RawMessage `json:"keys"`
+	SequenceNumber *uint64           `json:"spiffe_sequence,omitempty"`
+	RefreshHint    *int64            `json:"spiffe_refresh_hint,omitempty"`
 }
 
 // Bundle is a collection of trusted public key material for a trust domain,
@@ -81,7 +93,7 @@ func Read(trustDomain spiffeid.TrustDomain, r io.Reader) (*Bundle, error) {
 // Parse parses a bundle from bytes. The data must be a JWKS document following
 // the SPIFFE Trust Domain and Bundle specification.
 func Parse(trustDomain spiffeid.TrustDomain, bundleBytes []byte) (*Bundle, error) {
-	jwks := &bundleDoc{}
+	jwks := &parseBundleDoc{}
 	if err := json.Unmarshal(bundleBytes, jwks); err != nil {
 		return nil, wrapSpiffebundleErr(fmt.Errorf("unable to parse JWKS: %v", err))
 	}
@@ -99,7 +111,29 @@ func Parse(trustDomain spiffeid.TrustDomain, bundleBytes []byte) (*Bundle, error
 		// https://github.com/spiffe/spiffe/blob/main/standards/SPIFFE_Trust_Domain_and_Bundle.md#413-keys
 		return nil, wrapSpiffebundleErr(errors.New("no authorities found"))
 	}
-	for i, key := range jwks.Keys {
+	for i, rawKey := range jwks.Keys {
+		// Entries with a missing or unknown use, or an unsupported key type,
+		// MUST be ignored. The use is read with go-jose's decoder so that
+		// this check and the key decoding below read the same member.
+		var keyUse struct {
+			Use string `json:"use"`
+		}
+		if err := josejson.Unmarshal(rawKey, &keyUse); err != nil {
+			return nil, wrapSpiffebundleErr(fmt.Errorf("unable to parse JWKS: %v", err))
+		}
+		switch keyUse.Use {
+		case x509SVIDUse, jwtSVIDUse, witSVIDUse:
+		default:
+			continue
+		}
+		key, ok, err := jwtutil.DecodeKey(rawKey)
+		if err != nil {
+			return nil, wrapSpiffebundleErr(fmt.Errorf("unable to parse JWKS: %v", err))
+		}
+		if !ok {
+			continue
+		}
+
 		switch key.Use {
 		// Two SVID types are supported: x509-svid and jwt-svid.
 		case x509SVIDUse:
@@ -418,7 +452,11 @@ func (b *Bundle) Marshal() ([]byte, error) {
 	b.mtx.RLock()
 	defer b.mtx.RUnlock()
 
-	jwks := bundleDoc{}
+	jwks := bundleDoc{
+		JSONWebKeySet: jose.JSONWebKeySet{
+			Keys: make([]jose.JSONWebKey, 0, len(b.x509Authorities)+len(b.jwtAuthorities)+len(b.witAuthorities)),
+		},
+	}
 	if b.refreshHint != nil {
 		tr := int64((*b.refreshHint + (time.Second - 1)) / time.Second)
 		jwks.RefreshHint = &tr
@@ -432,7 +470,8 @@ func (b *Bundle) Marshal() ([]byte, error) {
 		})
 	}
 
-	for keyID, jwtAuthority := range b.jwtAuthorities {
+	for _, keyID := range slices.Sorted(maps.Keys(b.jwtAuthorities)) {
+		jwtAuthority := b.jwtAuthorities[keyID]
 		jwks.Keys = append(jwks.Keys, jose.JSONWebKey{
 			Key:   jwtAuthority,
 			KeyID: keyID,
@@ -440,7 +479,8 @@ func (b *Bundle) Marshal() ([]byte, error) {
 		})
 	}
 
-	for keyID, witAuthority := range b.witAuthorities {
+	for _, keyID := range slices.Sorted(maps.Keys(b.witAuthorities)) {
+		witAuthority := b.witAuthorities[keyID]
 		jwks.Keys = append(jwks.Keys, jose.JSONWebKey{
 			Key:   witAuthority,
 			KeyID: keyID,
@@ -489,9 +529,6 @@ func (b *Bundle) JWTBundle() *jwtbundle.Bundle {
 // domain. It implements the Source interface. An error will be returned if the
 // trust domain does not match that of the bundle.
 func (b *Bundle) GetBundleForTrustDomain(trustDomain spiffeid.TrustDomain) (*Bundle, error) {
-	b.mtx.RLock()
-	defer b.mtx.RUnlock()
-
 	if b.trustDomain != trustDomain {
 		return nil, wrapSpiffebundleErr(fmt.Errorf("no SPIFFE bundle for trust domain %q", trustDomain))
 	}
@@ -503,9 +540,6 @@ func (b *Bundle) GetBundleForTrustDomain(trustDomain spiffeid.TrustDomain) (*Bun
 // domain. It implements the x509bundle.Source interface. An error will be
 // returned if the trust domain does not match that of the bundle.
 func (b *Bundle) GetX509BundleForTrustDomain(trustDomain spiffeid.TrustDomain) (*x509bundle.Bundle, error) {
-	b.mtx.RLock()
-	defer b.mtx.RUnlock()
-
 	if b.trustDomain != trustDomain {
 		return nil, wrapSpiffebundleErr(fmt.Errorf("no X.509 bundle for trust domain %q", trustDomain))
 	}
@@ -517,9 +551,6 @@ func (b *Bundle) GetX509BundleForTrustDomain(trustDomain spiffeid.TrustDomain) (
 // It implements the jwtbundle.Source interface. An error will be returned if
 // the trust domain does not match that of the bundle.
 func (b *Bundle) GetJWTBundleForTrustDomain(trustDomain spiffeid.TrustDomain) (*jwtbundle.Bundle, error) {
-	b.mtx.RLock()
-	defer b.mtx.RUnlock()
-
 	if b.trustDomain != trustDomain {
 		return nil, wrapSpiffebundleErr(fmt.Errorf("no JWT bundle for trust domain %q", trustDomain))
 	}
@@ -539,9 +570,6 @@ func (b *Bundle) WITBundle() *witbundle.Bundle {
 // It implements the witbundle.Source interface. An error will be returned if
 // the trust domain does not match that of the bundle.
 func (b *Bundle) GetWITBundleForTrustDomain(trustDomain spiffeid.TrustDomain) (*witbundle.Bundle, error) {
-	b.mtx.RLock()
-	defer b.mtx.RUnlock()
-
 	if b.trustDomain != trustDomain {
 		return nil, wrapSpiffebundleErr(fmt.Errorf("no WIT bundle for trust domain %q", trustDomain))
 	}
@@ -551,16 +579,24 @@ func (b *Bundle) GetWITBundleForTrustDomain(trustDomain spiffeid.TrustDomain) (*
 
 // Equal compares the bundle for equality against the given bundle.
 func (b *Bundle) Equal(other *Bundle) bool {
+	if b == other {
+		return true
+	}
 	if b == nil || other == nil {
-		return b == other
+		return false
 	}
 
-	return b.trustDomain == other.trustDomain &&
-		refreshHintEqual(b.refreshHint, other.refreshHint) &&
-		sequenceNumberEqual(b.sequenceNumber, other.sequenceNumber) &&
-		jwtutil.JWTAuthoritiesEqual(b.jwtAuthorities, other.jwtAuthorities) &&
-		jwtutil.JWTAuthoritiesEqual(b.witAuthorities, other.witAuthorities) &&
-		x509util.CertsEqual(b.x509Authorities, other.x509Authorities)
+	// Compare snapshots, each taken under its own bundle's lock. The bundles
+	// are locked one at a time so that comparing a bundle against itself or
+	// two bundles against each other in both directions cannot deadlock.
+	bSnapshot, otherSnapshot := b.Clone(), other.Clone()
+
+	return bSnapshot.trustDomain == otherSnapshot.trustDomain &&
+		refreshHintEqual(bSnapshot.refreshHint, otherSnapshot.refreshHint) &&
+		sequenceNumberEqual(bSnapshot.sequenceNumber, otherSnapshot.sequenceNumber) &&
+		jwtutil.JWTAuthoritiesEqual(bSnapshot.jwtAuthorities, otherSnapshot.jwtAuthorities) &&
+		jwtutil.JWTAuthoritiesEqual(bSnapshot.witAuthorities, otherSnapshot.witAuthorities) &&
+		x509util.CertsEqual(bSnapshot.x509Authorities, otherSnapshot.x509Authorities)
 }
 
 func refreshHintEqual(a, b *time.Duration) bool {

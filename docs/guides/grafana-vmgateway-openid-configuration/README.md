@@ -244,7 +244,7 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: change_me
 
   grafana:
-    image: grafana/grafana:11.5.2
+    image: grafana/grafana:13.3.3-slim
     network_mode: host
     volumes:
       - ./grafana.ini:/etc/grafana/grafana.ini

@@ -1184,3 +1184,30 @@ func mustParseRelabelConfigs(config string) *promrelabel.ParsedConfigs {
 	}
 	return pcs
 }
+
+func TestFloatLabelValueNormalizer(t *testing.T) {
+	f := func(v, resultExpected string) {
+		t.Helper()
+		result := floatLabelValueNormalizer.Transform(v)
+		if result != resultExpected {
+			t.Fatalf("unexpected result for %q; got %q; want %q", v, result, resultExpected)
+		}
+	}
+
+	f("0", "0.0")
+	f("1", "1.0")
+	f("-1", "-1.0")
+	f("100000", "100000.0")
+	f("1000000", "1e+06")
+	f("1e6", "1e+06")
+	f("1E6", "1e+06")
+	f("1.00", "1.0")
+	f("0.5", "0.5")
+	f("0.00001", "1e-05")
+	f("+Inf", "+Inf")
+	f("Inf", "+Inf")
+	f("-Inf", "-Inf")
+	f("NaN", "NaN")
+	f("", "")
+	f("foo", "foo")
+}

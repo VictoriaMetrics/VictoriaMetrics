@@ -3,6 +3,42 @@
 .vm-query-editor {
   position: relative;
 
+  &-stats {
+    position: absolute;
+    top: 0;
+    left: $padding-tiny;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: $padding-global;
+    font-size: $font-size-small;
+    color: $color-text-secondary;
+
+    &__label {
+      opacity: 0;
+      padding-inline: calc($padding-tiny / 2);
+    }
+
+    &-item {
+      display: grid;
+      grid-template-columns: 12px auto;
+      align-items: center;
+      gap: calc($padding-tiny / 2);
+      border-radius: $border-radius-small;
+      padding-inline: calc($padding-tiny / 2);
+      background-color: $color-background-block;
+      transition: background-color 0.2s ease;
+
+      &:hover {
+        background-color: $color-background-hover;
+      }
+
+      svg {
+        fill: $color-text-secondary;
+      }
+    }
+  }
+
   .marker-detection {
     position: absolute;
     top: 0;

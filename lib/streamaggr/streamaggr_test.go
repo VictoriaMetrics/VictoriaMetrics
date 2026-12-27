@@ -13,6 +13,65 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/protoparser/prometheus"
 )
 
+func TestAggregatorsLabelsCleanupWindow(t *testing.T) {
+	defer func(window time.Duration) {
+		*labelsCleanupWindow = window
+	}(*labelsCleanupWindow)
+
+	f := func(window time.Duration, config string, isValid bool) {
+		t.Helper()
+		*labelsCleanupWindow = window
+		pushFunc := func(_ []prompb.TimeSeries) {}
+		a, err := LoadFromData([]byte(config), pushFunc, nil, "some_alias")
+		if isValid {
+			if err != nil {
+				t.Fatalf("unexpected error: %s", err)
+			}
+			a.MustStop()
+			return
+		}
+		if err == nil {
+			t.Fatalf("expecting non-nil error")
+		}
+	}
+
+	// the cleanup is disabled
+	f(0, `
+- interval: 1h
+  outputs: [total]
+`, true)
+
+	// the window is smaller than minLabelsCleanupWindow
+	f(minLabelsCleanupWindow-time.Second, `
+- interval: 1m
+  outputs: [total]
+`, false)
+
+	f(minLabelsCleanupWindow, `
+- interval: 1m
+  outputs: [total]
+`, true)
+
+	f(minLabelsCleanupWindow, `
+- interval: 1m
+  staleness_interval: 7m
+  outputs: [total]
+`, true)
+
+	f(minLabelsCleanupWindow, `
+- interval: 1m
+  staleness_interval: 8m
+  outputs: [total]
+`, false)
+
+	f(minLabelsCleanupWindow, `
+- interval: 1m
+  outputs: [total]
+- interval: 3m
+  outputs: [total]
+`, false)
+}
+
 func TestAggregatorsFailure(t *testing.T) {
 	f := func(config string) {
 		t.Helper()
@@ -36,6 +95,16 @@ func TestAggregatorsFailure(t *testing.T) {
 - interval: 1m
   outputs: [total]
   foobar: baz
+`)
+
+	// null config
+	f(`
+- null
+`)
+	f(`
+- interval: 1m
+  outputs: [total]
+- null
 `)
 
 	// missing interval

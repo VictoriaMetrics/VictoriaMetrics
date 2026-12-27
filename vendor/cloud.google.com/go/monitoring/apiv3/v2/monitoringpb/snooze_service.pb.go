@@ -46,7 +46,7 @@ type CreateSnoozeRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name) in which
 	// a `Snooze` should be created. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Required. The `Snooze` to create. Omit the `name` field, as it will be
 	// filled in by the API.
@@ -107,18 +107,18 @@ type ListSnoozesRequest struct {
 	// [project](https://cloud.google.com/monitoring/api/v3#project_name) whose
 	// `Snooze`s should be listed. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]
+	//     projects/[PROJECT_ID_OR_NUMBER]
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Optional. Optional filter to restrict results to the given criteria. The
 	// following fields are supported.
 	//
-	//   - `interval.start_time`
-	//   - `interval.end_time`
+	//   * `interval.start_time`
+	//   * `interval.end_time`
 	//
 	// For example:
 	//
-	//	interval.start_time > "2022-03-11T00:00:00-08:00" AND
-	//	    interval.end_time < "2022-03-12T00:00:00-08:00"
+	//     interval.start_time > "2022-03-11T00:00:00-08:00" AND
+	//         interval.end_time < "2022-03-12T00:00:00-08:00"
 	Filter string `protobuf:"bytes,2,opt,name=filter,proto3" json:"filter,omitempty"`
 	// Optional. The maximum number of results to return for a single query. The
 	// server may further constrain the maximum number of results returned in a
@@ -254,7 +254,7 @@ type GetSnoozeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. The ID of the `Snooze` to retrieve. The format is:
 	//
-	//	projects/[PROJECT_ID_OR_NUMBER]/snoozes/[SNOOZE_ID]
+	//     projects/[PROJECT_ID_OR_NUMBER]/snoozes/[SNOOZE_ID]
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -318,19 +318,19 @@ type UpdateSnoozeRequest struct {
 	//
 	// For each field listed in `update_mask`:
 	//
-	//   - If the `Snooze` object supplied in the `UpdateSnoozeRequest` has a
+	//   * If the `Snooze` object supplied in the `UpdateSnoozeRequest` has a
 	//     value for that field, the value of the field in the existing `Snooze`
 	//     will be set to the value of the field in the supplied `Snooze`.
-	//   - If the field does not have a value in the supplied `Snooze`, the field
+	//   * If the field does not have a value in the supplied `Snooze`, the field
 	//     in the existing `Snooze` is set to its default value.
 	//
 	// Fields not listed retain their existing value.
 	//
 	// The following are the field names that are accepted in `update_mask`:
 	//
-	//   - `display_name`
-	//   - `interval.start_time`
-	//   - `interval.end_time`
+	//   * `display_name`
+	//   * `interval.start_time`
+	//   * `interval.end_time`
 	//
 	// That said, the start time and end time of the `Snooze` determines which
 	// fields can legally be updated. Before attempting an update, users should
