@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,11 +18,30 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 )
 
+const (
+	awsAPITimeout               = 30 * time.Second
+	awsAPIMaxResponseBodySize   = 32 * 1024 * 1024
+	awsCredsTimeout             = 5 * time.Second
+	awsCredsMaxResponseBodySize = 64 * 1024
+)
+
+func newAWSHTTPClient(dialTimeout, tlsHandshakeTimeout, responseHeaderTimeout, timeout time.Duration) *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = (&net.Dialer{Timeout: dialTimeout}).DialContext
+	tr.TLSHandshakeTimeout = tlsHandshakeTimeout
+	tr.ResponseHeaderTimeout = responseHeaderTimeout
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: tr,
+	}
+}
+
 // Config represent aws access configuration.
 type Config struct {
-	client  *http.Client
-	region  string
-	roleARN string
+	client            *http.Client
+	credentialsClient *http.Client
+	region            string
+	roleARN           string
 
 	// IRSA may use a different role for assume API call.
 	// It can only be set via AWS_ROLE_ARN env variable.
@@ -58,7 +78,8 @@ type credentials struct {
 // NewConfig returns new AWS Config from the given args.
 func NewConfig(ec2Endpoint, stsEndpoint, region, roleARN, accessKey, secretKey, service, profile string) (*Config, error) {
 	cfg := &Config{
-		client:             http.DefaultClient,
+		client:             newAWSHTTPClient(5*time.Second, 10*time.Second, 10*time.Second, awsAPITimeout),
+		credentialsClient:  newAWSHTTPClient(2*time.Second, 5*time.Second, 3*time.Second, awsCredsTimeout),
 		region:             region,
 		roleARN:            roleARN,
 		irsaRoleARN:        os.Getenv("AWS_ROLE_ARN"),
@@ -72,7 +93,7 @@ func NewConfig(ec2Endpoint, stsEndpoint, region, roleARN, accessKey, secretKey, 
 		cfg.service = "aps"
 	}
 	if cfg.region == "" {
-		r, err := getDefaultRegion(cfg.client)
+		r, err := getDefaultRegion(cfg.credentialsClient)
 		if err != nil {
 			return nil, fmt.Errorf("cannot determine default AWS region: %w", err)
 		}
@@ -147,7 +168,11 @@ func (cfg *Config) SignRequest(req *http.Request, payloadHash string) error {
 }
 
 func readResponseBody(resp *http.Response, apiURL string) ([]byte, error) {
-	data, err := io.ReadAll(resp.Body)
+	return readResponseBodyLimit(resp, apiURL, awsAPIMaxResponseBodySize)
+}
+
+func readResponseBodyLimit(resp *http.Response, apiURL string, maxBodySize int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBodySize+1))
 	_ = resp.Body.Close()
 	if err != nil {
 		return nil, fmt.Errorf("cannot read response from %q: %w", apiURL, err)
@@ -156,7 +181,20 @@ func readResponseBody(resp *http.Response, apiURL string) ([]byte, error) {
 		return nil, fmt.Errorf("unexpected status code for %q; got %d; want %d; response body: %q",
 			apiURL, resp.StatusCode, http.StatusOK, data)
 	}
+	if int64(len(data)) > maxBodySize {
+		return nil, fmt.Errorf("response body size exceeds %d bytes for %q", maxBodySize, apiURL)
+	}
 	return data, nil
+}
+
+func (cfg *Config) getCredentialsClient() *http.Client {
+	if cfg.credentialsClient != nil {
+		return cfg.credentialsClient
+	}
+	if cfg.client != nil {
+		return cfg.client
+	}
+	return newAWSHTTPClient(2*time.Second, 5*time.Second, 3*time.Second, awsCredsTimeout)
 }
 
 func getDefaultRegion(client *http.Client) (string, error) {
@@ -235,7 +273,7 @@ func (cfg *Config) getAPICredentials() (*credentials, error) {
 			}
 			token = string(t)
 		}
-		ac, err := getCredentialsByPath(cfg.client, fullURI, token)
+		ac, err := getCredentialsByPath(cfg.getCredentialsClient(), fullURI, token)
 		if err != nil {
 			return nil, err
 		}
@@ -265,7 +303,7 @@ func (cfg *Config) getAPICredentials() (*credentials, error) {
 		acNew = ac
 	default:
 		// we need instance credentials if we do not have access keys
-		ac, err := getInstanceRoleCredentials(cfg.client)
+		ac, err := getInstanceRoleCredentials(cfg.getCredentialsClient())
 		if err != nil {
 			return nil, fmt.Errorf("cannot obtain instance role credentials: %w", err)
 		}
@@ -408,7 +446,7 @@ func getCredentialsByPath(client *http.Client, uri, token string) (*credentials,
 	if err != nil {
 		return nil, fmt.Errorf("cannot get credentials from %s: %w", uri, err)
 	}
-	data, err := readResponseBody(resp, uri)
+	data, err := readResponseBodyLimit(resp, uri, awsCredsMaxResponseBodySize)
 	if err != nil {
 		return nil, err
 	}
@@ -472,7 +510,7 @@ func getMetadataByPath(client *http.Client, apiPath string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot obtain IMDSv2 session token from %q: %w", sessionTokenURL, err)
 	}
-	token, err := readResponseBody(resp, sessionTokenURL)
+	token, err := readResponseBodyLimit(resp, sessionTokenURL, awsCredsMaxResponseBodySize)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read IMDSv2 session token from %q: %w", sessionTokenURL, err)
 	}
@@ -488,7 +526,7 @@ func getMetadataByPath(client *http.Client, apiPath string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot obtain response for %q: %w", apiURL, err)
 	}
-	return readResponseBody(resp, apiURL)
+	return readResponseBodyLimit(resp, apiURL, awsCredsMaxResponseBodySize)
 }
 
 // getRoleWebIdentityCredentials obtains credentials for the given roleARN with webToken.

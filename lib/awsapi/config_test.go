@@ -585,3 +585,29 @@ func mustParseRFC3339(s string) time.Time {
 	}
 	return expTime
 }
+
+func TestNewConfigHTTPClientTimeouts(t *testing.T) {
+	cfg, err := NewConfig("", "", "us-east-1", "", "accessKey", "secretKey", "", "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.client.Timeout != awsAPITimeout {
+		t.Fatalf("unexpected API client timeout: %s; want %s", cfg.client.Timeout, awsAPITimeout)
+	}
+	if cfg.credentialsClient.Timeout != awsCredsTimeout {
+		t.Fatalf("unexpected credentials client timeout: %s; want %s", cfg.credentialsClient.Timeout, awsCredsTimeout)
+	}
+	for name, client := range map[string]*http.Client{"api": cfg.client, "credentials": cfg.credentialsClient} {
+		tr, ok := client.Transport.(*http.Transport)
+		if !ok {
+			t.Fatalf("%s: unexpected transport type %T", name, client.Transport)
+		}
+		if tr.TLSHandshakeTimeout <= 0 || tr.ResponseHeaderTimeout <= 0 {
+			t.Fatalf("%s: transport timeouts must be set", name)
+		}
+	}
+	fallbackCfg := &Config{client: cfg.client}
+	if fallbackCfg.getCredentialsClient() != cfg.client {
+		t.Fatalf("expected fallback to client when credentialsClient is nil")
+	}
+}
