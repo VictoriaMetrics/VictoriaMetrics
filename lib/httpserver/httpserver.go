@@ -222,7 +222,14 @@ func serveWithListener(addr string, ln net.Listener, rh RequestHandler, disableB
 		}
 	}
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handlerWrapper(w, r, rhw)
+		handlerWrapper(w, r, func(w http.ResponseWriter, r *http.Request) bool {
+			ok := rhw(w, r)
+			if ctx.Err() != nil {
+				handleShutdownCancel(w)
+				return true
+			}
+			return ok
+		})
 	})
 	if !*disableResponseCompression {
 		h = gzipHandlerWrapper(h)
@@ -348,6 +355,15 @@ var hostname = func() string {
 	}
 	return h
 }()
+
+func handleShutdownCancel(w http.ResponseWriter) {
+	if rwa, ok := w.(*responseWriterWithAbort); ok && rwa.sentHeaders {
+		rwa.abort()
+		return
+	}
+	w.Header().Set("Connection", "close")
+	http.Error(w, "request has been canceled, since server is shutting down; retry it later", http.StatusServiceUnavailable)
+}
 
 func handlerWrapper(w http.ResponseWriter, r *http.Request, rh RequestHandler) {
 	// All the VictoriaMetrics code assumes that panic stops the process.
