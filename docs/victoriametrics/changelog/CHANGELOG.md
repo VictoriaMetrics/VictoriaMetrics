@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/): do not restore an outdated alert state for alerting rules with `for` param in [replay mode](https://docs.victoriametrics.com/victoriametrics/vmalert/#rules-backfilling) after a time range, which ended without the alert or was skipped because of `-replay.continueWithExecutionErr`. Previously, such an alert could become `firing` before it was active for the `for` duration. See [#12282](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12282).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
