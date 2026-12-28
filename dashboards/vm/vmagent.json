@@ -7459,7 +7459,7 @@
                   },
                   {
                     "color": "red",
-                    "value": 0.9
+                    "value": 90
                   }
                 ]
               },
@@ -7660,7 +7660,7 @@
                 }
               },
               "mappings": [],
-              "max": 100,
+              "max": 1,
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
