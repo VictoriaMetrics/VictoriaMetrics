@@ -11,6 +11,8 @@ const (
 	appliedRetentionFilename    = "appliedRetention.txt"
 	resetCacheOnStartupFilename = "reset_cache_on_startup"
 
+	instanceIDFilename = "instance_id"
+
 	tsidCacheFilename         = "metricName_tsid"
 	metricIDCacheFilename     = "metricID_tsid"
 	metricNameCacheFilename   = "metricID_metricName"

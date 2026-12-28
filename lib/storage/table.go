@@ -2,19 +2,25 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/valyala/fastrand"
+
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fasttime"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
-	"github.com/valyala/fastrand"
 )
 
 var finalDedupScheduleInterval = time.Hour
@@ -36,10 +42,13 @@ type table struct {
 
 	ptws     []*partitionWrapper
 	ptwsLock sync.Mutex
+	// offloadedMaxTimestamp is the maximum timestamp of partitions offloaded before the table was opened.
+	offloadedMaxTimestamp int64
 
 	stopCh chan struct{}
 
 	retentionWatcherWG sync.WaitGroup
+	offloadWatcherWG   sync.WaitGroup
 	forceMergeWG       sync.WaitGroup
 
 	historicalMergeWatcherWG sync.WaitGroup
@@ -127,9 +136,13 @@ func mustOpenTable(path string, s *Storage) *table {
 		stopCh: make(chan struct{}),
 	}
 	for _, pt := range pts {
+		if pt.offloaded {
+			tb.offloadedMaxTimestamp = max(tb.offloadedMaxTimestamp, pt.tr.MaxTimestamp)
+		}
 		tb.addPartitionLocked(pt)
 	}
 	tb.startRetentionWatcher()
+	tb.startOffloadWatcher()
 	tb.startHistoricalMergeWatcher()
 	return tb
 }
@@ -163,7 +176,10 @@ func (tb *table) CreateSnapshot(ctx context.Context, snapshotName string) (_, _,
 		if err := ctx.Err(); err != nil {
 			return "", "", "", err
 		}
-
+		if ptw.pt.offloaded {
+			logger.Warnf("skipping partition %q offloaded to object storage during snapshot creation", ptw.pt.name)
+			continue
+		}
 		smallPath := filepath.Join(dstSmallDir, ptw.pt.name)
 		bigPath := filepath.Join(dstBigDir, ptw.pt.name)
 		indexDBPath := filepath.Join(dstIndexDBDir, ptw.pt.name)
@@ -216,6 +232,7 @@ func (tb *table) MustClose() {
 	tb.retentionWatcherWG.Wait()
 	tb.historicalMergeWatcherWG.Wait()
 	tb.forceMergeWG.Wait()
+	tb.offloadWatcherWG.Wait()
 
 	tb.ptwsLock.Lock()
 	ptws := tb.ptws
@@ -296,8 +313,13 @@ func (tb *table) ForceMergePartitions(partitionNamePrefix string) error {
 	tb.forceMergeWG.Add(1)
 	defer tb.forceMergeWG.Done()
 
+	offloaded := 0
 	for _, ptw := range ptws {
 		if !strings.HasPrefix(ptw.pt.name, partitionNamePrefix) {
+			continue
+		}
+		if ptw.pt.offloaded {
+			offloaded++
 			continue
 		}
 		logger.Infof("starting forced merge for partition %q", ptw.pt.name)
@@ -306,6 +328,9 @@ func (tb *table) ForceMergePartitions(partitionNamePrefix string) error {
 			return fmt.Errorf("cannot complete forced merge for partition %q: %w", ptw.pt.name, err)
 		}
 		logger.Infof("forced merge for partition %q has been finished in %.3f seconds", ptw.pt.name, time.Since(startTime).Seconds())
+	}
+	if offloaded > 0 {
+		logger.Warnf("cannot force merge %d partitions because they are offloaded to object storage", offloaded)
 	}
 	return nil
 }
@@ -436,8 +461,19 @@ func (tb *table) getMinMaxRetentionTimestamps() (int64, int64) {
 // The minimum timestamp is bound by -maxBackfillAge instead of -retentionPeriod,
 // since -maxBackfillAge can be configured to reject backfilled rows with historical
 // timestamps stricter than the full -retentionPeriod window.
+//
+// The minimum timestamp is also bound by -offload.period if offloading is enabled,
+// since offloaded partitions are read-only.
 func (tb *table) getMinMaxIngestionTimestamps() (int64, int64) {
-	return tb.getMinMaxTimestampsForAge(tb.s.maxBackfillAgeMsecs)
+	minAgeMsecs := tb.s.maxBackfillAgeMsecs
+	if tb.s.offloadMsecs > 0 {
+		// Partitions older than -offload.period are read-only, since they are offloaded to object storage.
+		minAgeMsecs = min(minAgeMsecs, tb.s.offloadMsecs)
+	}
+	minTimestamp, maxTimestamp := tb.getMinMaxTimestampsForAge(minAgeMsecs)
+	// Partitions offloaded before the start may be newer than now-offload.period if -offload.period was increased or unset.
+	minTimestamp = max(minTimestamp, tb.offloadedMaxTimestamp+1)
+	return minTimestamp, maxTimestamp
 }
 
 func (tb *table) getMinMaxTimestampsForAge(minAgeMsecs int64) (int64, int64) {
@@ -499,6 +535,116 @@ func (tb *table) retentionWatcher() {
 	}
 }
 
+func (tb *table) startOffloadWatcher() {
+	if tb.s.offloadMsecs <= 0 {
+		// Offloading is disabled.
+		return
+	}
+	tb.offloadWatcherWG.Go(tb.offloadWatcher)
+}
+
+// offloadWatcher periodically offloads partitions older than -offload.period to object storage.
+func (tb *table) offloadWatcher() {
+	const d = time.Minute
+	ticker := time.NewTicker(timeutil.AddJitterToDuration(d))
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-tb.stopCh:
+			return
+		case <-ticker.C:
+		}
+		if err := tb.offloadPartitions(); err != nil {
+			if errors.Is(err, errForciblyStopped) {
+				return
+			}
+			logger.Errorf("cannot offload partitions to object storage; retrying in %s: %s", d, err)
+		}
+	}
+}
+
+// offloadDelay is the delay after the -offload.period boundary before offloading a partition.
+//
+// Samples are accepted until the -offload.period boundary, so the delay guarantees that all the accepted samples
+// are flushed to the partition before its offload.
+const offloadDelay = time.Hour
+
+// offloadPartitions offloads partitions with all the samples older than -offload.period to object storage.
+func (tb *table) offloadPartitions() error {
+	nowMsecs := int64(fasttime.UnixTimestamp() * 1000)
+	offloadThresholdMsecs := nowMsecs - tb.s.offloadMsecs - offloadDelay.Milliseconds()
+
+	for {
+		ptw := tb.getPartitionToOffload(offloadThresholdMsecs)
+		if ptw == nil {
+			return nil
+		}
+		ptRemote, ok, err := ptw.pt.offload(tb.stopCh)
+		if err != nil {
+			tb.PutPartition(ptw)
+			return fmt.Errorf("cannot offload partition %q: %w", ptw.pt.name, err)
+		}
+		if !ok {
+			// The partition parts are being merged, so retry on the next offloadWatcher iteration.
+			logger.Infof("postponing offload of partition %q to object storage, since its parts are being merged", ptw.pt.name)
+			tb.PutPartition(ptw)
+			return nil
+		}
+		tb.replacePartition(ptw, ptRemote)
+		tb.PutPartition(ptw)
+	}
+}
+
+// getPartitionToOffload returns the oldest partition with all the samples older than offloadThresholdMsecs, which isn't offloaded yet.
+//
+// The returned partition must be released with PutPartition.
+func (tb *table) getPartitionToOffload(offloadThresholdMsecs int64) *partitionWrapper {
+	tb.ptwsLock.Lock()
+	defer tb.ptwsLock.Unlock()
+
+	var ptwOldest *partitionWrapper
+	for _, ptw := range tb.ptws {
+		pt := ptw.pt
+		if pt.offloaded || pt.tr.MaxTimestamp >= offloadThresholdMsecs {
+			continue
+		}
+		if ptwOldest == nil || pt.tr.MinTimestamp < ptwOldest.pt.tr.MinTimestamp {
+			ptwOldest = ptw
+		}
+	}
+	if ptwOldest != nil {
+		ptwOldest.incRef()
+	}
+	return ptwOldest
+}
+
+// replacePartition replaces ptwOld with ptNew in tb.
+//
+// ptwOld is dropped after all the searches release it.
+func (tb *table) replacePartition(ptwOld *partitionWrapper, ptNew *partition) {
+	ptwNew := &partitionWrapper{
+		pt: ptNew,
+	}
+	ptwNew.incRef()
+
+	tb.ptwsLock.Lock()
+	idx := slices.Index(tb.ptws, ptwOld)
+	if idx >= 0 {
+		tb.ptws[idx] = ptwNew
+	}
+	tb.ptwsLock.Unlock()
+	if idx < 0 {
+		// ptwOld has been concurrently dropped by retentionWatcher, so drop ptNew too.
+		logger.Warnf("partition %q was dropped before completing object storage offload", ptwOld.pt.name)
+		ptwNew.scheduleToDrop()
+		ptwNew.decRef()
+		return
+	}
+	ptwOld.scheduleToDrop()
+	ptwOld.decRef()
+}
+
 func (tb *table) startHistoricalMergeWatcher() {
 	tb.historicalMergeWatcherWG.Go(tb.historicalMergeWatcher)
 }
@@ -517,6 +663,10 @@ func (tb *table) historicalMergeWatcher() {
 
 		var ptwsToMerge []*partitionWrapper
 		for _, ptw := range ptws {
+			if ptw.pt.offloaded {
+				// Offloaded partitions are read-only.
+				continue
+			}
 			if ptw.pt.name == currentPartitionName {
 				// Do not run force merge for the current month.
 				// For the current month, the samples are continuously
@@ -671,10 +821,20 @@ func (tb *table) PutPartitions(ptws []*partitionWrapper) {
 func mustOpenPartitions(smallPartitionsPath, bigPartitionsPath, indexDBPath string, s *Storage) []*partition {
 	// Certain partition directories in either `big` or `small` dir may be missing
 	// after restoring from backup. So populate partition names from both dirs.
-	ptNames := make(map[string]bool)
-	mustPopulatePartitionNames(smallPartitionsPath, ptNames)
-	mustPopulatePartitionNames(bigPartitionsPath, ptNames)
-	mustPopulatePartitionNames(indexDBPath, ptNames)
+	localNames := make(map[string]bool)
+	mustPopulatePartitionNames(smallPartitionsPath, localNames)
+	mustPopulatePartitionNames(bigPartitionsPath, localNames)
+	mustPopulatePartitionNames(indexDBPath, localNames)
+
+	var remoteNames map[string]bool
+	if s.objFS != nil {
+		// Offload is enabled, list remote partitions.
+		remoteNames = mustListRemotePartitions(s, smallPartitionsPath, bigPartitionsPath, indexDBPath)
+	}
+
+	ptNames := maps.Clone(localNames)
+	maps.Copy(ptNames, remoteNames)
+
 	var pts []*partition
 	var ptsLock sync.Mutex
 
@@ -685,21 +845,85 @@ func mustOpenPartitions(smallPartitionsPath, bigPartitionsPath, indexDBPath stri
 		concurrencyLimiterCh <- struct{}{}
 
 		wg.Go(func() {
+			defer func() { <-concurrencyLimiterCh }()
+
 			smallPartsPath := filepath.Join(smallPartitionsPath, ptName)
 			bigPartsPath := filepath.Join(bigPartitionsPath, ptName)
 			indexDBPartsPath := filepath.Join(indexDBPath, ptName)
-			pt := mustOpenPartition(smallPartsPath, bigPartsPath, indexDBPartsPath, s)
+
+			isRemote := remoteNames[ptName]
+			isLocal := localNames[ptName]
+			offloaded := false
+			if isRemote {
+				// parts.json is uploaded last and acts as a marker that the partition upload is complete.
+				partsFileRemote := path.Join(mustGetRelPath(s.path, smallPartsPath), partsFilename)
+				ok, err := s.objFS.IsFileExist(partsFileRemote)
+				if err != nil {
+					logger.Panicf("FATAL: cannot check whether partition %q is offloaded: %s", ptName, err)
+				}
+				offloaded = ok
+			}
+
+			var pt *partition
+			switch {
+			case offloaded:
+				if isLocal {
+					mustDropLocalCopyOfOffloadedPartition(s, smallPartsPath, bigPartsPath, indexDBPartsPath)
+				}
+				pt = mustOpenRemotePartition(smallPartsPath, bigPartsPath, indexDBPartsPath, s)
+			case isRemote && !isLocal:
+				// The remains of the interrupted offload or drop.
+				logger.Infof("removing incomplete partition %q from object storage", ptName)
+				mustDropRemotePartition(s, smallPartsPath, bigPartsPath, indexDBPartsPath)
+				return
+			default:
+				pt = mustOpenPartition(smallPartsPath, bigPartsPath, indexDBPartsPath, s)
+			}
 
 			ptsLock.Lock()
 			pts = append(pts, pt)
 			ptsLock.Unlock()
-
-			<-concurrencyLimiterCh
 		})
 	}
 	wg.Wait()
 
 	return pts
+}
+
+// mustListRemotePartitions returns names of partitions found in object storage.
+func mustListRemotePartitions(s *Storage, smallPartitionsPath, bigPartitionsPath, indexDBPath string) map[string]bool {
+	partitions := make(map[string]bool)
+	smallPartitionsPathRemote := mustGetRelPath(s.path, smallPartitionsPath)
+	bigPartitionsPathRemote := mustGetRelPath(s.path, bigPartitionsPath)
+	indexDBPathRemote := mustGetRelPath(s.path, indexDBPath)
+
+	var smallNames, bigNames, indexDBNames []string
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		smallNames = mustListRemotePartitionNames(s.objFS, smallPartitionsPathRemote)
+	})
+	wg.Go(func() {
+		bigNames = mustListRemotePartitionNames(s.objFS, bigPartitionsPathRemote)
+	})
+	wg.Go(func() {
+		indexDBNames = mustListRemotePartitionNames(s.objFS, indexDBPathRemote)
+	})
+	wg.Wait()
+
+	for _, names := range [][]string{smallNames, bigNames, indexDBNames} {
+		for _, ptName := range names {
+			partitions[ptName] = true
+		}
+	}
+	return partitions
+}
+
+func mustListRemotePartitionNames(objFS objectstorage.FS, path string) []string {
+	ptNames, err := objFS.ListDirs(path)
+	if err != nil {
+		logger.Panicf("FATAL: cannot list partitions at %q: %s", objFS.GetPath(path), err)
+	}
+	return ptNames
 }
 
 func mustPopulatePartitionNames(partitionsPath string, ptNames map[string]bool) {

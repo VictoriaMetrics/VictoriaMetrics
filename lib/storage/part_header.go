@@ -132,8 +132,6 @@ func (ph *partHeader) ParseFromPath(path string) error {
 }
 
 func (ph *partHeader) MustReadMetadata(partPath string) {
-	ph.Reset()
-
 	metadataPath := filepath.Join(partPath, metadataFilename)
 	if !fs.IsPathExist(metadataPath) {
 		// This is a part created before v1.90.0.
@@ -146,23 +144,28 @@ func (ph *partHeader) MustReadMetadata(partPath string) {
 		if err != nil {
 			logger.Panicf("FATAL: cannot read %q: %s", metadataPath, err)
 		}
-		if err := json.Unmarshal(metadata, ph); err != nil {
-			logger.Panicf("FATAL: cannot parse %q: %s", metadataPath, err)
-		}
+		ph.mustUnmarshalJSON(metadata, partPath)
+	}
+}
+
+func (ph *partHeader) mustUnmarshalJSON(metadata []byte, partPath string) {
+	ph.Reset()
+	if err := json.Unmarshal(metadata, ph); err != nil {
+		logger.Panicf("FATAL: cannot parse %s of part %q: %s", metadataFilename, partPath, err)
 	}
 
 	// Perform various checks
 	if ph.MinTimestamp > ph.MaxTimestamp {
-		logger.Panicf("FATAL: minTimestamp cannot exceed maxTimestamp at %q; got %d vs %d", metadataPath, ph.MinTimestamp, ph.MaxTimestamp)
+		logger.Panicf("FATAL: minTimestamp cannot exceed maxTimestamp at %q; got %d vs %d", partPath, ph.MinTimestamp, ph.MaxTimestamp)
 	}
 	if ph.RowsCount <= 0 {
-		logger.Panicf("FATAL: rowsCount must be greater than 0 at %q; got %d", metadataPath, ph.RowsCount)
+		logger.Panicf("FATAL: rowsCount must be greater than 0 at %q; got %d", partPath, ph.RowsCount)
 	}
 	if ph.BlocksCount <= 0 {
-		logger.Panicf("FATAL: blocksCount must be greater than 0 at %q; got %d", metadataPath, ph.BlocksCount)
+		logger.Panicf("FATAL: blocksCount must be greater than 0 at %q; got %d", partPath, ph.BlocksCount)
 	}
 	if ph.BlocksCount > ph.RowsCount {
-		logger.Panicf("FATAL: blocksCount cannot be bigger than rowsCount at %q; got blocksCount=%d, rowsCount=%d", metadataPath, ph.BlocksCount, ph.RowsCount)
+		logger.Panicf("FATAL: blocksCount cannot be bigger than rowsCount at %q; got blocksCount=%d, rowsCount=%d", partPath, ph.BlocksCount, ph.RowsCount)
 	}
 }
 

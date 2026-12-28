@@ -3,6 +3,8 @@ package storage
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"math"
@@ -14,6 +16,10 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/VictoriaMetrics/fastcache"
+	"github.com/VictoriaMetrics/metrics"
+	"github.com/cespare/xxhash/v2"
+
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/backup/backupnames"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bloomfilter"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
@@ -22,15 +28,15 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/querytracer"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/ratelimiter"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/snapshot/snapshotutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage/metricnamestats"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage/metricsmetadata"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/uint64set"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/workingsetcache"
-	"github.com/VictoriaMetrics/fastcache"
-	"github.com/cespare/xxhash/v2"
 )
 
 const (
@@ -80,6 +86,8 @@ type Storage struct {
 	// The support of legacy IndexDBs is required to provide forward
 	// compatibility with partition index.
 	legacyIndexDBs atomic.Pointer[legacyIndexDBs]
+	// legacyIndexDBsLock serializes legacyIndexDBs updates by rotation and offload.
+	legacyIndexDBsLock sync.Mutex
 
 	disablePerDayIndex bool
 
@@ -123,6 +131,7 @@ type Storage struct {
 	currHourMetricIDsUpdaterWG sync.WaitGroup
 	nextDayMetricIDsUpdaterWG  sync.WaitGroup
 	legacyRetentionWatcherWG   sync.WaitGroup
+	legacyOffloadWatcherWG     sync.WaitGroup
 	freeDiskSpaceWatcherWG     sync.WaitGroup
 
 	// The snapshotLock prevents from concurrent creation of snapshots,
@@ -160,6 +169,12 @@ type Storage struct {
 	logNewSeriesUntil atomic.Uint64
 
 	metadataStorage *metricsmetadata.Storage
+
+	objFS objectstorage.FS
+	// offloadRateLimiter limits the upload speed to objFS.
+	offloadRateLimiter *ratelimiter.RateLimiter
+	// offloadMsecs is the age of partitions, which must be offloaded to objFS or zero if offload is disabled.
+	offloadMsecs int64
 }
 
 // OpenOptions optional args for MustOpenStorage
@@ -174,6 +189,9 @@ type OpenOptions struct {
 	TrackMetricNamesStats       bool
 	IDBPrefillStart             time.Duration
 	LogNewSeries                bool
+	ObjectStorage               objectstorage.Options
+	OffloadPeriod               time.Duration
+	MaxOffloadBytesPerSecond    int64
 }
 
 // MustOpenStorage opens storage on the given path with the given retentionMsecs.
@@ -226,6 +244,21 @@ func MustOpenStorage(path string, opts OpenOptions) *Storage {
 
 	// Protect from concurrent opens.
 	s.flockF = fs.MustCreateFlockFile(path)
+
+	offloadEnabled := opts.ObjectStorage.Destination != ""
+	if offloadEnabled {
+		s.objFS = objectstorage.New(path, opts.ObjectStorage)
+		s.offloadMsecs = opts.OffloadPeriod.Milliseconds()
+		if opts.MaxOffloadBytesPerSecond > 0 {
+			limitReached := metrics.GetOrCreateCounter(`vm_objectstorage_upload_rate_limit_reached_total`)
+			s.offloadRateLimiter = ratelimiter.New(opts.MaxOffloadBytesPerSecond, limitReached, s.stopCh)
+		}
+
+		// Create instance ID file to ensure exclusive access to object storage.
+		instanceIDPath := filepath.Join(path, metadataDirname, instanceIDFilename)
+		instanceID := mustGetInstanceID(instanceIDPath)
+		objectstorage.MustCreateLockFile(s.objFS, instanceID)
+	}
 
 	// Check whether restore process finished successfully
 	restoreLockF := filepath.Join(path, backupnames.RestoreInProgressFilename)
@@ -331,9 +364,34 @@ func MustOpenStorage(path string, opts OpenOptions) *Storage {
 	s.startCurrHourMetricIDsUpdater()
 	s.startNextDayMetricIDsUpdater()
 	s.startLegacyRetentionWatcher()
+	s.startLegacyOffloadWatcher()
 	s.startFreeDiskSpaceWatcher()
 
 	return s
+}
+
+// mustGetInstanceID returns the persistent id of the storage.
+//
+// The id is created on the first call.
+func mustGetInstanceID(path string) string {
+	if fs.IsPathExist(path) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			logger.Panicf("FATAL: cannot read %q: %s", path, err)
+		}
+		if len(data) != hex.EncodedLen(16) {
+			logger.Panicf("FATAL: corrupted instance ID file at %q", path)
+		}
+		return string(data)
+	}
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		logger.Panicf("FATAL: cannot generate instance ID: %s", err)
+	}
+	id := hex.EncodeToString(b[:])
+	fs.MustMkdirIfNotExist(filepath.Dir(path))
+	fs.MustWriteAtomic(path, []byte(id), false)
+	return id
 }
 
 var maxTSIDCacheSize int
@@ -857,12 +915,17 @@ func (s *Storage) MustClose() {
 
 	s.freeDiskSpaceWatcherWG.Wait()
 	s.legacyRetentionWatcherWG.Wait()
+	s.legacyOffloadWatcherWG.Wait()
 	s.currHourMetricIDsUpdaterWG.Wait()
 	s.nextDayMetricIDsUpdaterWG.Wait()
 
 	s.tb.MustClose()
 
 	s.legacyMustCloseIndexDBs()
+
+	if s.objFS != nil {
+		s.objFS.MustClose()
+	}
 
 	// Save caches.
 	s.mustSaveCache(s.tsidCache, tsidCacheFilename)
@@ -1378,6 +1441,11 @@ func (s *Storage) DeleteSeries(ctx context.Context, qt *querytracer.Tracer, tfss
 
 	if len(tfss) == 0 {
 		return 0, nil
+	}
+
+	if s.objFS != nil {
+		// Deleting series modifies indexdb of every partition, while partitions offloaded to object storage are read-only.
+		return 0, fmt.Errorf("cannot delete series when -offload.destination is set, since partitions offloaded to object storage cannot be modified")
 	}
 
 	// Not deleting in parallel because the deletion operation is rare.
@@ -1906,7 +1974,7 @@ func (s *Storage) add(rows []rawRow, dstMrs []*MetricRow, mrs []MetricRow, preci
 			if firstWarn == nil {
 				metricName := getUserReadableMetricName(mr.MetricNameRaw)
 				firstWarn = fmt.Errorf("cannot insert row with too small timestamp %d; minimum allowed timestamp is %d; "+
-					"probably you need updating -retentionPeriod or -maxBackfillAge command-line flags; metricName: %s",
+					"probably you need updating -retentionPeriod, -offload.period or -maxBackfillAge command-line flags; metricName: %s",
 					mr.Timestamp, minTimestamp, metricName)
 			}
 			s.tooSmallTimestampRows.Add(1)

@@ -1,15 +1,18 @@
 package mergeset
 
 import (
+	"path"
 	"path/filepath"
 	"sync"
 	"unsafe"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/blockcache"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/filestream"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 )
 
 var idxbCache = blockcache.NewCache(getMaxIndexBlocksCacheSize)
@@ -122,6 +125,52 @@ func mustOpenFilePart(path string) *part {
 
 	size := metaindexSize + indexSize + itemsSize + lensSize
 	return newPart(&ph, path, size, metaindexFile, indexFile, itemsFile, lensFile)
+}
+
+// mustOpenRemotePart opens the part stored at p in objFS.
+//
+// files must contain sizes of the files in the parent directory of p.
+func mustOpenRemotePart(objFS objectstorage.FS, p string, files map[string]uint64) *part {
+	var ph partHeader
+	metadataPath := path.Join(p, metadataFilename)
+	metadata, err := objFS.ReadFile(metadataPath)
+	if err != nil {
+		logger.Panicf("FATAL: cannot read %q: %s", objFS.GetPath(metadataPath), err)
+	}
+	ph.mustUnmarshalJSON(metadata, objFS.GetPath(p))
+
+	metaindexPath := path.Join(p, metaindexFilename)
+	metaindex, err := objFS.ReadFile(metaindexPath)
+	if err != nil {
+		logger.Panicf("FATAL: cannot read %q: %s", objFS.GetPath(metaindexPath), err)
+	}
+	bb := &bytesutil.ByteBuffer{B: metaindex}
+	metaindexReader := bb.NewReader()
+
+	indexFile := objectstorage.NewReaderAt(objFS, path.Join(p, indexFilename))
+	itemsFile := objectstorage.NewReaderAt(objFS, path.Join(p, itemsFilename))
+	lensFile := objectstorage.NewReaderAt(objFS, path.Join(p, lensFilename))
+
+	indexSize := mustGetRemoteFileSize(p, indexFilename, files)
+	itemsSize := mustGetRemoteFileSize(p, itemsFilename, files)
+	lensSize := mustGetRemoteFileSize(p, lensFilename, files)
+	size := uint64(len(metaindex)) + indexSize + itemsSize + lensSize
+
+	return newPart(&ph, p, size, metaindexReader, indexFile, itemsFile, lensFile)
+}
+
+// mustGetRemoteFileSize returns the size of the file with the given filename in the part at partPath.
+//
+// files must contain sizes of the files in the parent directory of partPath.
+func mustGetRemoteFileSize(partPath, filename string, files map[string]uint64) uint64 {
+	partName := path.Base(partPath)
+	name := path.Join(partName, filename)
+	size, ok := files[name]
+	if !ok {
+		filePath := path.Join(partPath, filename)
+		logger.Panicf("FATAL: cannot find %q in object storage", filePath)
+	}
+	return size
 }
 
 func newPart(ph *partHeader, path string, size uint64, metaindexReader filestream.ReadCloser, indexFile, itemsFile, lensFile fs.MustReadAtCloser) *part {
