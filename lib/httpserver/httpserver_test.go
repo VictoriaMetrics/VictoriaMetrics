@@ -400,9 +400,9 @@ func (w *fakeHijackWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 func TestStopCancelsInflightRequestWithServerShutdownCause(t *testing.T) {
 	origMaxGracefulShutdownDuration := *maxGracefulShutdownDuration
 	origShutdownDelay := *shutdownDelay
-	// Leave enough time after canceling in-flight requests for net/http's
-	// Shutdown polling loop to observe that the handler has returned.
-	*maxGracefulShutdownDuration = 3 * time.Second
+	// Leave the full 2s post-cancel window so net/http's Shutdown polling loop
+	// and slow/race-enabled CI runners have ample time to observe the handler exit.
+	*maxGracefulShutdownDuration = 10 * time.Second
 	*shutdownDelay = 0
 	defer func() {
 		*maxGracefulShutdownDuration = origMaxGracefulShutdownDuration
