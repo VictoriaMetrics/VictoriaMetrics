@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/flagutil"
 )
@@ -394,4 +395,94 @@ func (w *fakeHijackWriter) WriteHeader(int) {}
 
 func (w *fakeHijackWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return w.conn, bufio.NewReadWriter(bufio.NewReader(w.conn), bufio.NewWriter(w.conn)), nil
+}
+
+func TestStopCancelsInflightRequestWithServerShutdownCause(t *testing.T) {
+	origMaxGracefulShutdownDuration := *maxGracefulShutdownDuration
+	origShutdownDelay := *shutdownDelay
+	// Leave enough time after canceling in-flight requests for net/http's
+	// Shutdown polling loop to observe that the handler has returned.
+	*maxGracefulShutdownDuration = 3 * time.Second
+	*shutdownDelay = 0
+	defer func() {
+		*maxGracefulShutdownDuration = origMaxGracefulShutdownDuration
+		*shutdownDelay = origShutdownDelay
+	}()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("cannot listen: %s", err)
+	}
+	addr := ln.Addr().String()
+
+	handlerStarted := make(chan struct{})
+	handlerDone := make(chan bool, 1)
+	rh := func(_ http.ResponseWriter, r *http.Request) bool {
+		close(handlerStarted)
+		<-r.Context().Done()
+		handlerDone <- IsServerShutdown(r.Context())
+		return true
+	}
+	go serveWithListener(addr, ln, rh, true)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		serversLock.Lock()
+		_, ok := servers[addr]
+		serversLock.Unlock()
+		if ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = ln.Close()
+			t.Fatalf("timeout waiting for the server registration")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	stopped := false
+	defer func() {
+		if !stopped {
+			serversLock.Lock()
+			_, ok := servers[addr]
+			serversLock.Unlock()
+			if ok {
+				_ = Stop([]string{addr})
+			}
+		}
+	}()
+
+	responseReady := make(chan struct{})
+	go func() {
+		resp, err := http.Get("http://" + addr + "/blocked")
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		close(responseReady)
+	}()
+
+	select {
+	case <-handlerStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timeout waiting for the handler to start")
+	}
+	err = Stop([]string{addr})
+	stopped = true
+	if err != nil {
+		t.Fatalf("unexpected error when stopping the server: %s", err)
+	}
+
+	select {
+	case ok := <-handlerDone:
+		if !ok {
+			t.Fatalf("expected IsServerShutdown to return true for the canceled request")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timeout waiting for the handler to finish")
+	}
+	select {
+	case <-responseReady:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timeout waiting for the client response")
+	}
 }

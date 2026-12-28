@@ -616,8 +616,9 @@ func tryProcessingRequest(w http.ResponseWriter, r *http.Request, targetURL *url
 
 	err = copyStreamToClient(w, res.Body)
 
-	if errors.Is(r.Context().Err(), context.Canceled) {
+	if errors.Is(r.Context().Err(), context.Canceled) && (err != nil || !httpserver.IsServerShutdown(r.Context())) {
 		// Do not retry canceled requests.
+		// If the response has already been fully copied, a shutdown cancellation does not make it incomplete.
 		handleRequestContextCanceled(w, r)
 		return true, false
 	}

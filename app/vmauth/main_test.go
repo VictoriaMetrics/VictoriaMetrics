@@ -66,6 +66,58 @@ func TestHandleRequestContextCanceled(t *testing.T) {
 	f(fmt.Errorf("wrapped: %w", httpserver.ErrServerShutdown), true)
 }
 
+func TestRequestHandlerShutdownCanceledResponse(t *testing.T) {
+	backendStarted := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(backendStarted)
+		<-r.Context().Done()
+	}))
+	defer ts.Close()
+
+	cfgStr := fmt.Sprintf(`
+unauthorized_user:
+  url_prefix: %s/foo`, ts.URL)
+	defer setAuthConfig(t, cfgStr)()
+
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://some-host.com/abc", nil)
+	if err != nil {
+		t.Fatalf("cannot initialize http request: %s", err)
+	}
+	r.RequestURI = r.URL.RequestURI()
+	w := &fakeResponseWriter{}
+
+	done := make(chan bool, 1)
+	go func() {
+		done <- requestHandlerWithInternalRoutes(w, r)
+	}()
+
+	select {
+	case <-backendStarted:
+	case <-time.After(5 * time.Second):
+		cancel(nil)
+		t.Fatalf("timeout waiting for the backend request")
+	}
+	shutdownCanceledBefore := shutdownCanceledRequests.Get()
+	cancel(httpserver.ErrServerShutdown)
+
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatalf("unexpected false returned from requestHandler")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timeout waiting for requestHandler to return")
+	}
+	if w.statusCode != http.StatusServiceUnavailable {
+		t.Fatalf("unexpected status code; got %d; want %d; response:\n%s", w.statusCode, http.StatusServiceUnavailable, w.getResponse())
+	}
+	if got := shutdownCanceledRequests.Get() - shutdownCanceledBefore; got != 1 {
+		t.Fatalf("unexpected shutdown_canceled counter increase; got %d; want 1", got)
+	}
+}
+
 func TestRequestHandler(t *testing.T) {
 	f := func(cfgStr, requestURL string, backendHandler http.HandlerFunc, responseExpected string) {
 		t.Helper()
