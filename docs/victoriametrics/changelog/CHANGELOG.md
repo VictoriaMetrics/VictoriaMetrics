@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: all VictoriaMetrics components: set request timeouts and response body size limits for HTTP fetches of secrets, configs, rule files, and AWS credentials/API responses. Previously, a server that accepted a connection and stalled could block secret, config, rule, or AWS credential loading indefinitely. See [#12286](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12286).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
