@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"sort"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmalert/notifier"
 	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmalert/vmalertutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/httpserver"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/promrelabel"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/promutil"
@@ -909,17 +911,18 @@ func TestAlertingRuleExecRange_ConsecutiveCalls(t *testing.T) {
 		notifier.StatePending, notifier.StatePending, notifier.StatePending,
 	})
 
-	// the second range fails and is skipped, e.g. with -replay.continueWithExecutionErr
+	// the second range fails with 422 and is skipped because of -replay.continueWithExecutionErr
 	f([]execRangeCall{
 		{start: 0, end: 5, timestamps: []int64{3, 4, 5}},
-		{start: 5, end: 10, err: fmt.Errorf("query error")},
+		{start: 5, end: 10, err: &httpserver.ErrorWithStatusCode{Err: fmt.Errorf("query error"), StatusCode: http.StatusUnprocessableEntity}},
 		{start: 10, end: 15, timestamps: []int64{10, 11, 12, 13, 14, 15}},
 	}, []notifier.AlertState{
 		notifier.StatePending, notifier.StatePending, notifier.StatePending,
 		notifier.StatePending, notifier.StatePending, notifier.StatePending,
 	})
 
-	// the second range fails and is retried, so the alert state must be restored on retry
+	// the second range fails with an error without a status code and is retried,
+	// so the alert state must be restored on retry
 	f([]execRangeCall{
 		{start: 0, end: 5, timestamps: []int64{3, 4, 5}},
 		{start: 5, end: 10, err: fmt.Errorf("temporary error")},
