@@ -1156,18 +1156,18 @@ Resulting metrics of the model are described [here](#vmanomaly-output).
 
 > `StdModel` **is** {{< available_from "v1.28.0" anomaly >}} a [univariate](#univariate-models), [online](#online-models) model. It **was** {{< deprecated_from "v1.28.0" anomaly >}} a [univariate](#univariate-models), [rolling](#rolling-models), [offline](#offline-models) model.
 
-{{% available_from "v1.34.0" anomaly %}} STD is based on the [OnlineSTL](https://arxiv.org/abs/2107.09110) filter cascade. It decomposes each series into trend, seasonal and residual components, and it is causal: the prediction and bounds for each point are computed before the model learns from that point. Its state is bounded by the configured periods, not by the length of the fit window.
+{{% available_from "v1.34.0" anomaly %}} Seasonal Trend Decomposition (`std` in configs, not to be confused with standard deviation) is based on the [OnlineSTL](https://arxiv.org/abs/2107.09110) filter cascade. It decomposes each series into trend, seasonal and residual components, and it is causal: the prediction and bounds for each point are computed before the model learns from that point. Its state is bounded by the configured periods, not by the length of the fit window.
 
 - `period` takes one period or a list of periods, in data points. The smallest period drives the trend and the base seasonal profile; each larger period adds a seasonal layer learned from what remains, and contributes only as much as the data supports. Periods do not need to be multiples of each other.
 - Seasonal phases follow the wall clock of the query timezone, so daylight-saving switches do not trigger relearning.
 - A short-spike guard keeps up to three consecutive extreme observations out of the learned state. They are still scored.
-- STD has no calendar, holiday or explicit changepoint features. For those, use [Temporal Envelope](#temporal-envelope).
+- The model has no calendar, holiday or explicit changepoint features. For those, use [Temporal Envelope](#temporal-envelope).
 
 > [!TIP]
 > Use daily and weekly periods together wherever weekly seasonality matters, for example `period: [288, 2016]` at a 5-minute query step, and a single daily period otherwise. A lone weekly period makes the trend filter span a week and needs two weeks of data to initialize, so level shifts take about a week to absorb and produce more false positives on data with level shifts.
 
 > [!WARNING]
-> Saved STD state from v1.33.x and earlier needs a fresh fit on v1.34.0, and v1.34.0 STD state cannot be used by earlier versions. Legacy `args` (statsmodels decomposition options) are ignored. See [state compatibility](https://docs.victoriametrics.com/anomaly-detection/migration/#compatibility-matrix).
+> Saved Seasonal Trend Decomposition state from v1.33.x and earlier needs a fresh fit on v1.34.0, and v1.34.0 state cannot be used by earlier versions. Legacy `args` (statsmodels decomposition options) are ignored. See [state compatibility](https://docs.victoriametrics.com/anomaly-detection/migration/#compatibility-matrix).
 
 <div class="model-details">
 
