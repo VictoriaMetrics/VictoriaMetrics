@@ -2,6 +2,8 @@ package httpserver
 
 import (
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -318,4 +320,59 @@ func TestIsProtectedByAuthFlag(t *testing.T) {
 
 	f("/api/v1/query", false, false)
 	f("/api/v1/query", true, true)
+}
+
+func TestServerShutdownCancelsRequest(t *testing.T) {
+	f := func(partialResponse bool, wantStatusCode int, wantErr bool) {
+		t.Helper()
+
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("cannot start listener: %s", err)
+		}
+		addr := ln.Addr().String()
+
+		rh := func(w http.ResponseWriter, r *http.Request) bool {
+			if partialResponse {
+				_, _ = w.Write([]byte("partial response"))
+				w.(http.Flusher).Flush()
+			}
+
+			serversLock.Lock()
+			s := servers[addr]
+			serversLock.Unlock()
+			s.cancel()
+
+			<-r.Context().Done()
+			return true
+		}
+		go serveWithListener(addr, ln, rh, true)
+		defer func() {
+			if err := Stop([]string{addr}); err != nil {
+				t.Errorf("cannot stop server: %s", err)
+			}
+		}()
+
+		resp, err := http.Get("http://" + addr)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		_, err = io.ReadAll(resp.Body)
+		if err != nil && !wantErr {
+			t.Fatalf("unexpected error at body read: %s", err)
+		}
+		if err == nil && wantErr {
+			t.Fatalf("empty expected error")
+		}
+		if resp.StatusCode != wantStatusCode {
+			t.Fatalf("unexpected status code: (-%d;+%d)", wantStatusCode, resp.StatusCode)
+		}
+	}
+
+	// handler sent nothing - expect 503 code.
+	f(false, 503, false)
+
+	// handler wrote headers - abort connection with error.
+	f(true, 200, true)
 }

@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: all VictoriaMetrics components: prevent incorrect http status code `200 OK` response during http server shutdown and return `503 Service Unavailable` instead or interrupt connection. See [#12271](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12271).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
