@@ -344,6 +344,9 @@ var (
 type packedTimeseries struct {
 	metricName string
 	brs        []blockRef
+
+	// updates contains blocks of series updates sorted by update revision in ascending order.
+	updates [][]blockRef
 }
 
 type unpackWork struct {
@@ -454,6 +457,31 @@ func (pts *packedTimeseries) Unpack(ctx context.Context, dst *Result, tbf *tmpBl
 	dedupInterval := storage.GetDedupInterval()
 	mergeSortBlocks(dst, sbh, dedupInterval)
 	putSortBlocksHeap(sbh)
+	if len(pts.updates) == 0 || len(dst.Timestamps) == 0 {
+		return nil
+	}
+	// Slow path - apply updates to time series.
+	updateBrss := pts.updates
+	var updateResult Result
+	rowsSkipped := dst.rowsSkipped
+	sbh = getSortBlocksHeap()
+
+	var tmpPts packedTimeseries
+	for _, brs := range updateBrss {
+		tmpPts.brs = brs
+		sbh.sbs, err = tmpPts.unpackTo(ctx, sbh.sbs[:0], tbf, tr)
+		if err != nil {
+			putSortBlocksHeap(sbh)
+			return err
+		}
+		updateResult.reset()
+		mergeSortBlocks(&updateResult, sbh, dedupInterval)
+		rowsSkipped += updateResult.rowsSkipped
+		mergeResult(dst, &updateResult)
+	}
+	putSortBlocksHeap(sbh)
+
+	dst.rowsSkipped = rowsSkipped
 	return nil
 }
 
@@ -1088,6 +1116,15 @@ func SearchMetricNames(ctx context.Context, qt *querytracer.Tracer, sq *storage.
 //
 // Results.RunParallel or Results.Cancel must be called on the returned Results.
 func ProcessSearchQuery(ctx context.Context, qt *querytracer.Tracer, sq *storage.SearchQuery) (*Results, error) {
+	return ProcessSearchQueryWithMergeLabel(ctx, qt, sq, "")
+}
+
+// ProcessSearchQueryWithMergeLabel performs sq with given optional mergeLabel.
+//
+// If mergeLabel is set, timeseries with mergeLabel are treated as updates for corresponding timeseries without that label.
+//
+// Results.RunParallel or Results.Cancel must be called on the returned Results.
+func ProcessSearchQueryWithMergeLabel(ctx context.Context, qt *querytracer.Tracer, sq *storage.SearchQuery, mergeLabel string) (*Results, error) {
 	qt = qt.NewChild("fetch matching series: %s", sq)
 	defer qt.Done()
 	if err := ctx.Err(); err != nil {
@@ -1131,6 +1168,11 @@ func ProcessSearchQuery(ctx context.Context, qt *querytracer.Tracer, sq *storage
 	// in the load order. This order is important for triggering sequential data reading.
 	orderedMetricNames := make([]string, 0, maxSeriesCount)
 
+	var suc *seriesUpdateContext[blockRef]
+	if len(mergeLabel) > 0 {
+		suc = newSeriesUpdateContext[blockRef](mergeLabel, maxSeriesCount)
+	}
+
 	var brsIdx int
 	for sr.NextMetricBlock(ctx) {
 		blocksRead++
@@ -1162,6 +1204,19 @@ func ProcessSearchQuery(ctx context.Context, qt *querytracer.Tracer, sq *storage
 		}
 
 		metricName := sr.MetricBlockRef.MetricName
+		ok, err := suc.tryAddUpdate(metricName, blockRef{
+			partRef: br.PartRef(),
+			addr:    addr,
+		})
+		if err != nil {
+			putTmpBlocksFile(tbf)
+			vmstorage.PutSearch(sr)
+			return nil, err
+		}
+		if ok {
+			continue
+		}
+
 		if metricNamePrev == nil || string(metricName) != string(metricNamePrev) {
 			idx, ok := m[string(metricName)]
 			if !ok {
@@ -1235,6 +1290,7 @@ func ProcessSearchQuery(ctx context.Context, qt *querytracer.Tracer, sq *storage
 		pts[i] = packedTimeseries{
 			metricName: metricName,
 			brs:        brssPool[m[metricName]].brs,
+			updates:    suc.getUpdatesByMetricName(metricName),
 		}
 	}
 	rss.packedTimeseries = pts
@@ -1303,4 +1359,18 @@ func ResetMetricNamesStats(ctx context.Context, qt *querytracer.Tracer) error {
 	qt = qt.NewChild("reset metric names usage stats")
 	defer qt.Done()
 	return vmstorage.VMSelectAPI.ResetMetricNamesUsageStats(ctx, qt)
+}
+
+// mergeResult replaces dst samples with update samples within the update time range.
+//
+// The function expects that both dst and update timestamps are sorted.
+func mergeResult(dst, update *Result) {
+	if len(update.Timestamps) == 0 {
+		return
+	}
+	// search for update.Timestamps[0]-1 in order to get first timestamp greater or equal to the first update timestamp.
+	startIdx := binarySearchTimestamps(dst.Timestamps, update.Timestamps[0]-1)
+	endIdx := startIdx + binarySearchTimestamps(dst.Timestamps[startIdx:], update.Timestamps[len(update.Timestamps)-1])
+	dst.Timestamps = slices.Replace(dst.Timestamps, startIdx, endIdx, update.Timestamps...)
+	dst.Values = slices.Replace(dst.Values, startIdx, endIdx, update.Values...)
 }
