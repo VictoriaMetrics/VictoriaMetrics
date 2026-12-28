@@ -26,6 +26,10 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [dashboards/vmsingle](https://grafana.com/grafana/dashboards/10229-victoriametrics-single-node/): apply the `instance` filter to `CPU pressure and throttling`, `Memory pressure`, `IO pressure` and `Memory allocations rate` panels in the `Resource usage` section. See [#11742](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/11742).
+* FEATURE: [dashboards/vmagent](https://grafana.com/grafana/dashboards/12683-victoriametrics-vmagent/): apply the `instance` filter to `Memory pressure`, `IO pressure`, `Go scheduling latency` and `Memory allocations rate` panels in the `Resource usage` section and to `Traffic (bytes)`, `Messages in / out`, `Producer errors` and `Consumer errors` panels in the Kafka section. See [#11742](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/11742).
+* FEATURE: [dashboards/vmalert](https://grafana.com/grafana/dashboards/14950-victoriametrics-vmalert/): apply the `instance` filter to `Memory pressure`, `Go scheduling latency` and `Memory allocations rate` panels in the `Resource usage` section. See [#11742](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/11742).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
