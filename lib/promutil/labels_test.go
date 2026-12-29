@@ -2,9 +2,13 @@ package promutil
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+	"unsafe"
 
 	"gopkg.in/yaml.v2"
+
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 )
 
 func TestLabels(t *testing.T) {
@@ -243,4 +247,32 @@ func TestNewLabelsFromStringFailure(t *testing.T) {
 	f(`{"bar":"baz"}`)
 	f(`{bar:"baz"}`)
 	f(`{bar=~"baz"}`)
+}
+
+func TestLabelsInternStringsDetachesBacking(t *testing.T) {
+	// Build a large string and take label names/values as substrings, so they
+	// share the big backing array. InternStrings must store interned copies
+	// detached from that backing array.
+	big := strings.Repeat("x", 1000)
+	name := big[:3]
+	value := big[3:10]
+	x := NewLabels(1)
+	x.Labels = append(x.Labels, prompb.Label{Name: name, Value: value})
+	origNameData := unsafe.StringData(name)
+	origValueData := unsafe.StringData(value)
+
+	x.InternStrings()
+
+	if got := x.Labels[0].Name; got != name {
+		t.Fatalf("unexpected interned name; got %q; want %q", got, name)
+	}
+	if got := x.Labels[0].Value; got != value {
+		t.Fatalf("unexpected interned value; got %q; want %q", got, value)
+	}
+	if unsafe.StringData(x.Labels[0].Name) == origNameData {
+		t.Fatalf("label name still shares the original backing array after InternStrings")
+	}
+	if unsafe.StringData(x.Labels[0].Value) == origValueData {
+		t.Fatalf("label value still shares the original backing array after InternStrings")
+	}
 }

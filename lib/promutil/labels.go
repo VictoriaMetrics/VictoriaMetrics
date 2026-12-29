@@ -207,9 +207,9 @@ func (x *Labels) Set(name, value string) {
 // InternStrings interns all the strings used in x labels.
 func (x *Labels) InternStrings() {
 	labels := x.GetLabels()
-	for _, label := range labels {
-		label.Name = bytesutil.InternString(label.Name)
-		label.Value = bytesutil.InternString(label.Value)
+	for i := range labels {
+		labels[i].Name = bytesutil.InternString(labels[i].Name)
+		labels[i].Value = bytesutil.InternString(labels[i].Value)
 	}
 }
 
