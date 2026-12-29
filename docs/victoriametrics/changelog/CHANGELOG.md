@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [dashboards/vmcluster](https://grafana.com/grafana/dashboards/11176-victoriametrics-cluster/): add `Warnings` section with stats for data ingestion, storage, read queries and resource usage. This section should help identifying overloaded or unavailable components. Add `Unclean restarts` panel to the `Drilldown` section to show the number of restarts per instance after an unclean shutdown. This panel requires VictoriaMetrics [v1.151.0](https://docs.victoriametrics.com/victoriametrics/changelog/#v11510) or higher. See [#7603](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/7603).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
