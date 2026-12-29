@@ -26,7 +26,7 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
-* BUGFIX: [alerts](https://github.com/VictoriaMetrics/VictoriaMetrics/blob/master/deployment/docker/rules): fix the dashboard link in the `NodeBecomesReadonlyIn3Days` alerting rule for [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/). Previously, it pointed to a missing panel in the cluster dashboard.
+* BUGFIX: [alerts](https://github.com/VictoriaMetrics/VictoriaMetrics/blob/master/deployment/docker/rules): fix the dashboard link in the `NodeBecomesReadonlyIn3Days` alerting rule for [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/). Previously, it pointed to a missing panel in the cluster dashboard. See [#12294](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12294).
 
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
