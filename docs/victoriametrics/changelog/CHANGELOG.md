@@ -26,6 +26,9 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [dashboards/vmsingle](https://grafana.com/grafana/dashboards/10229-victoriametrics-single-node/) and [dashboards/vmcluster](https://grafana.com/grafana/dashboards/11176-victoriametrics-cluster/): show the threshold line at 80% on the `Disk space usage %` panel. Previously, the threshold was set to 8000%. See [#12295](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12295).
+* BUGFIX: [dashboards/vmagent](https://grafana.com/grafana/dashboards/12683-victoriametrics-vmagent/): show the threshold line at 90% on the `Hourly series limit` panel and limit the axis to 100% on the `Daily series limit` panel. See [#12295](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12295).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
