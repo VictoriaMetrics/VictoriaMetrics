@@ -184,6 +184,9 @@ var oidcHTTPClient = &http.Client{
 		if !strings.EqualFold(req.URL.Host, firstHost) {
 			return fmt.Errorf("redirect to %q is not allowed; it must stay within %q", req.URL.Host, firstHost)
 		}
+		if strings.EqualFold(via[0].URL.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https") {
+			return fmt.Errorf("redirect from https to %q is not allowed", req.URL.Scheme)
+		}
 		if len(via) >= 10 {
 			return errors.New("stopped after 10 redirects")
 		}

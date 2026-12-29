@@ -171,3 +171,42 @@ func TestOIDCHTTPClientRedirect(t *testing.T) {
 		http.Redirect(w, r, "/loop", http.StatusFound)
 	}, 0, "stopped after 10 redirects")
 }
+
+func TestOIDCHTTPClientRejectsSchemeDowngradeRedirect(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/final":
+			w.WriteHeader(http.StatusOK)
+		case "/same":
+			http.Redirect(w, r, "/final", http.StatusFound)
+		default:
+			http.Redirect(w, r, "http://"+r.Host+"/final", http.StatusFound)
+		}
+	}))
+	defer srv.Close()
+
+	origTransport := oidcHTTPClient.Transport
+	oidcHTTPClient.Transport = srv.Client().Transport
+	defer func() {
+		oidcHTTPClient.Transport = origTransport
+	}()
+
+	// https -> http redirect on the same host must be rejected before dialing.
+	_, err := oidcHTTPClient.Get(srv.URL + "/start")
+	if err == nil {
+		t.Fatalf("expecting error for https to http redirect downgrade on the same host")
+	}
+	if !strings.Contains(err.Error(), "redirect from https to") {
+		t.Fatalf("unexpected error: %s", err)
+	}
+
+	// same-scheme https -> https redirect on the same host must remain allowed.
+	resp, err := oidcHTTPClient.Get(srv.URL + "/same")
+	if err != nil {
+		t.Fatalf("unexpected error for same-scheme redirect: %s", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected status code; got %d; want %d", resp.StatusCode, http.StatusOK)
+	}
+}

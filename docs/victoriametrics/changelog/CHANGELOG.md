@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* SECURITY: [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/): reject redirects that downgrade the OIDC HTTP client from HTTPS to HTTP on the same host. Previously, such redirects were followed in plaintext. See [#12291](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12291).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
