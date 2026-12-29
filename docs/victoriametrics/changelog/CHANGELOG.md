@@ -26,7 +26,7 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
-* BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/) and [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/): intern label names and values in place when preparing scrape targets. Previously, `Labels.InternStrings` looped over a copy of each label struct and discarded the interned strings, so labels kept referencing the large scrape buffer and memory usage stayed high.
+* BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/) and [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/): intern label names and values in place when preparing scrape targets. Previously, `Labels.InternStrings` looped over a copy of each label struct and discarded the interned strings, so labels kept referencing the large scrape buffer and memory usage stayed high. See [#12292](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12292).
 
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
