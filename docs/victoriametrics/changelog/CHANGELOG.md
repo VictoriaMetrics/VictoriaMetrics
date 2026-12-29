@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [dashboards/vmcluster](https://grafana.com/grafana/dashboards/11176): add `vmbackupmanager` row with backup errors, disk reads and upload speed, CPU and memory usage of [vmbackupmanager](https://docs.victoriametrics.com/victoriametrics/vmbackupmanager/).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
