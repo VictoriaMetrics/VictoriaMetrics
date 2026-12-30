@@ -161,9 +161,15 @@ func appendEndpointLabelsForAddresses(ms []*promutil.Labels, gw *groupWatcher, p
 	eas []EndpointAddress, epp EndpointPort, svc *Service, ready string) []*promutil.Labels {
 	for _, ea := range eas {
 		var p *Pod
-		if ea.TargetRef.Name != "" {
+		if ea.TargetRef.Name != "" && ea.TargetRef.Kind == "Pod" {
 			if o := gw.getObjectByRoleLocked("pod", ea.TargetRef.Namespace, ea.TargetRef.Name); o != nil {
 				p = o.(*Pod)
+			}
+			// Pod reference may miss due to race condition with k8s API server response.
+			// It must be added at the next discovery refresh.
+			// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12233.
+			if p == nil && gw.isObjectRefExpectedLocked("pod", ea.TargetRef.Namespace) {
+				continue
 			}
 		}
 		m := getEndpointLabelsForAddressAndPort(gw, podPortsSeen, eps, ea, epp, p, svc, ready)

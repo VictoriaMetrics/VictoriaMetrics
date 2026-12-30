@@ -44,16 +44,32 @@ func (eps *EndpointSlice) getTargetLabels(gw *groupWatcher) []*promutil.Labels {
 	// See https://kubernetes.io/docs/reference/labels-annotations-taints/#kubernetesioservice-name
 	svcName := eps.Metadata.Labels.Get("kubernetes.io/service-name")
 	var svc *Service
-	if o := gw.getObjectByRoleLocked("service", eps.Metadata.Namespace, svcName); o != nil {
-		svc = o.(*Service)
+	if len(svcName) > 0 {
+		if o := gw.getObjectByRoleLocked("service", eps.Metadata.Namespace, svcName); o != nil {
+			svc = o.(*Service)
+		}
+		if svc == nil && gw.isObjectRefExpectedLocked("service", eps.Metadata.Namespace) {
+			// Service ref is missing due to race at Kubernetes API-server.
+			return nil
+		}
 	}
+
 	podPortsSeen := make(map[*Pod][]int)
 	var ms []*promutil.Labels
 	for _, ess := range eps.Endpoints {
 		var p *Pod
-		if o := gw.getObjectByRoleLocked("pod", ess.TargetRef.Namespace, ess.TargetRef.Name); o != nil {
-			p = o.(*Pod)
+		if ess.TargetRef.Name != "" && ess.TargetRef.Kind == "Pod" {
+			if o := gw.getObjectByRoleLocked("pod", ess.TargetRef.Namespace, ess.TargetRef.Name); o != nil {
+				p = o.(*Pod)
+			}
+			// Pod reference may miss due to race condition with k8s API server response.
+			// It must be added at the next discovery refresh.
+			// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12233.
+			if p == nil && gw.isObjectRefExpectedLocked("pod", ess.TargetRef.Namespace) {
+				continue
+			}
 		}
+
 		for _, epp := range eps.Ports {
 			for _, addr := range ess.Addresses {
 				m := getEndpointSliceLabelsForAddressAndPort(gw, podPortsSeen, addr, eps, ess, epp, p, svc)

@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/) and [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/): prevent from scraping targets with incomplete labels in [Kubernetes service discovery](https://docs.victoriametrics.com/victoriametrics/sd_configs/#kubernetes_sd_configs) for `role: endpoints` and `role: endpointslice` in case of delays at Kubernetes API server. Such targets are now scraped as soon as the missing `Service` and `Pod` objects are discovered. Make sure that the service account has `list` and `watch` permissions for `pods` and `services`, since targets with missing pod or service information are no longer scraped. See [#12233](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12233).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

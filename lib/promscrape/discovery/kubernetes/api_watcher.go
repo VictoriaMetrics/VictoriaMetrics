@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -461,6 +462,20 @@ func (gw *groupWatcher) getObjectByRoleLocked(role, namespace, name string) obje
 		}
 	}
 	return nil
+}
+
+func (gw *groupWatcher) isObjectRefExpectedLocked(role, namespace string) bool {
+	if len(gw.namespaces) > 0 && !slices.Contains(gw.namespaces, namespace) {
+		// ref is not watched by configuration.
+		return false
+	}
+	for _, s := range gw.selectors {
+		if s.Role == role {
+			// role has some specific selectors.
+			return false
+		}
+	}
+	return true
 }
 
 func (gw *groupWatcher) startWatchersForRole(role string, aw *apiWatcher) {
