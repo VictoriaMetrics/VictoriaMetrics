@@ -117,6 +117,23 @@ func UnmarshalValues(dst []int64, src []byte, mt MarshalType, firstValue int64, 
 	return dst, nil
 }
 
+// MarshalTimestampsUncompressed marshals timestamps, appends the marshaled result to dst and returns the dst.
+//
+// It is faster than MarshalTimestamps, since it doesn't compress the result with zstd.
+// It is useful when the result is sent over the already compressed connection instead of being stored on disk.
+//
+// timestamps must contain non-decreasing values. The result can be unmarshaled with UnmarshalTimestamps.
+func MarshalTimestampsUncompressed(dst []byte, timestamps []int64) (result []byte, mt MarshalType, firstTimestamp int64) {
+	if len(timestamps) == 0 {
+		logger.Panicf("BUG: timestamps must contain at least one item")
+	}
+	if len(timestamps) == 1 {
+		return dst, MarshalTypeConst, timestamps[0]
+	}
+	dst, firstTimestamp = marshalInt64NearestDelta2(dst, timestamps, 64)
+	return dst, MarshalTypeNearestDelta2, firstTimestamp
+}
+
 func marshalInt64Array(dst []byte, a []int64, precisionBits uint8) (result []byte, mt MarshalType, firstValue int64) {
 	if len(a) == 0 {
 		logger.Panicf("BUG: a must contain at least one item")

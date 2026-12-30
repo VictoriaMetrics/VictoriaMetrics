@@ -250,3 +250,40 @@ func TestUnmarshalInt64ArrayZSTDLimitFail(t *testing.T) {
 	// input with framecontent bigger than actual payload
 	f("28b52ffd8400005ed0b209000030ecaf4412", MarshalTypeZSTDNearestDelta)
 }
+
+func TestMarshalTimestampsUncompressed(t *testing.T) {
+	f := func(timestamps []int64) {
+		t.Helper()
+
+		prefix := []byte("foo")
+		data, mt, firstTimestamp := MarshalTimestampsUncompressed(prefix, timestamps)
+		if string(data[:len(prefix)]) != string(prefix) {
+			t.Fatalf("unexpected prefix: %q", data[:len(prefix)])
+		}
+		if mt != MarshalTypeNearestDelta2 && mt != MarshalTypeConst {
+			t.Fatalf("unexpected marshal type: %d", mt)
+		}
+		result, err := UnmarshalTimestamps(nil, data[len(prefix):], mt, firstTimestamp, len(timestamps))
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		if !reflect.DeepEqual(result, timestamps) {
+			t.Fatalf("unexpected timestamps\ngot\n%d\nwant\n%d", result, timestamps)
+		}
+	}
+
+	f([]int64{0})
+	f([]int64{1234})
+	f([]int64{5, 5})
+	f([]int64{5, 5, 5, 5})
+	f([]int64{1000, 2000, 3000, 4000})
+
+	rng := rand.New(rand.NewSource(1))
+	timestamps := make([]int64, 8*1024)
+	ts := int64(1e12)
+	for i := range timestamps {
+		ts += rng.Int63n(20000)
+		timestamps[i] = ts
+	}
+	f(timestamps)
+}

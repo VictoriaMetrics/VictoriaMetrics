@@ -244,14 +244,20 @@ func (b *Block) resolvePendingTimestampsRef() error {
 }
 
 // marshalResolvedTimestamps converts b.resolvedTimestamps into regular marshaled timestamps, which do not depend on other blocks.
-func (b *Block) marshalResolvedTimestamps() {
+//
+// Timestamps aren't compressed if isCompressed is false. This saves a lot of CPU time when the block is sent over the compressed connection.
+func (b *Block) marshalResolvedTimestamps(isCompressed bool) {
 	if err := b.resolvePendingTimestampsRef(); err != nil {
 		logger.Panicf("FATAL: cannot read timestamps from the source part: %s", err)
 	}
 	if len(b.resolvedTimestamps) != int(b.bh.RowsCount) {
 		logger.Panicf("BUG: timestamps must be read from other blocks before marshaling the block; got %d timestamps; want %d", len(b.resolvedTimestamps), b.bh.RowsCount)
 	}
-	b.timestampsData, b.bh.TimestampsMarshalType, b.bh.MinTimestamp = encoding.MarshalTimestamps(b.timestampsData[:0], b.resolvedTimestamps, b.bh.PrecisionBits)
+	if isCompressed {
+		b.timestampsData, b.bh.TimestampsMarshalType, b.bh.MinTimestamp = encoding.MarshalTimestamps(b.timestampsData[:0], b.resolvedTimestamps, b.bh.PrecisionBits)
+	} else {
+		b.timestampsData, b.bh.TimestampsMarshalType, b.bh.MinTimestamp = encoding.MarshalTimestampsUncompressed(b.timestampsData[:0], b.resolvedTimestamps)
+	}
 	b.bh.TimestampsBlockSize = uint32(len(b.timestampsData))
 	b.resolvedTimestamps = b.resolvedTimestamps[:0]
 }
@@ -285,7 +291,7 @@ func (b *Block) MarshalData(timestampsBlockOffset, valuesBlockOffset uint64) ([]
 		// The data has been already marshaled.
 
 		if b.hasTimestampsRef() {
-			b.marshalResolvedTimestamps()
+			b.marshalResolvedTimestamps(true)
 		}
 
 		// b.valuesData and b.timestampsData may be empty for certain

@@ -125,7 +125,9 @@ func (mb *MetricBlock) CopyFrom(src *MetricBlock) {
 // b.MarshalData must be called on b before calling MarshalBlock.
 func MarshalBlock(dst []byte, b *Block) []byte {
 	if b.hasTimestampsRef() {
-		b.marshalResolvedTimestamps()
+		// The block is usually sent to vmselect over the connection, which is already compressed with zstd.
+		// So there is no sense in spending CPU time on compressing timestamps here.
+		b.marshalResolvedTimestamps(false)
 	}
 	dst = b.bh.Marshal(dst)
 	dst = encoding.MarshalBytes(dst, b.timestampsData)
