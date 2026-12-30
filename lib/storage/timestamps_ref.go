@@ -409,6 +409,9 @@ type timestampsRefReader struct {
 	// r is used for reading reference blocks
 	r fs.MustReadAtCloser
 
+	// p is the part r belongs to. It is used as a key for refTimestampsCache. The cache isn't used if p is nil.
+	p *part
+
 	// cache contains recently decoded reference blocks from r.
 	cache timestampsRefCache
 
@@ -420,24 +423,24 @@ type timestampsRefReader struct {
 // reset drops all the references to the underlying file, including the cached blocks.
 func (rr *timestampsRefReader) reset() {
 	rr.r = nil
+	rr.p = nil
 	rr.cache.reset()
 	rr.refBlocks = rr.refBlocks[:0]
 	rr.refTimestamps = rr.refTimestamps[:0]
 }
 
-// getTimestampsRefReader returns the reader for decoding timestamps from r.
-//
-// r must be opened from the file. It mustn't be reused for reading other files after it is closed.
-func getTimestampsRefReader(r fs.MustReadAtCloser) *timestampsRefReader {
+// getTimestampsRefReader returns the reader for decoding timestamps from p.
+func getTimestampsRefReader(p *part) *timestampsRefReader {
 	v := timestampsRefReaderPool.Get()
 	if v == nil {
 		v = &timestampsRefReader{}
 	}
 	rr := v.(*timestampsRefReader)
-	if rr.r != r {
-		// The cached blocks belong to another file.
+	if rr.p != p {
+		// The cached blocks belong to another part.
 		rr.reset()
-		rr.r = r
+		rr.r = p.timestampsFile
+		rr.p = p
 	}
 	return rr
 }
@@ -621,9 +624,22 @@ func (rr *timestampsRefReader) getRefBlock(rb *timestampsRefBlock) ([]int64, err
 	if timestamps := rr.cache.get(rb); timestamps != nil {
 		return timestamps, nil
 	}
+	if rr.p != nil {
+		if timestamps := getCachedRefTimestamps(rr.p, rb); timestamps != nil {
+			return timestamps, nil
+		}
+	}
 	rr.buf = bytesutil.ResizeNoCopyMayOverallocate(rr.buf, int(rb.size))
 	rr.r.MustReadAt(rr.buf, int64(rb.offset))
-	return rr.cache.add(rb, rr.buf, timestampsRefReaderCacheSize)
+	timestamps, err := rr.cache.add(rb, rr.buf, timestampsRefReaderCacheSize)
+	if err != nil {
+		return nil, err
+	}
+	if rr.p != nil && cacheRefTimestamps(rr.p, rb, timestamps) {
+		// Timestamps are owned by refTimestampsCache now, so their memory cannot be re-used by rr.cache.
+		rr.cache.release(rb)
+	}
+	return timestamps, nil
 }
 
 // timestampsRefCache is a cache for recently decoded reference blocks.
@@ -674,6 +690,17 @@ func (rc *timestampsRefCache) get(rb *timestampsRefBlock) []int64 {
 		}
 	}
 	return nil
+}
+
+// release drops the entry for the given rb without re-using the memory occupied by its timestamps.
+func (rc *timestampsRefCache) release(rb *timestampsRefBlock) {
+	for i := range rc.entries {
+		e := &rc.entries[i]
+		if e.rb == *rb {
+			e.timestamps = nil
+			e.lastUse = 0
+		}
+	}
 }
 
 // add decodes data for the given rb, stores the result in the cache and returns it.

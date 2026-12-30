@@ -1566,8 +1566,9 @@ It is recommended to enable this flag together with `-storage.shareTimestampsBlo
 
 The flag has the following costs:
 
-* Background merges need more CPU time for searching similar time series. They also need up to 16MiB of additional memory per merge.
-* Queries need more CPU time, since timestamps of the similar time series must be read and decoded too.
+* Background merges need more CPU time for searching similar time series. They also need up to 20MiB of additional memory per merge.
+* Queries may need more CPU time, since timestamps of the similar time series must be read and decoded too.
+  Recently decoded timestamps are cached in memory in order to reduce this overhead. The cache is limited by 2% of the [allowed memory](#resource-usage-limits).
 
 The flag doesn't help if timestamps have constant intervals, since they are already compressed to almost zero bytes, or if timestamps of distinct time series are unrelated.
 

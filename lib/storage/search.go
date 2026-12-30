@@ -82,7 +82,7 @@ func (br *BlockRef) MustReadBlock(dst *Block) {
 	br.p.valuesFile.MustReadAt(dst.valuesData, int64(br.bh.ValuesBlockOffset))
 
 	if dst.bh.TimestampsMarshalType == marshalTypeTimestampsRef {
-		rr := getTimestampsRefReader(br.p.timestampsFile)
+		rr := getTimestampsRefReader(br.p)
 		if err := dst.resolveTimestampsRef(rr); err != nil {
 			logger.Panicf("FATAL: cannot read block at offset %d from %q: %s", br.bh.TimestampsBlockOffset, br.p, err)
 		}

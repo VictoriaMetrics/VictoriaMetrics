@@ -324,6 +324,12 @@ type partitionMetrics struct {
 	IndexBlocksCacheRequests     uint64
 	IndexBlocksCacheMisses       uint64
 
+	RefTimestampsCacheSize         uint64
+	RefTimestampsCacheSizeBytes    uint64
+	RefTimestampsCacheSizeMaxBytes uint64
+	RefTimestampsCacheRequests     uint64
+	RefTimestampsCacheMisses       uint64
+
 	InmemorySizeBytes  uint64
 	SmallSizeBytes     uint64
 	BigSizeBytes       uint64
@@ -428,6 +434,12 @@ func (pt *partition) UpdateMetrics(m *partitionMetrics) {
 	m.IndexBlocksCacheSizeMaxBytes = uint64(ibCache.SizeMaxBytes())
 	m.IndexBlocksCacheRequests = ibCache.Requests()
 	m.IndexBlocksCacheMisses = ibCache.Misses()
+
+	m.RefTimestampsCacheSize = uint64(refTimestampsCache.Len())
+	m.RefTimestampsCacheSizeBytes = uint64(refTimestampsCache.SizeBytes())
+	m.RefTimestampsCacheSizeMaxBytes = uint64(refTimestampsCache.SizeMaxBytes())
+	m.RefTimestampsCacheRequests = refTimestampsCache.Requests()
+	m.RefTimestampsCacheMisses = refTimestampsCache.Misses()
 
 	m.ActiveInmemoryMerges += uint64(pt.activeInmemoryMerges.Load())
 	m.ActiveSmallMerges += uint64(pt.activeSmallMerges.Load())
