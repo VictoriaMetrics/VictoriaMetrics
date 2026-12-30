@@ -128,6 +128,7 @@ func (p *part) MustClose() {
 	fs.MustCloseParallel(cs)
 
 	ibCache.RemoveBlocksForPart(p)
+	refTimestampsCache.RemoveBlocksForPart(p)
 }
 
 func metaindexSizeBytes(metaindex []metaindexRow) uint64 {
