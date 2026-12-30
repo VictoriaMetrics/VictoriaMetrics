@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/): use the last non-null datapoint from the response of the [Graphite](https://docs.victoriametrics.com/victoriametrics/vmalert/#graphite) datasource and skip series with only null datapoints. Previously, a null datapoint was read as `0`, so recording rules could write wrong zeros and alerting rules could fire for series without data. See [#12298](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12298).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

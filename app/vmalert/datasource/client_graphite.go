@@ -9,22 +9,27 @@ import (
 type graphiteResponse []graphiteResponseTarget
 
 type graphiteResponseTarget struct {
-	Target     string            `json:"target"`
-	Tags       map[string]string `json:"tags"`
-	DataPoints [][2]float64      `json:"datapoints"`
+	Target string            `json:"target"`
+	Tags   map[string]string `json:"tags"`
+	// DataPoints contains [value, timestamp] pairs. The value is null if there is no data for the given timestamp.
+	DataPoints [][2]*float64 `json:"datapoints"`
 }
 
 func (r graphiteResponse) metrics() []Metric {
 	var ms []Metric
 	for _, res := range r {
-		if len(res.DataPoints) < 1 {
+		// add only the last non-null value to the result.
+		i := len(res.DataPoints) - 1
+		for i >= 0 && (res.DataPoints[i][0] == nil || res.DataPoints[i][1] == nil) {
+			i--
+		}
+		if i < 0 {
 			continue
 		}
 		var m Metric
-		// add only last value to the result.
-		last := res.DataPoints[len(res.DataPoints)-1]
-		m.Values = append(m.Values, last[0])
-		m.Timestamps = append(m.Timestamps, int64(last[1]))
+		last := res.DataPoints[i]
+		m.Values = append(m.Values, *last[0])
+		m.Timestamps = append(m.Timestamps, int64(*last[1]))
 		for k, v := range res.Tags {
 			m.AddLabel(k, v)
 		}
