@@ -17,7 +17,7 @@ func BenchmarkMergeFilePartsIdenticalTimestamps(b *testing.B) {
 		for _, enabled := range []bool{false, true} {
 			b.Run(fmt.Sprintf("targets=%d/share=%v", targets, enabled), func(b *testing.B) {
 				SetShareTimestampsBlocks(enabled)
-				benchmarkMergeFileParts(b, targets, 0)
+				benchmarkMergeFileParts(b, targets, 0, maxRowsPerBlock)
 			})
 		}
 	}
@@ -32,7 +32,24 @@ func BenchmarkMergeFilePartsSimilarTimestamps(b *testing.B) {
 		for _, enabled := range []bool{false, true} {
 			b.Run(fmt.Sprintf("targets=%d/ref=%v", targets, enabled), func(b *testing.B) {
 				SetUseTimestampsRef(enabled)
-				benchmarkMergeFileParts(b, targets, 1)
+				benchmarkMergeFileParts(b, targets, 1, maxRowsPerBlock)
+			})
+		}
+	}
+}
+
+// BenchmarkMergeFilePartsSimilarTimestampsPartialBlocks is similar to BenchmarkMergeFilePartsSimilarTimestamps,
+// but blocks in the source parts aren't full. So they are combined into bigger blocks during the merge and cannot be copied as is.
+func BenchmarkMergeFilePartsSimilarTimestampsPartialBlocks(b *testing.B) {
+	defer SetShareTimestampsBlocks(false)
+	defer SetUseTimestampsRef(false)
+
+	SetShareTimestampsBlocks(true)
+	for _, targets := range []int{10, 300} {
+		for _, enabled := range []bool{false, true} {
+			b.Run(fmt.Sprintf("targets=%d/ref=%v", targets, enabled), func(b *testing.B) {
+				SetUseTimestampsRef(enabled)
+				benchmarkMergeFileParts(b, targets, 1, maxRowsPerBlock*3/4)
 			})
 		}
 	}
@@ -42,10 +59,9 @@ func BenchmarkMergeFilePartsSimilarTimestamps(b *testing.B) {
 //
 // Every target pushes multiple metrics at irregular intervals. Timestamps for metrics from the same target
 // differ by up to maxJitter milliseconds. They are identical if maxJitter is zero.
-func benchmarkMergeFileParts(b *testing.B, targets int, maxJitter int64) {
+func benchmarkMergeFileParts(b *testing.B, targets int, maxJitter int64, rowsPerSeries int) {
 	const partsCount = 4
 	const metricsPerTarget = 5
-	const rowsPerSeries = maxRowsPerBlock
 
 	// Create source parts for adjacent time ranges.
 	rng := rand.New(rand.NewSource(1))

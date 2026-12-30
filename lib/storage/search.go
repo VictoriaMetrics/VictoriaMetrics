@@ -124,7 +124,7 @@ func (mb *MetricBlock) CopyFrom(src *MetricBlock) {
 //
 // b.MarshalData must be called on b before calling MarshalBlock.
 func MarshalBlock(dst []byte, b *Block) []byte {
-	if b.hasResolvedTimestamps() {
+	if b.hasTimestampsRef() {
 		b.marshalResolvedTimestamps()
 	}
 	dst = b.bh.Marshal(dst)

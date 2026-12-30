@@ -115,6 +115,9 @@ type timestampsRefIndex struct {
 type timestampsRefSeries struct {
 	tsid   TSID
 	blocks []timestampsRefSeriesBlock
+
+	// isDropped is set when the series is dropped from the index.
+	isDropped bool
 }
 
 type timestampsRefSeriesBlock struct {
@@ -179,6 +182,9 @@ func (ri *timestampsRefIndex) add(bh *blockHeader, timestamps []int64) {
 			n = min(n, int((ri.randState>>33)%uint64(len(ri.series)-1)))
 		}
 		ri.blocksCount -= len(ri.series[n].blocks)
+		// Free up the memory occupied by blocks, since the series itself may be still referred from timestampsRefCopier.
+		ri.series[n].blocks = nil
+		ri.series[n].isDropped = true
 		ri.series = slices.Delete(ri.series, n, n+1)
 	}
 }

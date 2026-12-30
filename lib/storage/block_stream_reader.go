@@ -323,9 +323,8 @@ func (bsr *blockStreamReader) readBlock() error {
 		bsr.prevTimestampsData = append(bsr.prevTimestampsData[:0], bsr.Block.timestampsData...)
 	}
 
-	if err := bsr.Block.resolveTimestampsRef(&bsr.timestampsRefReader); err != nil {
-		return fmt.Errorf("cannot read timestamps for block header at offset %d: %w", bsr.prevIndexBlockOffset(), err)
-	}
+	// Do not decode timestamps stored as a difference to other blocks here, since they may be not needed.
+	bsr.Block.refReader = &bsr.timestampsRefReader
 
 	// Read values data.
 	bsr.Block.valuesData = bytesutil.ResizeNoCopyMayOverallocate(bsr.Block.valuesData, int(bsr.Block.bh.ValuesBlockSize))

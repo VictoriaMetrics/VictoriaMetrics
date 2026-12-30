@@ -43,6 +43,14 @@ type Block struct {
 	// Such timestamps cannot be decoded without reading other blocks from the same part,
 	// so they are decoded when the block is read from the part. This allows moving the block outside the part.
 	resolvedTimestamps []int64
+
+	// refReader is the reader for the source part of the block. It is set only if the block is read from the part for the merge.
+	//
+	// It is used for decoding timestamps stored as a difference to other blocks. This is postponed until the timestamps are needed,
+	// since blocks are usually merged without changes, so there is no need in decoding them. See timestampsRefCopier.
+	//
+	// The reader must remain open while the block is in use.
+	refReader *timestampsRefReader
 }
 
 // Reset resets b.
@@ -56,6 +64,7 @@ func (b *Block) Reset() {
 	b.timestampsData = b.timestampsData[:0]
 	b.valuesData = b.valuesData[:0]
 	b.resolvedTimestamps = b.resolvedTimestamps[:0]
+	b.refReader = nil
 }
 
 // CopyFrom copies src to b.
@@ -69,6 +78,7 @@ func (b *Block) CopyFrom(src *Block) {
 	b.timestampsData = append(b.timestampsData[:0], src.timestampsData...)
 	b.valuesData = append(b.valuesData[:0], src.valuesData...)
 	b.resolvedTimestamps = append(b.resolvedTimestamps[:0], src.resolvedTimestamps...)
+	b.refReader = src.refReader
 }
 
 func getBlock() *Block {
@@ -218,13 +228,26 @@ func (b *Block) resolveTimestampsRef(rr *timestampsRefReader) error {
 	return nil
 }
 
-// hasResolvedTimestamps returns true if values are still marshaled, while timestamps are available at b.resolvedTimestamps.
-func (b *Block) hasResolvedTimestamps() bool {
+// hasTimestampsRef returns true if the block is still marshaled and its timestamps are stored as a difference to other blocks.
+//
+// Call resolvePendingTimestampsRef in order to obtain these timestamps at b.resolvedTimestamps.
+func (b *Block) hasTimestampsRef() bool {
 	return b.bh.TimestampsMarshalType == marshalTypeTimestampsRef && len(b.values) == 0
+}
+
+// resolvePendingTimestampsRef makes sure that b.resolvedTimestamps is populated if b.hasTimestampsRef() returns true.
+func (b *Block) resolvePendingTimestampsRef() error {
+	if !b.hasTimestampsRef() || len(b.resolvedTimestamps) > 0 || b.refReader == nil {
+		return nil
+	}
+	return b.resolveTimestampsRef(b.refReader)
 }
 
 // marshalResolvedTimestamps converts b.resolvedTimestamps into regular marshaled timestamps, which do not depend on other blocks.
 func (b *Block) marshalResolvedTimestamps() {
+	if err := b.resolvePendingTimestampsRef(); err != nil {
+		logger.Panicf("FATAL: cannot read timestamps from the source part: %s", err)
+	}
 	if len(b.resolvedTimestamps) != int(b.bh.RowsCount) {
 		logger.Panicf("BUG: timestamps must be read from other blocks before marshaling the block; got %d timestamps; want %d", len(b.resolvedTimestamps), b.bh.RowsCount)
 	}
@@ -261,7 +284,7 @@ func (b *Block) MarshalData(timestampsBlockOffset, valuesBlockOffset uint64) ([]
 	if len(b.values) == 0 {
 		// The data has been already marshaled.
 
-		if b.hasResolvedTimestamps() {
+		if b.hasTimestampsRef() {
 			b.marshalResolvedTimestamps()
 		}
 
@@ -343,7 +366,10 @@ func (b *Block) UnmarshalData() error {
 	var err error
 
 	needsValidation := b.bh.TimestampsMarshalType.NeedsValidation()
-	if b.hasResolvedTimestamps() {
+	if b.hasTimestampsRef() {
+		if err := b.resolvePendingTimestampsRef(); err != nil {
+			return err
+		}
 		if len(b.resolvedTimestamps) != int(b.bh.RowsCount) {
 			return fmt.Errorf("missing timestamps, which must be read from other blocks; got %d timestamps; want %d", len(b.resolvedTimestamps), b.bh.RowsCount)
 		}

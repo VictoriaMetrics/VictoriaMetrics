@@ -67,6 +67,9 @@ type blockStreamWriter struct {
 
 	// timestampsRefIndex contains recently written timestamps blocks, which can be used as a reference if refTimestamps is set.
 	timestampsRefIndex timestampsRefIndex
+
+	// timestampsRefCopier allows copying references from the source parts without decoding them if refTimestamps is set.
+	timestampsRefCopier timestampsRefCopier
 }
 
 // SetUseTimestampsRef enables or disables storing timestamps as a difference to almost identical timestamps from other time series.
@@ -129,6 +132,7 @@ func (bsw *blockStreamWriter) reset() {
 
 	bsw.refTimestamps = false
 	bsw.timestampsRefIndex.reset()
+	bsw.timestampsRefCopier.reset()
 }
 
 // MustInitFromInmemoryPart initializes bsw from inmemory part.
@@ -257,12 +261,32 @@ func (bsw *blockStreamWriter) writeBlockWithTimestampsRef(b *Block) {
 		ri.startSeries(&b.bh.TSID)
 	}
 
+	// Fastest path - copy the reference from the source part without decoding it.
+	if b.hasTimestampsRef() {
+		if data, rs := bsw.timestampsRefCopier.copyRef(b); data != nil {
+			if rs != nil && !rs.isDropped {
+				// The next blocks of the same series most likely need the same reference.
+				ri.ref = rs
+				ri.markAsUsed(rs)
+			}
+			ri.failures = 0
+			bsw.writeTimestampsRefData(b, data)
+			return
+		}
+		if err := b.resolvePendingTimestampsRef(); err != nil {
+			logger.Panicf("FATAL: cannot read timestamps from the source part: %s", err)
+		}
+	}
+
+	// Remember the location of the block in the source part, since other blocks from this part may refer to it.
+	src := newTimestampsRefSource(b)
+
 	// Obtain unmarshaled timestamps if they are already available.
 	var timestamps []int64
 	wasRef := false
 	if len(b.values) > 0 {
 		timestamps = b.timestamps[b.nextIdx:]
-	} else if b.hasResolvedTimestamps() {
+	} else if b.hasTimestampsRef() {
 		timestamps = b.resolvedTimestamps
 		wasRef = true
 	}
@@ -294,6 +318,7 @@ func (bsw *blockStreamWriter) writeBlockWithTimestampsRef(b *Block) {
 	headerData, timestampsData, valuesData := b.MarshalData(bsw.timestampsBlockOffset, bsw.valuesBlockOffset)
 	if offset, ok := bsw.findSharedTimestampsBlock(timestampsData); ok {
 		headerData, _, valuesData = b.MarshalData(offset, bsw.valuesBlockOffset)
+		bsw.timestampsRefCopier.add(&src, newTimestampsRefBlock(&b.bh), nil)
 		timestampsBlocksMerged.Add(1)
 		timestampsBytesSaved.Add(uint64(len(timestampsData)))
 		bsw.writeBlockData(headerData, nil, valuesData, &b.bh)
@@ -321,6 +346,7 @@ func (bsw *blockStreamWriter) writeBlockWithTimestampsRef(b *Block) {
 			ri.failures++
 		}
 		ri.add(&b.bh, timestamps)
+		bsw.timestampsRefCopier.add(&src, newTimestampsRefBlock(&b.bh), ri.curr)
 	}
 	bsw.rememberTimestampsBlock(timestampsData, bsw.timestampsBlockOffset)
 	bsw.writeBlockData(headerData, timestampsData, valuesData, &b.bh)
@@ -354,6 +380,11 @@ func (bsw *blockStreamWriter) writeTimestampsRef(b *Block, rs *timestampsRefSeri
 		return
 	}
 
+	bsw.writeTimestampsRefData(b, data)
+}
+
+// writeTimestampsRefData writes b with timestamps encoded into data as a difference to the already written timestamps.
+func (bsw *blockStreamWriter) writeTimestampsRefData(b *Block, data []byte) {
 	// It is OK to search for data among both regular timestamps blocks and references, since the encoding is stored
 	// in the block header instead of the timestamps block. So identical bytes are always decoded according to the header, which points to them.
 	offset, isShared := bsw.getSharedTimestampsBlockOffset(data)
