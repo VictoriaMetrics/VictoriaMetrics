@@ -145,9 +145,23 @@ func marshalTimestampsRef(dst []byte, refBlocks []timestampsRefBlock, refTimesta
 	steps[0] = 0
 	diffs[0] = timestamps[0] - refTimestamps[idx]
 	hasSteps := false
-	hasDiffs := diffs[0] != 0
+	diffsOr := diffs[0]
 	for i := 1; i < n; i++ {
 		ts := timestamps[i]
+		if idx+2 < len(refTimestamps) {
+			// Fast path - the timestamp matches the next reference timestamp. This is the most common case.
+			// The conditions are the same as at the slow path below.
+			refs := refTimestamps[idx : idx+3 : idx+3]
+			diff := ts - refs[1]
+			d := max(diff, -diff)
+			if d <= ts-refs[0] && d <= refs[2]-ts {
+				steps[i] = 0
+				diffs[i] = diff
+				diffsOr |= diff
+				idx++
+				continue
+			}
+		}
 		// Prefer the next reference timestamp over the current one if both have the same distance to ts.
 		// This gives zero step when both series contain duplicate timestamps.
 		next := idx
@@ -162,9 +176,10 @@ func marshalTimestampsRef(dst []byte, refBlocks []timestampsRefBlock, refTimesta
 		steps[i] = step
 		diffs[i] = diff
 		hasSteps = hasSteps || step != 0
-		hasDiffs = hasDiffs || diff != 0
+		diffsOr |= diff
 		idx = next
 	}
+	hasDiffs := diffsOr != 0
 	// The difference may slowly change over time if series use different clocks.
 	// It is better to store changes of the difference in this case. Choose the variant with the smaller estimated size.
 	//
@@ -258,9 +273,10 @@ const packedDiffException = 3
 func canPackDiffs(diffs []int64) bool {
 	exceptions := 0
 	for _, diff := range diffs {
-		if getPackedDiffCode(diff) == packedDiffException {
-			exceptions++
-		}
+		// Avoid branches depending on diff values, since they are unpredictable for noisy diffs.
+		// (code & (code >> 1)) equals to 1 only for packedDiffException.
+		code := getPackedDiffCode(diff)
+		exceptions += int(code & (code >> 1))
 	}
 	return exceptions <= len(diffs)/4
 }
@@ -277,18 +293,28 @@ func canPackDiffs(diffs []int64) bool {
 //
 // The function avoids branches depending on diff values, since they are unpredictable for noisy diffs.
 func marshalPackedDiffs(dst []byte, diffs []int64) []byte {
-	exceptions := 0
-	for i := 0; i < len(diffs); i += 4 {
-		x := byte(0)
-		for j, diff := range diffs[i:min(i+4, len(diffs))] {
-			code := getPackedDiffCode(diff)
-			x |= code << (2 * j)
-			// (code & (code >> 1)) equals to 1 only for packedDiffException
-			exceptions += int(code & (code >> 1))
-		}
-		dst = append(dst, x)
+	dstLen := len(dst)
+	dst = slicesutil.SetLength(dst, dstLen+(len(diffs)+3)/4)
+	packed := dst[dstLen:]
+	hasExceptions := byte(0)
+	tail := diffs
+	for len(tail) >= 4 {
+		x := getPackedDiffCode(tail[0]) | getPackedDiffCode(tail[1])<<2 | getPackedDiffCode(tail[2])<<4 | getPackedDiffCode(tail[3])<<6
+		// Both bits are set only for packedDiffException.
+		hasExceptions |= x & (x >> 1) & 0x55
+		packed[0] = x
+		packed = packed[1:]
+		tail = tail[4:]
 	}
-	if exceptions == 0 {
+	if len(tail) > 0 {
+		x := byte(0)
+		for j, diff := range tail {
+			x |= getPackedDiffCode(diff) << (2 * j)
+		}
+		hasExceptions |= x & (x >> 1) & 0x55
+		packed[0] = x
+	}
+	if hasExceptions == 0 {
 		return dst
 	}
 	for _, diff := range diffs {
@@ -312,18 +338,50 @@ func unmarshalPackedDiffs(dst []int64, src []byte) ([]byte, error) {
 	}
 	packed := src[:packedLen]
 	src = src[packedLen:]
+	n := len(dst) &^ 3
+	for i := 0; i < n; i += 4 {
+		x := packed[i/4]
+		if x&(x>>1)&0x55 != 0 {
+			// Some of diffs are stored as exceptions.
+			var err error
+			src, err = unmarshalPackedDiffsSlow(dst[i:i+4], x, src)
+			if err != nil {
+				return src, err
+			}
+			continue
+		}
+		// Fast path - there are no exceptions, so unpack all the four diffs without branches.
+		d := dst[i : i+4 : i+4]
+		d[0] = getDiffByPackedCode(x & 3)
+		d[1] = getDiffByPackedCode((x >> 2) & 3)
+		d[2] = getDiffByPackedCode((x >> 4) & 3)
+		d[3] = getDiffByPackedCode(x >> 6)
+	}
+	if n == len(dst) {
+		return src, nil
+	}
+	return unmarshalPackedDiffsSlow(dst[n:], packed[n/4], src)
+}
+
+// getDiffByPackedCode is the reverse for getPackedDiffCode. The code mustn't be equal to packedDiffException.
+func getDiffByPackedCode(code byte) int64 {
+	return int64(code>>1) ^ -int64(code&1)
+}
+
+// unmarshalPackedDiffsSlow unpacks up to four diffs from x to dst. Exceptions are read from src. It returns the tail left at src after that.
+func unmarshalPackedDiffsSlow(dst []int64, x byte, src []byte) ([]byte, error) {
 	for i := range dst {
-		code := int64(packed[i/4]>>(2*(i%4))) & 3
+		code := (x >> (2 * i)) & 3
 		if code == packedDiffException {
 			diff, n := encoding.UnmarshalVarInt64(src)
 			if n <= 0 {
-				return src, fmt.Errorf("cannot unmarshal the exception for the packed diff %d", i)
+				return src, fmt.Errorf("cannot unmarshal the exception for the packed diff")
 			}
 			src = src[n:]
 			dst[i] = diff
 			continue
 		}
-		dst[i] = (code >> 1) ^ -(code & 1)
+		dst[i] = getDiffByPackedCode(code)
 	}
 	return src, nil
 }
