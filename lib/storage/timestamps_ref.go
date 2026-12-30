@@ -338,52 +338,52 @@ func unmarshalPackedDiffs(dst []int64, src []byte) ([]byte, error) {
 	}
 	packed := src[:packedLen]
 	src = src[packedLen:]
-	n := len(dst) &^ 3
-	for i := 0; i < n; i += 4 {
-		x := packed[i/4]
-		if x&(x>>1)&0x55 != 0 {
-			// Some of diffs are stored as exceptions.
-			var err error
-			src, err = unmarshalPackedDiffsSlow(dst[i:i+4], x, src)
-			if err != nil {
-				return src, err
-			}
-			continue
+	for len(dst) > 0 {
+		x := packed[0]
+		packed = packed[1:]
+		var d *[4]int64
+		var tail [4]int64
+		n := 4
+		if len(dst) >= 4 {
+			d = (*[4]int64)(dst)
+		} else {
+			d = &tail
+			n = len(dst)
 		}
-		// Fast path - there are no exceptions, so unpack all the four diffs without branches.
-		d := dst[i : i+4 : i+4]
+		// Unpack all the four diffs without branches, since they are unpredictable for noisy diffs.
 		d[0] = getDiffByPackedCode(x & 3)
 		d[1] = getDiffByPackedCode((x >> 2) & 3)
 		d[2] = getDiffByPackedCode((x >> 4) & 3)
 		d[3] = getDiffByPackedCode(x >> 6)
-	}
-	if n == len(dst) {
-		return src, nil
-	}
-	return unmarshalPackedDiffsSlow(dst[n:], packed[n/4], src)
-}
 
-// getDiffByPackedCode is the reverse for getPackedDiffCode. The code mustn't be equal to packedDiffException.
-func getDiffByPackedCode(code byte) int64 {
-	return int64(code>>1) ^ -int64(code&1)
-}
-
-// unmarshalPackedDiffsSlow unpacks up to four diffs from x to dst. Exceptions are read from src. It returns the tail left at src after that.
-func unmarshalPackedDiffsSlow(dst []int64, x byte, src []byte) ([]byte, error) {
-	for i := range dst {
-		code := (x >> (2 * i)) & 3
-		if code == packedDiffException {
-			diff, n := encoding.UnmarshalVarInt64(src)
-			if n <= 0 {
+		// Replace codes equal to packedDiffException with the values from the list of exceptions.
+		// Every such code has both bits set, so exceptions contains a single bit per every such code.
+		for exceptions := x & (x >> 1) & 0x55; exceptions != 0; exceptions &= exceptions - 1 {
+			idx := bits.TrailingZeros8(exceptions) / 2
+			if len(src) > 0 && src[0] < 0x80 {
+				// Fast path for exceptions occupying a single byte.
+				d[idx&3] = int64(src[0]>>1) ^ -int64(src[0]&1)
+				src = src[1:]
+				continue
+			}
+			diff, nSize := encoding.UnmarshalVarInt64(src)
+			if nSize <= 0 {
 				return src, fmt.Errorf("cannot unmarshal the exception for the packed diff")
 			}
-			src = src[n:]
-			dst[i] = diff
-			continue
+			src = src[nSize:]
+			d[idx&3] = diff
 		}
-		dst[i] = getDiffByPackedCode(code)
+		if n < 4 {
+			copy(dst, tail[:n])
+		}
+		dst = dst[n:]
 	}
 	return src, nil
+}
+
+// getDiffByPackedCode is the reverse for getPackedDiffCode. The result for packedDiffException must be ignored.
+func getDiffByPackedCode(code byte) int64 {
+	return int64(code>>1) ^ -int64(code&1)
 }
 
 // timestampsRefCompressLevel is the compression level for steps and diffs.
@@ -492,16 +492,8 @@ func (rr *timestampsRefReader) unmarshal(dst []int64, src []byte, blockOffset ui
 	}
 	src = src[n:]
 
-	// Read reference timestamps.
-	refTimestamps, err := rr.readRefTimestamps()
-	if err != nil {
-		return dst, err
-	}
-	if startIdx >= uint64(len(refTimestamps)) {
-		return dst, fmt.Errorf("too big startIdx=%d; it must be smaller than %d", startIdx, len(refTimestamps))
-	}
-
 	// Read steps and diffs.
+	var err error
 	rr.buf, err = encoding.DecompressZSTDLimited(rr.buf[:0], src, maxTimestampsRefDataSize)
 	if err != nil {
 		return dst, fmt.Errorf("cannot decompress steps and diffs: %w", err)
@@ -530,41 +522,77 @@ func (rr *timestampsRefReader) unmarshal(dst []int64, src []byte, blockOffset ui
 	}
 
 	if flags&timestampsRefFlagDiffChanges != 0 {
+		// Convert changes between adjacent diffs into diffs.
 		diff := typicalDiff
 		for i := range diffs {
 			diff += diffs[i]
 			diffs[i] = diff
 		}
-	} else if typicalDiff != 0 {
-		for i := range diffs {
-			diffs[i] += typicalDiff
-		}
+		typicalDiff = 0
 	}
 
 	dstLen := len(dst)
 	dst = slicesutil.SetLength(dst, dstLen+rowsCount)
 	result := dst[dstLen:]
-	if !hasSteps {
-		// Fast path - reference timestamps are used one by one.
-		refs := refTimestamps[startIdx:]
-		if len(refs) < rowsCount {
-			return dst[:dstLen], fmt.Errorf("not enough reference timestamps; got %d; want at least %d", len(refs), rowsCount)
+	if hasSteps {
+		err = rr.addRefTimestampsWithSteps(result, startIdx, steps, diffs, typicalDiff)
+	} else {
+		err = rr.addRefTimestamps(result, startIdx, diffs, typicalDiff)
+	}
+	if err != nil {
+		return dst[:dstLen], err
+	}
+	return dst, nil
+}
+
+// addRefTimestamps stores the sum of reference timestamps starting from startIdx, diffs and typicalDiff into dst.
+//
+// It is used in the most common case when reference timestamps are used one by one.
+func (rr *timestampsRefReader) addRefTimestamps(dst []int64, startIdx uint64, diffs []int64, typicalDiff int64) error {
+	for i := range rr.refBlocks {
+		refs, err := rr.getRefBlock(&rr.refBlocks[i])
+		if err != nil {
+			return err
 		}
-		refs = refs[:rowsCount]
-		for i, diff := range diffs {
-			result[i] = refs[i] + diff
+		if startIdx >= uint64(len(refs)) {
+			startIdx -= uint64(len(refs))
+			continue
 		}
-		return dst, nil
+		refs = refs[startIdx:]
+		startIdx = 0
+		n := min(len(refs), len(dst))
+		refs = refs[:n]
+		d := dst[:n]
+		for j, diff := range diffs[:n] {
+			d[j] = refs[j] + diff + typicalDiff
+		}
+		dst = dst[n:]
+		diffs = diffs[n:]
+	}
+	if len(dst) > 0 {
+		return fmt.Errorf("not enough reference timestamps; missing %d timestamps", len(dst))
+	}
+	return nil
+}
+
+// addRefTimestampsWithSteps is the same as addRefTimestamps, but it additionally takes into account steps between reference timestamps.
+func (rr *timestampsRefReader) addRefTimestampsWithSteps(dst []int64, startIdx uint64, steps, diffs []int64, typicalDiff int64) error {
+	refTimestamps, err := rr.readRefTimestamps()
+	if err != nil {
+		return err
+	}
+	if startIdx >= uint64(len(refTimestamps)) {
+		return fmt.Errorf("too big startIdx=%d; it must be smaller than %d", startIdx, len(refTimestamps))
 	}
 	idx := int64(startIdx) - 1
 	for i, diff := range diffs {
 		idx += steps[i] + 1
 		if uint64(idx) >= uint64(len(refTimestamps)) {
-			return dst[:dstLen], fmt.Errorf("the index of the reference timestamp is out of range; got %d; want [0..%d)", idx, len(refTimestamps))
+			return fmt.Errorf("the index of the reference timestamp is out of range; got %d; want [0..%d)", idx, len(refTimestamps))
 		}
-		result[i] = refTimestamps[idx] + diff
+		dst[i] = refTimestamps[idx] + diff + typicalDiff
 	}
-	return dst, nil
+	return nil
 }
 
 // maxTimestampsRefDataSize is the maximum size of decompressed steps and diffs per block.
