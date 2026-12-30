@@ -354,6 +354,170 @@ func TestTimestampsRefSimilarSeries(t *testing.T) {
 	})
 }
 
+func TestTimestampsRefOverlappingBlocks(t *testing.T) {
+	defer func() {
+		SetShareTimestampsBlocks(false)
+		SetUseTimestampsRef(false)
+	}()
+
+	// writePart writes a part, where adjacent blocks of the same series overlap. This may happen if samples are ingested out of order.
+	//
+	// It returns timestamps for all the blocks in the order they are written.
+	writePart := func(path string) [][]int64 {
+		rng := rand.New(rand.NewSource(1))
+		var timestamps []int64
+		ts := int64(1e12)
+		for range 40 * maxRowsPerBlock {
+			ts += 5000 + rng.Int63n(3000)
+			timestamps = append(timestamps, ts)
+		}
+		bsw := getBlockStreamWriter()
+		bsw.MustInitFromFilePart(path, false, 1)
+		var ph partHeader
+		ph.Reset()
+		rowsMerged := uint64(0)
+		var blocks [][]int64
+		for series := range 3 {
+			tsid := TSID{
+				MetricID: uint64(series + 1),
+			}
+			// Every pair of adjacent blocks covers the same time range. The samples are randomly spread among these blocks.
+			// The time range for the pair depends on the series.
+			for tail := timestamps[series*1000:]; len(tail) >= 2*maxRowsPerBlock; tail = tail[2*maxRowsPerBlock:] {
+				var pair [2][]int64
+				for _, timestamp := range tail[:2*maxRowsPerBlock] {
+					i := rng.Intn(2)
+					if len(pair[i]) == maxRowsPerBlock {
+						i = 1 - i
+					}
+					pair[i] = append(pair[i], timestamp+rng.Int63n(3))
+				}
+				slices.SortFunc(pair[:], func(a, b []int64) int {
+					return int(a[0] - b[0])
+				})
+				for _, a := range pair {
+					slices.Sort(a)
+					var b Block
+					b.Init(&tsid, a, make([]int64, len(a)), 0, 64)
+					bsw.WriteExternalBlock(&b, &ph, &rowsMerged)
+					blocks = append(blocks, a)
+				}
+			}
+		}
+		bsw.MustClose()
+		putBlockStreamWriter(bsw)
+		ph.MustWriteMetadata(path)
+		return blocks
+	}
+
+	var sizes [2]uint64
+	for i, useRef := range []bool{false, true} {
+		SetShareTimestampsBlocks(useRef)
+		SetUseTimestampsRef(useRef)
+		path := filepath.Join(t.TempDir(), "part")
+		blocks := writePart(path)
+		sizes[i] = fs.MustFileSize(filepath.Join(path, timestampsFilename))
+
+		// Verify sequential reads.
+		var bsr blockStreamReader
+		bsr.MustInitFromFilePart(path)
+		n := 0
+		for bsr.NextBlock() {
+			if err := bsr.Block.UnmarshalData(); err != nil {
+				t.Fatalf("cannot unmarshal block %d: %s", n, err)
+			}
+			if !slices.Equal(bsr.Block.timestamps, blocks[n]) {
+				t.Fatalf("unexpected timestamps in the block %d after sequential read", n)
+			}
+			n++
+		}
+		if err := bsr.Error(); err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		bsr.MustClose()
+		if n != len(blocks) {
+			t.Fatalf("unexpected number of blocks; got %d; want %d", n, len(blocks))
+		}
+
+		// Verify queries.
+		p := mustOpenFilePart(path)
+		var ps partSearch
+		ps.Init(p, []TSID{{MetricID: 1}, {MetricID: 2}, {MetricID: 3}}, TimeRange{MinTimestamp: 0, MaxTimestamp: 1e15})
+		var b Block
+		n = 0
+		for ps.NextBlock() {
+			ps.BlockRef.MustReadBlock(&b)
+			if err := b.UnmarshalData(); err != nil {
+				t.Fatalf("cannot unmarshal block %d: %s", n, err)
+			}
+			if !slices.Equal(b.timestamps, blocks[n]) {
+				t.Fatalf("unexpected timestamps in the block %d after query", n)
+			}
+			n++
+		}
+		if err := ps.Error(); err != nil {
+			t.Fatalf("unexpected search error: %s", err)
+		}
+		if n != len(blocks) {
+			t.Fatalf("unexpected number of blocks found; got %d; want %d", n, len(blocks))
+		}
+		p.MustClose()
+	}
+	if ratio := float64(sizes[1]) / float64(sizes[0]); ratio > 0.75 {
+		t.Fatalf("too big timestamps for overlapping blocks; got %d bytes; want up to 75%% of %d bytes; ratio: %.2f", sizes[1], sizes[0], ratio)
+	}
+}
+
+func TestTimestampsRefAfterTemporaryMismatch(t *testing.T) {
+	defer SetUseTimestampsRef(false)
+	SetUseTimestampsRef(true)
+
+	// The second series has unrelated timestamps in the middle. This mustn't prevent from using references for the remaining timestamps.
+	const blocksCount = 60
+	rng := rand.New(rand.NewSource(1))
+	var rows []rawRow
+	for series := range 2 {
+		rngTimestamps := rand.New(rand.NewSource(2))
+		ts := int64(1e12)
+		for i := range blocksCount * maxRowsPerBlock {
+			ts += 5000 + rngTimestamps.Int63n(3000)
+			timestamp := ts + rng.Int63n(2)
+			if n := i / maxRowsPerBlock; series == 1 && n >= 10 && n < 30 {
+				timestamp += rng.Int63n(3000)
+			}
+			rows = append(rows, rawRow{
+				TSID: TSID{
+					MetricID: uint64(series + 1),
+				},
+				Timestamp:     timestamp,
+				PrecisionBits: 64,
+			})
+		}
+	}
+	var mp inmemoryPart
+	mp.InitFromRows(rows)
+	path := filepath.Join(t.TempDir(), "part")
+	var bsr blockStreamReader
+	bsr.MustInitFromInmemoryPart(&mp)
+	testMergeToFilePart(t, path, &bsr)
+	testCheckRowsInFilePart(t, path, rows)
+
+	bsr.MustInitFromFilePart(path)
+	refsCount := 0
+	for bsr.NextBlock() {
+		if bsr.Block.bh.TimestampsMarshalType == marshalTypeTimestampsRef {
+			refsCount++
+		}
+	}
+	if err := bsr.Error(); err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	bsr.MustClose()
+	if minRefs := blocksCount - 20 - 2*maxTimestampsRefFailures; refsCount < minRefs {
+		t.Fatalf("too few references after temporary mismatch; got %d; want at least %d", refsCount, minRefs)
+	}
+}
+
 func testCheckRowsViaQuery(t *testing.T, path string, rows []rawRow) {
 	t.Helper()
 

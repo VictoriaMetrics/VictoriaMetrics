@@ -46,9 +46,10 @@ const (
 	// maxTimestampsRefMisses is the number of adjacent unsuccessful searches for the reference, before switching to the cheaper search.
 	maxTimestampsRefMisses = 16
 
-	// maxTimestampsRefFailures is the number of adjacent blocks without a suitable reference, before giving up on the time series.
+	// maxTimestampsRefFailures is the number of adjacent blocks without a suitable reference, before switching to rare searches.
 	//
-	// This saves CPU time for time series with unique timestamps.
+	// The reference is searched only for every maxTimestampsRefFailures-th block after that until it is found.
+	// This saves CPU time for time series with unique timestamps, while a temporary mismatch doesn't influence the remaining blocks.
 	maxTimestampsRefFailures = 8
 )
 
@@ -261,34 +262,35 @@ func (ri *timestampsRefIndex) getRefTimestamps(rs *timestampsRefSeries, minTimes
 		ri.refBlocks = append(ri.refBlocks, rb.timestampsRefBlock)
 		ri.refTimestamps = append(ri.refTimestamps, timestamps...)
 	}
+	sortRefTimestamps(ri.refTimestamps)
 	return ri.refTimestamps
 }
 
 // getBlocks returns up to maxTimestampsRefBlocks adjacent blocks, which cover the most of the given time range.
 //
-// It returns nil if there are no such blocks or if timestamps in the found blocks aren't sorted.
+// It returns nil if there are no such blocks or if there are too many such blocks.
+// The returned blocks may overlap if samples were ingested out of order.
 func (rs *timestampsRefSeries) getBlocks(minTimestamp, maxTimestamp int64) []timestampsRefSeriesBlock {
 	blocks := rs.blocks
-	// Blocks are sorted by minTimestamp. Skip blocks, which end before minTimestamp.
+	// Blocks are sorted by minTimestamp. Find the first block, which starts after minTimestamp.
 	n := sort.Search(len(blocks), func(i int) bool {
 		return blocks[i].minTimestamp > minTimestamp
 	})
-	if n > 0 && blocks[n-1].maxTimestamp >= minTimestamp {
-		n--
-	}
-	blocks = blocks[n:]
-	n = 0
-	for n < len(blocks) && blocks[n].minTimestamp <= maxTimestamp {
-		if n > 0 && blocks[n].minTimestamp < blocks[n-1].maxTimestamp {
-			// Adjacent blocks of the same series may overlap. Concatenated timestamps aren't sorted in this case.
-			return nil
+	// Add the previous blocks, which end after minTimestamp. There is usually a single such block, since blocks do not overlap in most cases.
+	start := n
+	for i := n - 1; i >= 0 && i >= n-maxTimestampsRefBlocks; i-- {
+		if blocks[i].maxTimestamp >= minTimestamp {
+			start = i
 		}
-		n++
 	}
-	if n > maxTimestampsRefBlocks {
+	end := n
+	for end < len(blocks) && blocks[end].minTimestamp <= maxTimestamp {
+		end++
+	}
+	if end-start > maxTimestampsRefBlocks {
 		return nil
 	}
-	return blocks[:n]
+	return blocks[start:end]
 }
 
 // findBestSeries returns the series with timestamps, which are the most similar to the given timestamps.

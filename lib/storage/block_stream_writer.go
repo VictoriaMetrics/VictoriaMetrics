@@ -333,7 +333,7 @@ func (bsw *blockStreamWriter) writeBlockWithTimestampsRef(b *Block) {
 			}
 			timestamps = ri.timestamps
 		}
-		if ri.failures < maxTimestampsRefFailures {
+		if ri.failures < maxTimestampsRefFailures || ri.failures%maxTimestampsRefFailures == 0 {
 			ri.bytesPerRow = float64(len(timestampsData)) / float64(len(timestamps))
 			if rs := ri.findBestSeries(timestamps, maxTimestampsRefRatio*8*ri.bytesPerRow/timestampsRefOverhead); rs != nil {
 				data, exactBlock := ri.encode(rs, timestamps)
@@ -343,8 +343,8 @@ func (bsw *blockStreamWriter) writeBlockWithTimestampsRef(b *Block) {
 				}
 			}
 			ri.ref = nil
-			ri.failures++
 		}
+		ri.failures++
 		ri.add(&b.bh, timestamps)
 		bsw.timestampsRefCopier.add(&src, newTimestampsRefBlock(&b.bh), ri.curr)
 	}

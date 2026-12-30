@@ -32,6 +32,7 @@ import (
 // The encoding is lossless, since the original timestamp is restored as the sum of the reference timestamp and the diff.
 //
 // The reference consists of regular timestamps blocks located in the same part before the encoded block.
+// Adjacent blocks of the same series may overlap if samples were ingested out of order. Timestamps from such blocks are sorted before the use.
 // The reference blocks cannot refer to other blocks. This limits the number of blocks to read per every encoded block.
 
 // maxTimestampsRefBlocks is the maximum number of reference blocks per encoded block.
@@ -119,7 +120,7 @@ const marshalTypeTimestampsRef = encoding.MarshalType(65)
 
 // marshalTimestampsRef appends timestamps encoded as a difference to refTimestamps to dst.
 //
-// refTimestamps must contain concatenated timestamps from refBlocks. Both timestamps and refTimestamps must be sorted.
+// refTimestamps must contain timestamps from refBlocks passed through sortRefTimestamps. Timestamps must be sorted too.
 //
 // The function returns isExact=true if timestamps are identical to refTimestamps.
 //
@@ -552,11 +553,28 @@ func (rr *timestampsRefReader) unmarshal(dst []int64, src []byte, blockOffset ui
 //
 // It is used in the most common case when reference timestamps are used one by one.
 func (rr *timestampsRefReader) addRefTimestamps(dst []int64, startIdx uint64, diffs []int64, typicalDiff int64) error {
-	for i := range rr.refBlocks {
+	// Verify whether reference blocks overlap. This is a rare case.
+	//
+	// All the reference blocks fit rr.cache or they are owned by refTimestampsCache, so they are read and decoded only once here.
+	var blocks [maxTimestampsRefBlocks][]int64
+	refBlocks := blocks[:len(rr.refBlocks)]
+	for i := range refBlocks {
 		refs, err := rr.getRefBlock(&rr.refBlocks[i])
 		if err != nil {
 			return err
 		}
+		refBlocks[i] = refs
+		if i > 0 && refs[0] < refBlocks[i-1][len(refBlocks[i-1])-1] {
+			refTimestamps, err := rr.readRefTimestamps()
+			if err != nil {
+				return err
+			}
+			refBlocks = append(refBlocks[:0], refTimestamps)
+			break
+		}
+	}
+
+	for _, refs := range refBlocks {
 		if startIdx >= uint64(len(refs)) {
 			startIdx -= uint64(len(refs))
 			continue
@@ -603,7 +621,16 @@ func (rr *timestampsRefReader) addRefTimestampsWithSteps(dst []int64, startIdx u
 // It cannot be smaller than the maximum zstd window size - see lib/encoding for details.
 const maxTimestampsRefDataSize = 8 << 20
 
-// readRefTimestamps returns concatenated timestamps from rr.refBlocks. The returned timestamps are valid until the next call.
+// sortRefTimestamps sorts timestamps collected from multiple reference blocks if these blocks overlap.
+//
+// It must be used by both the encoder and the decoder, so they obtain the same sequence of reference timestamps.
+func sortRefTimestamps(refTimestamps []int64) {
+	if !slices.IsSorted(refTimestamps) {
+		slices.Sort(refTimestamps)
+	}
+}
+
+// readRefTimestamps returns sorted timestamps from rr.refBlocks. The returned timestamps are valid until the next call.
 func (rr *timestampsRefReader) readRefTimestamps() ([]int64, error) {
 	if len(rr.refBlocks) == 1 {
 		// Fast path - avoid copying timestamps.
@@ -617,6 +644,7 @@ func (rr *timestampsRefReader) readRefTimestamps() ([]int64, error) {
 		}
 		rr.refTimestamps = append(rr.refTimestamps, timestamps...)
 	}
+	sortRefTimestamps(rr.refTimestamps)
 	return rr.refTimestamps, nil
 }
 
