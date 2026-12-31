@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/#scraping-big-number-of-targets): reduce Consul health watches when sharding by a label copied directly from the service name with `-promscrape.dropOriginalLabels` enabled. See [issue #5477](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5477).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

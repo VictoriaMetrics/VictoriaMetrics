@@ -952,6 +952,23 @@ For example, with `-promscrape.cluster.shardByLabels=service`, the targets with 
 which is useful when perform stream aggregation that requires all metrics with the same `service` label value to be processed on the same `vmagent` instance. 
 If none of the specified labels are present in the target labels, then all target labels will be used for sharding.
 
+With Consul service discovery, `vmagent` can skip health watches for services assigned to other cluster members {{% available_from "#" %}}.
+For example, use `-promscrape.cluster.shardByLabels=service` and `-promscrape.dropOriginalLabels` with the following scrape job:
+
+```yaml
+scrape_configs:
+  - job_name: consul
+    consul_sd_configs:
+      - server: localhost:8500
+    relabel_configs:
+      - source_labels: [__meta_consul_service]
+        target_label: service
+```
+
+Each member still watches the service catalog. The optimization requires a single shard label and a single relabeling rule that
+copies the Consul service name directly to that label, with no global relabeling rules or external labels.
+Other configurations retain full discovery. The replication factor still determines how many members scrape each target.
+
 By default, each scrape target is scraped only by a single `vmagent` instance in the cluster. If there is a need for replicating scrape targets among multiple `vmagent` instances,
 then `-promscrape.cluster.replicationFactor` command-line flag must be set to the desired number of replicas. For example, the following commands
 start a cluster of three `vmagent` instances, where two `vmagent` instances scrape each target:
