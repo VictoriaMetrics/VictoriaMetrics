@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -15,7 +16,7 @@ import (
 //
 // The path can be an url - then the password is read from url.
 func ReadPasswordFromFileOrHTTP(path string) (string, error) {
-	data, err := ReadFileOrHTTP(path)
+	data, err := readFileOrHTTP(path, 5*time.Second, 16*1024)
 	if err != nil {
 		return "", err
 	}
@@ -25,13 +26,18 @@ func ReadPasswordFromFileOrHTTP(path string) (string, error) {
 
 // ReadFileOrHTTP reads path either from local filesystem or from http if path starts with http or https.
 func ReadFileOrHTTP(path string) ([]byte, error) {
+	return readFileOrHTTP(path, 30*time.Second, 16*1024*1024)
+}
+
+func readFileOrHTTP(path string, httpTimeout time.Duration, maxHTTPResponseSize int64) ([]byte, error) {
 	if isHTTPURL(path) {
 		// reads remote file via http or https, if url is given
-		resp, err := http.Get(path)
+		c := &http.Client{Timeout: httpTimeout}
+		resp, err := c.Get(path)
 		if err != nil {
 			return nil, fmt.Errorf("cannot fetch %q: %w", path, err)
 		}
-		data, err := io.ReadAll(resp.Body)
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxHTTPResponseSize+1))
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			if len(data) > 4*1024 {
@@ -41,6 +47,9 @@ func ReadFileOrHTTP(path string) ([]byte, error) {
 		}
 		if err != nil {
 			return nil, fmt.Errorf("cannot read %q: %w", path, err)
+		}
+		if int64(len(data)) > maxHTTPResponseSize {
+			return nil, fmt.Errorf("the response from %q exceeds %d bytes", path, maxHTTPResponseSize)
 		}
 		return data, nil
 	}

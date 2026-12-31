@@ -2,6 +2,7 @@ package awsapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 )
+
+const credentialsRequestTimeout = 5 * time.Second
 
 // Config represent aws access configuration.
 type Config struct {
@@ -58,7 +61,7 @@ type credentials struct {
 // NewConfig returns new AWS Config from the given args.
 func NewConfig(ec2Endpoint, stsEndpoint, region, roleARN, accessKey, secretKey, service, profile string) (*Config, error) {
 	cfg := &Config{
-		client:             http.DefaultClient,
+		client:             &http.Client{Timeout: 30 * time.Second},
 		region:             region,
 		roleARN:            roleARN,
 		irsaRoleARN:        os.Getenv("AWS_ROLE_ARN"),
@@ -397,7 +400,9 @@ func readSection(data []byte, section string) map[string]string {
 // getCredentialsByPath makes request to metadata service and retrieves container credentials
 // https://docs.aws.amazon.com/sdkref/latest/guide/feature-container-credentials.html
 func getCredentialsByPath(client *http.Client, uri, token string) (*credentials, error) {
-	req, err := http.NewRequest("GET", uri, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), credentialsRequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -461,9 +466,12 @@ type MetadataSecurityCredentials struct {
 func getMetadataByPath(client *http.Client, apiPath string) ([]byte, error) {
 	// See https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html
 
+	ctx, cancel := context.WithTimeout(context.Background(), credentialsRequestTimeout)
+	defer cancel()
+
 	// Obtain session token
 	sessionTokenURL := "http://169.254.169.254/latest/api/token"
-	req, err := http.NewRequest(http.MethodPut, sessionTokenURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, sessionTokenURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("cannot create request for IMDSv2 session token at url %q: %w", sessionTokenURL, err)
 	}
@@ -479,7 +487,7 @@ func getMetadataByPath(client *http.Client, apiPath string) ([]byte, error) {
 
 	// Use session token in the request.
 	apiURL := "http://169.254.169.254/latest/" + apiPath
-	req, err = http.NewRequest(http.MethodGet, apiURL, nil)
+	req, err = http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("cannot create request to %q: %w", apiURL, err)
 	}
