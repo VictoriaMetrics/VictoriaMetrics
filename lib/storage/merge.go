@@ -39,12 +39,23 @@ var bsmPool = &sync.Pool{
 
 var errForciblyStopped = fmt.Errorf("forcibly stopped")
 
+// maxPendingRowsDuringMerge is the maximum number of rows for a single time series, which may be held in memory during the merge
+// until it becomes clear that the remaining blocks do not contain rows with smaller timestamps.
+//
+// Bigger values allow sorting more blocks with overlapping time ranges at the cost of higher memory usage.
+// Every row occupies 16 bytes, while up to two copies of rows may be held in memory. So this limits memory usage by 8MiB per merge.
+const maxPendingRowsDuringMerge = 32 * maxRowsPerBlock
+
 func mergeBlockStreamsInternal(ph *partHeader, bsw *blockStreamWriter, bsm *blockStreamMerger, stopCh <-chan struct{}, dmis *uint64set.Set, rowsMerged, rowsDeleted *atomic.Uint64) error {
 	pendingBlockIsEmpty := true
+	// pendingBlock may contain more than maxRowsPerBlock rows if the source blocks overlap.
 	pendingBlock := getBlock()
-	defer putBlock(pendingBlock)
+	defer putPendingBlock(pendingBlock)
 	tmpBlock := getBlock()
-	defer putBlock(tmpBlock)
+	defer putPendingBlock(tmpBlock)
+	// dstBlock is used for writing a part of rows from pendingBlock.
+	dstBlock := getBlock()
+	defer putBlock(dstBlock)
 
 	// Use local variables for tracking the number of merged and deleted rows
 	// and periodically propagate the collected stats to the caller, so it could be reflected in the exposed metrics.
@@ -61,6 +72,38 @@ func mergeBlockStreamsInternal(ph *partHeader, bsw *blockStreamWriter, bsm *bloc
 		localRowsMerged = 0
 	}
 	defer updateStats()
+
+	// hasExtraRows returns true if pendingBlock contains more unmarshaled rows than it is allowed to write into a single block.
+	//
+	// Marshaled blocks are ignored, since they are written as is if they do not overlap with other blocks.
+	// Note that such blocks may contain more than maxRowsPerBlock rows - see blockHeader.validate.
+	hasExtraRows := func() bool {
+		return len(pendingBlock.values)-pendingBlock.nextIdx > maxRowsPerBlock
+	}
+
+	// writeFirstRows writes the first maxRowsPerBlock rows from pendingBlock to bsw and removes them from pendingBlock.
+	//
+	// It must be called only if hasExtraRows returns true.
+	writeFirstRows := func() {
+		n := pendingBlock.nextIdx + maxRowsPerBlock
+		dstBlock.Reset()
+		dstBlock.bh = pendingBlock.bh
+		dstBlock.timestamps = append(dstBlock.timestamps[:0], pendingBlock.timestamps[pendingBlock.nextIdx:n]...)
+		dstBlock.values = append(dstBlock.values[:0], pendingBlock.values[pendingBlock.nextIdx:n]...)
+		dstBlock.fixupTimestamps()
+		bsw.WriteExternalBlock(dstBlock, ph, &localRowsMerged)
+
+		pendingBlock.nextIdx = n
+		pendingBlock.fixupTimestamps()
+	}
+
+	// writePendingBlock writes all the rows from pendingBlock to bsw.
+	writePendingBlock := func() {
+		for hasExtraRows() {
+			writeFirstRows()
+		}
+		bsw.WriteExternalBlock(pendingBlock, ph, &localRowsMerged)
+	}
 
 	for bsm.NextBlock() {
 		ct := fasttime.UnixTimestamp()
@@ -102,10 +145,24 @@ func mergeBlockStreamsInternal(ph *partHeader, bsw *blockStreamWriter, bsm *bloc
 			if b.bh.TSID.Less(&pendingBlock.bh.TSID) {
 				logger.Panicf("BUG: the next TSID=%+v is smaller than the current TSID=%+v", &b.bh.TSID, &pendingBlock.bh.TSID)
 			}
-			bsw.WriteExternalBlock(pendingBlock, ph, &localRowsMerged)
+			writePendingBlock()
 			pendingBlock.CopyFrom(b)
 			continue
 		}
+
+		// Write rows from pendingBlock, which cannot overlap with b and with the remaining blocks for the same time series.
+		// Blocks are sorted by MinTimestamp, so the remaining blocks cannot contain rows with timestamps smaller than b.bh.MinTimestamp.
+		//
+		// Rows with bigger timestamps must stay in memory. Otherwise the destination part would contain blocks with overlapping time ranges
+		// when more than two source blocks overlap. This worsens the compression ratio, since such blocks have irregular intervals between samples.
+		for hasExtraRows() {
+			maxTimestamp := pendingBlock.timestamps[pendingBlock.nextIdx+maxRowsPerBlock-1]
+			if maxTimestamp > b.bh.MinTimestamp && pendingBlock.rowsCount() <= maxPendingRowsDuringMerge {
+				break
+			}
+			writeFirstRows()
+		}
+
 		if pendingBlock.tooBig() && pendingBlock.bh.MaxTimestamp <= b.bh.MinTimestamp {
 			// Fast path - pendingBlock is too big and it doesn't overlap with b.
 			// Write the pendingBlock and then deal with b.
@@ -124,36 +181,30 @@ func mergeBlockStreamsInternal(ph *partHeader, bsw *blockStreamWriter, bsm *bloc
 		tmpBlock.bh.Scale = b.bh.Scale
 		tmpBlock.bh.PrecisionBits = min(pendingBlock.bh.PrecisionBits, b.bh.PrecisionBits)
 		mergeBlocks(tmpBlock, pendingBlock, b, retentionDeadline, &localRowsDeleted)
-		if len(tmpBlock.timestamps) <= maxRowsPerBlock {
-			// More entries may be added to tmpBlock. Swap it with pendingBlock,
-			// so more entries may be added to pendingBlock on the next iteration.
-			if len(tmpBlock.timestamps) > 0 {
-				tmpBlock.fixupTimestamps()
-			} else {
-				pendingBlockIsEmpty = true
-			}
-			pendingBlock, tmpBlock = tmpBlock, pendingBlock
-			continue
+		// More rows may be added to tmpBlock. Swap it with pendingBlock, so more rows may be added to pendingBlock on the next iteration.
+		if len(tmpBlock.timestamps) > 0 {
+			tmpBlock.fixupTimestamps()
+		} else {
+			pendingBlockIsEmpty = true
 		}
-
-		// Write the first maxRowsPerBlock of tmpBlock.timestamps to bsw,
-		// leave the rest in pendingBlock.
-		tmpBlock.nextIdx = maxRowsPerBlock
-		pendingBlock.CopyFrom(tmpBlock)
-		pendingBlock.fixupTimestamps()
-		tmpBlock.nextIdx = 0
-		tmpBlock.timestamps = tmpBlock.timestamps[:maxRowsPerBlock]
-		tmpBlock.values = tmpBlock.values[:maxRowsPerBlock]
-		tmpBlock.fixupTimestamps()
-		bsw.WriteExternalBlock(tmpBlock, ph, &localRowsMerged)
+		pendingBlock, tmpBlock = tmpBlock, pendingBlock
 	}
 	if err := bsm.Error(); err != nil {
 		return fmt.Errorf("cannot read block to be merged: %w", err)
 	}
 	if !pendingBlockIsEmpty {
-		bsw.WriteExternalBlock(pendingBlock, ph, &localRowsMerged)
+		writePendingBlock()
 	}
 	return nil
+}
+
+// putPendingBlock returns b to the pool if it doesn't occupy too much memory.
+func putPendingBlock(b *Block) {
+	if cap(b.timestamps) > 4*maxRowsPerBlock {
+		// Do not hold big buffers in the pool, since they are rarely needed.
+		return
+	}
+	putBlock(b)
 }
 
 // mergeBlocks merges ib1 and ib2 to ob.

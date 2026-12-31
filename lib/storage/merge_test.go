@@ -1,11 +1,15 @@
 package storage
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
 	"math/rand"
+	"slices"
 	"sync/atomic"
 	"testing"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/uint64set"
 )
 
@@ -337,6 +341,238 @@ func TestMergeBlockStreamsManyStreamsManyBlocksManyRows(t *testing.T) {
 		rowsCount += rowsPerStream
 	}
 	testMergeBlockStreams(t, bsrs, blocksCount, rowsCount, minTimestamp, maxTimestamp)
+}
+
+func TestMergeBlockStreamsManyOverlappingBlocks(t *testing.T) {
+	// f spreads chunks of adjacent samples for multiple time series among partsCount parts and merges these parts.
+	//
+	// It returns the number of blocks in the merged part, which overlap with the previous block for the same time series.
+	f := func(t *testing.T, partsCount, chunkSize int, retentionDeadline int64) int {
+		t.Helper()
+
+		rng := rand.New(rand.NewSource(1))
+		const seriesCount = 3
+		const rowsPerSeries = 40 * maxRowsPerBlock
+		type row struct {
+			timestamp int64
+			value     float64
+		}
+		rowsExpected := make(map[uint64][]row)
+		rrs := make([][]rawRow, partsCount)
+		for metricID := uint64(1); metricID <= seriesCount; metricID++ {
+			timestamp := int64(1e12)
+			partIdx := 0
+			for i := range rowsPerSeries {
+				if i%chunkSize == 0 {
+					partIdx = rng.Intn(partsCount)
+				}
+				timestamp += 1 + rng.Int63n(20000)
+				value := float64(rng.Intn(1e6))
+				rrs[partIdx] = append(rrs[partIdx], rawRow{
+					TSID: TSID{
+						MetricID: metricID,
+					},
+					Timestamp:     timestamp,
+					Value:         value,
+					PrecisionBits: 64,
+				})
+				rowsExpected[metricID] = append(rowsExpected[metricID], row{
+					timestamp: timestamp,
+					value:     value,
+				})
+			}
+		}
+		var bsrs []*blockStreamReader
+		for _, rows := range rrs {
+			if len(rows) > 0 {
+				bsrs = append(bsrs, newTestBlockStreamReader(rows))
+			}
+		}
+
+		var mp inmemoryPart
+		var bsw blockStreamWriter
+		bsw.MustInitFromInmemoryPart(&mp, -5)
+		var rowsMerged, rowsDeleted atomic.Uint64
+		if err := mergeBlockStreams(&mp.ph, &bsw, bsrs, nil, nil, retentionDeadline, &rowsMerged, &rowsDeleted); err != nil {
+			t.Fatalf("unexpected error in mergeBlockStreams: %s", err)
+		}
+		if n := rowsMerged.Load() + rowsDeleted.Load(); n != seriesCount*rowsPerSeries {
+			t.Fatalf("unexpected number of merged and deleted rows; got %d; want %d", n, seriesCount*rowsPerSeries)
+		}
+		if n := mp.ph.RowsCount; n != rowsMerged.Load() {
+			t.Fatalf("unexpected number of rows in partHeader; got %d; want %d", n, rowsMerged.Load())
+		}
+
+		// Verify the merged part.
+		rows := make(map[uint64][]row)
+		overlaps := 0
+		prevMetricID := uint64(0)
+		var prevMinTimestamp, prevMaxTimestamp int64
+		var bsr blockStreamReader
+		bsr.MustInitFromInmemoryPart(&mp)
+		for bsr.NextBlock() {
+			b := &bsr.Block
+			bh := &b.bh
+			if bh.RowsCount > maxRowsPerBlock {
+				t.Fatalf("too many rows in the block; got %d; want up to %d", bh.RowsCount, maxRowsPerBlock)
+			}
+			if bh.TSID.MetricID == prevMetricID {
+				if bh.MinTimestamp < prevMinTimestamp {
+					t.Fatalf("blocks must be sorted by MinTimestamp; got %d after %d", bh.MinTimestamp, prevMinTimestamp)
+				}
+				if bh.MinTimestamp < prevMaxTimestamp {
+					overlaps++
+				}
+			}
+			prevMetricID = bh.TSID.MetricID
+			prevMinTimestamp = bh.MinTimestamp
+			prevMaxTimestamp = bh.MaxTimestamp
+			if err := b.UnmarshalData(); err != nil {
+				t.Fatalf("cannot unmarshal block: %s", err)
+			}
+			if !slices.IsSorted(b.timestamps) {
+				t.Fatalf("timestamps inside the block must be sorted")
+			}
+			values := decimal.AppendDecimalToFloat(nil, b.values, bh.Scale)
+			for i, timestamp := range b.timestamps {
+				rows[prevMetricID] = append(rows[prevMetricID], row{
+					timestamp: timestamp,
+					value:     values[i],
+				})
+			}
+		}
+		if err := bsr.Error(); err != nil {
+			t.Fatalf("unexpected error when reading the merged part: %s", err)
+		}
+		for metricID, a := range rows {
+			slices.SortFunc(a, func(x, y row) int {
+				return cmp.Compare(x.timestamp, y.timestamp)
+			})
+			// Only samples outside the retention may be missing.
+			expected := rowsExpected[metricID]
+			n := len(expected) - len(a)
+			if n < 0 || !slices.Equal(a, expected[n:]) {
+				t.Fatalf("unexpected rows for metricID=%d; got %d rows; source rows: %d", metricID, len(a), len(expected))
+			}
+			if n > 0 && expected[n-1].timestamp >= retentionDeadline {
+				t.Fatalf("missing row with timestamp=%d for metricID=%d; retentionDeadline=%d", expected[n-1].timestamp, metricID, retentionDeadline)
+			}
+		}
+		return overlaps
+	}
+
+	for _, partsCount := range []int{1, 2, 3, 5, 15} {
+		for _, chunkSize := range []int{1, 100, 5000, 20000} {
+			t.Run(fmt.Sprintf("parts=%d/chunkSize=%d", partsCount, chunkSize), func(t *testing.T) {
+				if n := f(t, partsCount, chunkSize, 0); n != 0 {
+					t.Fatalf("unexpected number of overlapping blocks in the merged part: %d", n)
+				}
+			})
+		}
+	}
+
+	t.Run("retention", func(t *testing.T) {
+		// Drop samples in the middle of overlapping blocks. All the samples have timestamps bigger than 1e12.
+		if n := f(t, 5, 100, 1e12+10000*10*maxRowsPerBlock); n != 0 {
+			t.Fatalf("unexpected number of overlapping blocks in the merged part: %d", n)
+		}
+	})
+
+	t.Run("too-many-overlapping-blocks", func(t *testing.T) {
+		// It is OK if some blocks overlap in the merged part, since the number of rows in memory is limited.
+		// The merged part must contain all the rows in this case. This is verified inside f.
+		f(t, 2*maxPendingRowsDuringMerge/maxRowsPerBlock, 1, 0)
+	})
+}
+
+func TestMergeBlockStreamsOversizedBlocks(t *testing.T) {
+	// Verify that blocks with more than maxRowsPerBlock rows are merged properly. Such blocks are valid according to blockHeader.validate.
+	const rowsCount = 2 * maxRowsPerBlock
+
+	newBlockStreamReader := func(metricID uint64, minTimestamp, step int64) *blockStreamReader {
+		var timestamps, values []int64
+		for i := range int64(rowsCount) {
+			timestamps = append(timestamps, minTimestamp+i*step)
+			values = append(values, i)
+		}
+		var b Block
+		b.Init(&TSID{
+			MetricID: metricID,
+		}, timestamps, values, 0, 64)
+		var mp inmemoryPart
+		var bsw blockStreamWriter
+		bsw.MustInitFromInmemoryPart(&mp, -5)
+		rowsMerged := uint64(0)
+		mp.ph.Reset()
+		bsw.WriteExternalBlock(&b, &mp.ph, &rowsMerged)
+		bsw.MustClose()
+		var bsr blockStreamReader
+		bsr.MustInitFromInmemoryPart(&mp)
+		return &bsr
+	}
+
+	f := func(bsrs []*blockStreamReader, blockSizesExpected []int) {
+		t.Helper()
+
+		rowsExpected := len(bsrs) * rowsCount
+		var mp inmemoryPart
+		var bsw blockStreamWriter
+		bsw.MustInitFromInmemoryPart(&mp, -5)
+		var rowsMerged, rowsDeleted atomic.Uint64
+		if err := mergeBlockStreams(&mp.ph, &bsw, bsrs, nil, nil, 0, &rowsMerged, &rowsDeleted); err != nil {
+			t.Fatalf("unexpected error in mergeBlockStreams: %s", err)
+		}
+		if n := rowsMerged.Load(); n != uint64(rowsExpected) {
+			t.Fatalf("unexpected number of merged rows; got %d; want %d", n, rowsExpected)
+		}
+		var blockSizes []int
+		var prevTSID TSID
+		prevMaxTimestamp := int64(0)
+		var bsr blockStreamReader
+		bsr.MustInitFromInmemoryPart(&mp)
+		for bsr.NextBlock() {
+			bh := &bsr.Block.bh
+			if bh.TSID == prevTSID && bh.MinTimestamp < prevMaxTimestamp {
+				t.Fatalf("unexpected overlapping block; minTimestamp=%d, prevMaxTimestamp=%d", bh.MinTimestamp, prevMaxTimestamp)
+			}
+			prevTSID = bh.TSID
+			prevMaxTimestamp = bh.MaxTimestamp
+			if err := bsr.Block.UnmarshalData(); err != nil {
+				t.Fatalf("cannot unmarshal block: %s", err)
+			}
+			blockSizes = append(blockSizes, len(bsr.Block.timestamps))
+		}
+		if err := bsr.Error(); err != nil {
+			t.Fatalf("unexpected error when reading the merged part: %s", err)
+		}
+		if !slices.Equal(blockSizes, blockSizesExpected) {
+			t.Fatalf("unexpected block sizes; got %d; want %d", blockSizes, blockSizesExpected)
+		}
+	}
+
+	// A single block. It must be copied as is.
+	f([]*blockStreamReader{
+		newBlockStreamReader(1, 1000, 10),
+	}, []int{rowsCount})
+
+	// Blocks for distinct time series. They must be copied as is.
+	f([]*blockStreamReader{
+		newBlockStreamReader(1, 1000, 10),
+		newBlockStreamReader(2, 1000, 10),
+	}, []int{rowsCount, rowsCount})
+
+	// Blocks for the same time series, which do not overlap. They must be copied as is.
+	f([]*blockStreamReader{
+		newBlockStreamReader(1, 1000, 10),
+		newBlockStreamReader(1, 1000+rowsCount*10, 10),
+	}, []int{rowsCount, rowsCount})
+
+	// Overlapping blocks for the same time series. They must be sorted and split into blocks of the regular size.
+	f([]*blockStreamReader{
+		newBlockStreamReader(1, 1000, 10),
+		newBlockStreamReader(1, 1001, 10),
+		newBlockStreamReader(1, 1002, 10),
+	}, []int{maxRowsPerBlock, maxRowsPerBlock, maxRowsPerBlock, maxRowsPerBlock, maxRowsPerBlock, maxRowsPerBlock})
 }
 
 func TestMergeForciblyStop(t *testing.T) {
