@@ -642,7 +642,7 @@ func (sc *ScrapeConfig) consulServiceFilter(global *GlobalConfig) func(string) b
 	}
 	rc := &sc.RelabelConfigs[0]
 	if rc.TargetLabel != label || len(rc.SourceLabels) != 1 || rc.SourceLabels[0] != "__meta_consul_service" ||
-		(rc.Action != "" && rc.Action != "replace") || rc.If != nil || rc.Separator != nil || rc.Regex != nil ||
+		(rc.Action != "" && strings.ToLower(rc.Action) != "replace") || rc.If != nil || rc.Separator != nil || rc.Regex != nil ||
 		rc.Modulus != 0 || rc.Replacement != nil || rc.Match != "" || rc.Labels != nil {
 		return nil
 	}

@@ -103,6 +103,9 @@ func TestConsulShardedWatches(t *testing.T) {
 		if len(got) == 0 || !maps.Equal(got, baseline) {
 			t.Fatalf("member %d targets %v, baseline %v", id, got, baseline)
 		}
+		if upper := discover(id, "action: REPLACE", true); !maps.Equal(upper, baseline) {
+			t.Fatalf("member %d targets with REPLACE %v, baseline %v", id, upper, baseline)
+		}
 		for name, n := range got {
 			union[name] += n
 		}

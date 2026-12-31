@@ -965,9 +965,13 @@ scrape_configs:
         target_label: service
 ```
 
-Each member still watches the service catalog. The optimization requires a single shard label and a single relabeling rule that
-copies the Consul service name directly to that label, with no global relabeling rules or external labels.
-Other configurations retain full discovery. The replication factor still determines how many members scrape each target.
+Each member still watches the service catalog. To reduce health watches, set `-promscrape.cluster.membersCount` above one
+and `-promscrape.cluster.replicationFactor` below the member count. The replication factor still determines how many members scrape each target.
+
+Use a single shard label other than `job`, `instance` or a name starting with `__`.
+The only relabeling rule must copy the Consul service name directly to that label, as in the example above.
+The optional `action` may be `replace`. Leave out other options such as `regex`, `separator` and `replacement`, even when using their default values.
+Global relabeling rules, external labels and other configurations retain full discovery.
 
 By default, each scrape target is scraped only by a single `vmagent` instance in the cluster. If there is a need for replicating scrape targets among multiple `vmagent` instances,
 then `-promscrape.cluster.replicationFactor` command-line flag must be set to the desired number of replicas. For example, the following commands
