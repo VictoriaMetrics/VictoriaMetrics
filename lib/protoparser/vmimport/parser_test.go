@@ -40,6 +40,9 @@ func TestRowsUnmarshalFailure(t *testing.T) {
 	f(`{"metric":{},"values":[1,2],"timestamps":[3,4]}`)
 	f(`{"metric":null,"values":[1,2],"timestamps":[3,4]}`)
 	f(`{"values":[1,2],"timestamps":[3,4]}`)
+	f(`{"metric":{"__name__":"http_requests_total","status":200},"values":[1],"timestamps":[2]}`)
+	f(`{"metric":{"foo":true},"values":[1],"timestamps":[2]}`)
+	f(`{"metric":{"foo":null},"values":[1],"timestamps":[2]}`)
 
 	// Invalid values
 	f(`{"metric":{"foo":"bar"},"values":1,"timestamps":[3,4]}`)
