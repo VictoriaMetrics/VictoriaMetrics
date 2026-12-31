@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/) and [vmsingle](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/): log added, removed and total scrape targets per Consul server for `consul_sd_configs`. See [this issue](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/4903).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

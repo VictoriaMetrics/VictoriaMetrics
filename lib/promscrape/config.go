@@ -859,6 +859,20 @@ func (cfg *Config) getYandexCloudSDScrapeWork(prev []*ScrapeWork) []*ScrapeWork 
 	return cfg.getScrapeWorkGeneric(visitConfigs, "yandexcloud_sd_config", prev)
 }
 
+func consulServerForLog(server string) string {
+	if server == "" {
+		return "localhost:8500"
+	}
+	if !strings.Contains(server, "://") {
+		server = "http://" + server
+	}
+	u, err := url.Parse(server)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "<invalid>"
+	}
+	return u.Host
+}
+
 type targetLabelsGetter interface {
 	GetLabels(baseDir string) ([]*promutil.Labels, error)
 }
@@ -883,7 +897,14 @@ func (cfg *Config) getScrapeWorkGeneric(visitConfigs func(sc *ScrapeConfig, visi
 				return
 			}
 			hasSuccess = true
+			n := len(dst)
 			dst = appendScrapeWorkForTargetLabels(dst, sc.swc, targetLabels, discoveryType)
+			if sdc, ok := sdc.(*consul.SDConfig); ok {
+				server := consulServerForLog(sdc.Server)
+				for _, sw := range dst[n:] {
+					sw.consulServer = server
+				}
+			}
 		})
 		if hasConfigs && !hasSuccess {
 			dst = sc.appendPrevTargets(dst[:dstLen], swsPrevByJob, discoveryType)
