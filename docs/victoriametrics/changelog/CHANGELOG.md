@@ -26,7 +26,7 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
-* FEATURE: vmselect: support counting unique series matching selectors and a time range at `/api/v1/series/count`. See [issue #3062](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/3062).
+* FEATURE: vmsingle and cluster vmselect: support counting unique series matching selectors and a time range at `/api/v1/series/count`. See [issue #3062](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/3062).
 
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 

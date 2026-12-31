@@ -25,7 +25,8 @@ func (a *seriesCountAPI) SeriesCount(context.Context, *querytracer.Tracer, uint3
 
 func (a *seriesCountAPI) SearchMetricNames(_ context.Context, _ *querytracer.Tracer, sq *storage.SearchQuery) ([]string, error) {
 	a.searches = append(a.searches, sq)
-	return []string{"a", "b"}, a.err
+	names := []string{"a", "b"}
+	return names[:min(len(names), sq.MaxMetrics)], a.err
 }
 
 func TestSeriesCountHandler(t *testing.T) {
@@ -52,7 +53,7 @@ func TestSeriesCountHandler(t *testing.T) {
 			t.Fatalf("got %d searches; want 1", len(api.searches))
 		}
 		sq := api.searches[0]
-		if len(sq.TagFilterss) != groups || sq.MaxMetrics != *maxSeriesLimit {
+		if len(sq.TagFilterss) != groups || (*maxSeriesLimit > 0 && sq.MaxMetrics != *maxSeriesLimit+1) {
 			t.Fatalf("unexpected search: %+v", sq)
 		}
 	}
@@ -69,10 +70,26 @@ func TestSeriesCountHandler(t *testing.T) {
 		}
 	}
 	f("extra_filters=up", SeriesCountResponse(2), 1)
+	f("extra_filters[]=up&start=1700000000&end=1700000010", SeriesCountResponse(2), 1)
+	if api.searches[0].MinTimestamp != sq.MinTimestamp || api.searches[0].MaxTimestamp != sq.MaxTimestamp {
+		t.Fatalf("unexpected extra_filters[] range: %s", api.searches[0])
+	}
 	f("match[]=up&start=bad", "", 0)
 	f("end=1700000010", SeriesCountResponse(42), 0)
 	f("start=bad", SeriesCountResponse(42), 0)
 	f("match[]=%7B", "", 0)
+	oldLimit := *maxSeriesLimit
+	defer func() { *maxSeriesLimit = oldLimit }()
+	*maxSeriesLimit = 3
+	f("match[]=up&limit=1", SeriesCountResponse(2), 1)
+	*maxSeriesLimit = 2
+	f("match[]=up", SeriesCountResponse(2), 1)
+	*maxSeriesLimit = 1
+	f("match[]=up", "", 1)
+
+	*maxSeriesLimit = 0
+	f("match[]=up", SeriesCountResponse(2), 1)
+	*maxSeriesLimit = oldLimit
 	api.err = errors.New("too many series")
 	f("match[]=up", "", 1)
 }

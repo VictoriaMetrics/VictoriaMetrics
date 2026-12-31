@@ -57,7 +57,8 @@ var (
 	maxTSDBStatusSeries = flag.Int("search.maxTSDBStatusSeries", 10e6, "The maximum number of unique time series the storage can process when applying filters to a request to the /api/v1/status/tsdb API. "+
 		"In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage")
 	maxSeriesLimit = flag.Int("search.maxSeries", 30e3, "The maximum number of unique time series the storage can return for /api/v1/series and filtered /api/v1/series/count requests. "+
-		"In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage")
+		"In cluster version the limit applies to each vmstorage node separately. "+
+		"Filtered /api/v1/series/count requests also fail if the combined result exceeds this limit. This option allows limiting memory usage")
 	maxDeleteSeries = flag.Int("search.maxDeleteSeries", 1e6, "The maximum number of unique time series the storage can delete for a request to the /api/v1/admin/tsdb/delete_series API. "+
 		"In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage")
 	maxTSDBStatusTopNSeries = flag.Int("search.maxTSDBStatusTopNSeries", 1000, "The maximum value of 'topN' argument that can be passed to /api/v1/status/tsdb API. This option allows limiting memory usage. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#tsdb-stats")
@@ -795,10 +796,19 @@ func countMatchingSeries(r *http.Request, startTime time.Time, cp *commonParams)
 	}
 	ctx, cancel := searchutil.GetContextForLabelsAPI(r, startTime)
 	defer cancel()
-	sq := storage.NewSearchQuery(cp.start, cp.end, cp.filterss, *maxSeriesLimit)
+	limit := *maxSeriesLimit
+	sq := storage.NewSearchQuery(cp.start, cp.end, cp.filterss, limit)
+	// Request one extra name so that a capped response still distinguishes
+	// an exact count at the limit from an overflow. MaxMetrics is sent as uint32.
+	if limit > 0 && limit < math.MaxInt && uint64(limit) < math.MaxUint32 {
+		sq.MaxMetrics++
+	}
 	metricNames, err := netstorage.SearchMetricNames(ctx, nil, sq)
 	if err != nil {
 		return 0, fmt.Errorf("cannot fetch time series for %q: %w", sq, err)
+	}
+	if limit > 0 && len(metricNames) > limit {
+		return 0, fmt.Errorf("matching series count exceeds -search.maxSeries=%d; narrow the filters or time range", limit)
 	}
 	return uint64(len(metricNames)), nil
 }
