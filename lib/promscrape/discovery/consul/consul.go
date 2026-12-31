@@ -38,8 +38,15 @@ type SDConfig struct {
 	// list of supported filters https://developer.hashicorp.com/consul/api-docs/catalog#filtering-1
 	Filter string `yaml:"filter,omitempty"`
 
+	serviceFilter func(string) bool
+
 	// RefreshInterval time.Duration `yaml:"refresh_interval"`
 	// refresh_interval is obtained from `-promscrape.consulSDCheckInterval` command-line option.
+}
+
+// SetServiceFilter restricts catalog watches for this config. Call before GetLabels.
+func (sdc *SDConfig) SetServiceFilter(filter func(string) bool) {
+	sdc.serviceFilter = filter
 }
 
 // GetLabels returns Consul labels according to sdc.

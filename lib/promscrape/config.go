@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -581,6 +582,12 @@ func (cfg *Config) parseData(data []byte, path string) error {
 			continue
 		}
 		sc.swc = swc
+		if len(sc.ConsulSDConfigs) > 0 {
+			filter := sc.consulServiceFilter(&cfg.Global)
+			for i := range sc.ConsulSDConfigs {
+				sc.ConsulSDConfigs[i].SetServiceFilter(filter)
+			}
+		}
 		validScrapeConfigs = append(validScrapeConfigs, sc)
 	}
 	tailScrapeConfigs := cfg.ScrapeConfigs[len(validScrapeConfigs):]
@@ -617,6 +624,39 @@ func (cfg *Config) getAzureSDScrapeWork(prev []*ScrapeWork) []*ScrapeWork {
 		}
 	}
 	return cfg.getScrapeWorkGeneric(visitConfigs, "azure_sd_config", prev)
+}
+
+var consulShardLabelRE = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
+func (sc *ScrapeConfig) consulServiceFilter(global *GlobalConfig) func(string) bool {
+	// Non-local targets must still be discovered when dropped targets are recorded.
+	if !*dropOriginalLabels || *clusterMembersCount <= 1 || *clusterReplicationFactor >= *clusterMembersCount || len(clusterShardByLabelsSorted) != 1 {
+		return nil
+	}
+	if len(global.RelabelConfigs) != 0 || global.ExternalLabels.Len() != 0 || len(sc.RelabelConfigs) != 1 {
+		return nil
+	}
+	label := clusterShardByLabelsSorted[0]
+	if !consulShardLabelRE.MatchString(label) || strings.HasPrefix(label, "__") || label == "job" || label == "instance" {
+		return nil
+	}
+	rc := &sc.RelabelConfigs[0]
+	if rc.TargetLabel != label || len(rc.SourceLabels) != 1 || rc.SourceLabels[0] != "__meta_consul_service" ||
+		(rc.Action != "" && strings.ToLower(rc.Action) != "replace") || rc.If != nil || rc.Separator != nil || rc.Regex != nil ||
+		rc.Modulus != 0 || rc.Replacement != nil || rc.Match != "" || rc.Labels != nil {
+		return nil
+	}
+	// Consul uses the catalog key for __meta_consul_service. Tags and metadata
+	// have distinct prefixes, so the default replace copies this exact value.
+	return func(name string) bool {
+		if name == "" {
+			// Relabeling removes empty labels, so sharding may use all labels.
+			return true
+		}
+		labels := promutil.NewLabels(1)
+		labels.Add(label, name)
+		return slices.Contains(scrapeWorkMemberNums(labels), clusterMemberID)
+	}
 }
 
 // getConsulSDScrapeWork returns `consul_sd_configs` ScrapeWork from cfg.
@@ -1235,6 +1275,14 @@ func getClusterMemberNumsForScrapeWork(key string, membersCount, replicasCount i
 
 var scrapeWorkKeyBufPool bytesutil.ByteBufferPool
 
+func scrapeWorkMemberNums(labels *promutil.Labels) []int {
+	bb := scrapeWorkKeyBufPool.Get()
+	bb.B = appendScrapeWorkKey(bb.B[:0], labels)
+	memberNums := getClusterMemberNumsForScrapeWork(bytesutil.ToUnsafeString(bb.B), *clusterMembersCount, *clusterReplicationFactor)
+	scrapeWorkKeyBufPool.Put(bb)
+	return memberNums
+}
+
 func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabels *promutil.Labels) (*ScrapeWork, error) {
 	labels := promutil.GetLabels()
 	defer promutil.PutLabels(labels)
@@ -1261,10 +1309,7 @@ func (swc *scrapeWorkConfig) getScrapeWork(target string, extraLabels, metaLabel
 	// go to the same vmagent shard.
 	// See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/1687#issuecomment-940629495
 	if *clusterMembersCount > 1 {
-		bb := scrapeWorkKeyBufPool.Get()
-		bb.B = appendScrapeWorkKey(bb.B[:0], labels)
-		memberNums := getClusterMemberNumsForScrapeWork(bytesutil.ToUnsafeString(bb.B), *clusterMembersCount, *clusterReplicationFactor)
-		scrapeWorkKeyBufPool.Put(bb)
+		memberNums := scrapeWorkMemberNums(labels)
 		if !slices.Contains(memberNums, clusterMemberID) {
 			droppedTargetsMap.Register(originalLabels, swc.relabelConfigs, targetDropReasonSharding, memberNums)
 			return nil, nil

@@ -29,6 +29,7 @@ type consulWatcher struct {
 	serviceNamesQueryArgs string
 	serviceNodesQueryArgs string
 	watchServices         []string
+	serviceFilter         func(string) bool
 	watchTags             []string
 
 	// servicesLock protects services
@@ -81,6 +82,7 @@ func newConsulWatcher(client *discoveryutil.Client, sdc *SDConfig, datacenter, n
 		serviceNamesQueryArgs: serviceNamesQueryArgs,
 		serviceNodesQueryArgs: serviceNodesQueryArgs,
 		watchServices:         sdc.Services,
+		serviceFilter:         sdc.serviceFilter,
 		watchTags:             sdc.Tags,
 		services:              make(map[string]*serviceWatcher),
 		stoppedCh:             make(chan struct{}),
@@ -241,6 +243,9 @@ func (cw *consulWatcher) getBlockingServiceNames(index int64) ([]string, int64, 
 			continue
 		}
 		if !shouldCollectServiceByTags(cw.watchTags, tags) {
+			continue
+		}
+		if cw.serviceFilter != nil && !cw.serviceFilter(serviceName) {
 			continue
 		}
 		serviceNames = append(serviceNames, serviceName)
