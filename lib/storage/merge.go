@@ -73,9 +73,17 @@ func mergeBlockStreamsInternal(ph *partHeader, bsw *blockStreamWriter, bsm *bloc
 	}
 	defer updateStats()
 
+	// hasExtraRows returns true if pendingBlock contains more unmarshaled rows than it is allowed to write into a single block.
+	//
+	// Marshaled blocks are ignored, since they are written as is if they do not overlap with other blocks.
+	// Note that such blocks may contain more than maxRowsPerBlock rows - see blockHeader.validate.
+	hasExtraRows := func() bool {
+		return len(pendingBlock.values)-pendingBlock.nextIdx > maxRowsPerBlock
+	}
+
 	// writeFirstRows writes the first maxRowsPerBlock rows from pendingBlock to bsw and removes them from pendingBlock.
 	//
-	// pendingBlock must contain more than maxRowsPerBlock rows.
+	// It must be called only if hasExtraRows returns true.
 	writeFirstRows := func() {
 		n := pendingBlock.nextIdx + maxRowsPerBlock
 		dstBlock.Reset()
@@ -91,7 +99,7 @@ func mergeBlockStreamsInternal(ph *partHeader, bsw *blockStreamWriter, bsm *bloc
 
 	// writePendingBlock writes all the rows from pendingBlock to bsw.
 	writePendingBlock := func() {
-		for pendingBlock.rowsCount() > maxRowsPerBlock {
+		for hasExtraRows() {
 			writeFirstRows()
 		}
 		bsw.WriteExternalBlock(pendingBlock, ph, &localRowsMerged)
@@ -147,7 +155,7 @@ func mergeBlockStreamsInternal(ph *partHeader, bsw *blockStreamWriter, bsm *bloc
 		//
 		// Rows with bigger timestamps must stay in memory. Otherwise the destination part would contain blocks with overlapping time ranges
 		// when more than two source blocks overlap. This worsens the compression ratio, since such blocks have irregular intervals between samples.
-		for pendingBlock.rowsCount() > maxRowsPerBlock {
+		for hasExtraRows() {
 			maxTimestamp := pendingBlock.timestamps[pendingBlock.nextIdx+maxRowsPerBlock-1]
 			if maxTimestamp > b.bh.MinTimestamp && pendingBlock.rowsCount() <= maxPendingRowsDuringMerge {
 				break
