@@ -4,8 +4,10 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
+	"os"
 	"runtime"
 	"slices"
 	"strconv"
@@ -352,9 +354,23 @@ var bbPool bytesutil.ByteBufferPool
 
 // ExportHandler exports data in raw format from /api/v1/export.
 func ExportHandler(startTime time.Time, w http.ResponseWriter, r *http.Request) error {
+	return handleExport(startTime, w, r, os.Stdout)
+}
+
+func handleExport(startTime time.Time, w http.ResponseWriter, r *http.Request, traceOutput io.Writer) error {
 	defer exportDuration.UpdateDuration(startTime)
 
+	// Keep stdout spans separate from storage and response traces, which can include request data.
+	trace := querytracer.New(r.FormValue("trace") == "1", "/api/v1/export")
+	if trace.Enabled() {
+		defer func() {
+			trace.Done()
+			fmt.Fprintln(traceOutput, trace.ToJSON())
+		}()
+	}
+	parse := trace.NewChild("parse export parameters")
 	cp, err := getExportParams(r, startTime)
+	parse.Done()
 	if err != nil {
 		return err
 	}
@@ -364,7 +380,7 @@ func ExportHandler(startTime time.Time, w http.ResponseWriter, r *http.Request) 
 	format := r.FormValue("format")
 	maxRowsPerLine := int(fastfloat.ParseInt64BestEffort(r.FormValue("max_rows_per_line")))
 	reduceMemUsage := httputil.GetBool(r, "reduce_mem_usage")
-	if err := exportHandler(ctx, nil, w, cp, format, maxRowsPerLine, reduceMemUsage); err != nil {
+	if err := exportHandler(ctx, nil, trace, w, cp, format, maxRowsPerLine, reduceMemUsage); err != nil {
 		return fmt.Errorf("error when exporting data on the time range (start=%d, end=%d): %w", cp.start, cp.end, err)
 	}
 	return nil
@@ -372,7 +388,7 @@ func ExportHandler(startTime time.Time, w http.ResponseWriter, r *http.Request) 
 
 var exportDuration = metrics.NewSummary(`vm_request_duration_seconds{path="/api/v1/export"}`)
 
-func exportHandler(ctx context.Context, qt *querytracer.Tracer, w http.ResponseWriter, cp *commonParams, format string, maxRowsPerLine int, reduceMemUsage bool) error {
+func exportHandler(ctx context.Context, qt, trace *querytracer.Tracer, w http.ResponseWriter, cp *commonParams, format string, maxRowsPerLine int, reduceMemUsage bool) error {
 	bw := bufferedwriter.Get(w)
 	defer bufferedwriter.Put(bw)
 	sw := newScalableWriter(bw)
@@ -451,10 +467,12 @@ func exportHandler(ctx context.Context, qt *querytracer.Tracer, w http.ResponseW
 	sq := storage.NewSearchQuery(cp.start, cp.end, cp.filterss, *maxExportSeries)
 	w.Header().Set("Content-Type", contentType)
 
+	export := trace.NewChild("query and export series")
 	doneCh := make(chan error, 1)
 	if !reduceMemUsage {
 		rss, err := netstorage.ProcessSearchQuery(ctx, qt, sq)
 		if err != nil {
+			export.Done()
 			return fmt.Errorf("cannot fetch data for %q: %w", sq, err)
 		}
 		qtChild := qt.NewChild("background export format=%s", format)
@@ -508,7 +526,9 @@ func exportHandler(ctx context.Context, qt *querytracer.Tracer, w http.ResponseW
 		}()
 	}
 	err := <-doneCh
+	export.Done()
 	if err == nil {
+		defer trace.NewChild("finish response stream").Done()
 		err = sw.flush()
 	}
 	if err == nil {
@@ -879,7 +899,7 @@ func QueryHandler(qt *querytracer.Tracer, startTime time.Time, w http.ResponseWr
 		ctx, cancel := searchutil.GetContextForExport(r, startTime)
 		defer cancel()
 
-		if err := exportHandler(ctx, qt, w, cp, "promapi", 0, false); err != nil {
+		if err := exportHandler(ctx, qt, nil, w, cp, "promapi", 0, false); err != nil {
 			return fmt.Errorf("error when exporting data for query=%q on the time range (start=%d, end=%d): %w", childQuery, start, end, err)
 		}
 		return nil

@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* FEATURE: vmsingle and cluster vmselect: write a JSON timing trace to stdout for [`/api/v1/export`](https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#how-to-export-data-in-json-line-format) requests with `trace=1`. Set `-denyQueryTracing` to disable tracing. See [issue #5622](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5622).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
