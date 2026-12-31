@@ -58,6 +58,9 @@ var (
 //
 // It must be immutable during its lifetime, since it is read from concurrently running goroutines.
 type ScrapeWork struct {
+	// Discovery metadata for logging only. Excluded from key().
+	consulServer string
+
 	// Full URL (including query args) for the scrape.
 	ScrapeURL string
 

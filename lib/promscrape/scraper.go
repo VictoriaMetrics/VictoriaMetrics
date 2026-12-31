@@ -369,9 +369,28 @@ func (sg *scraperGroup) stop() {
 	sg.wg.Wait()
 }
 
+type consulTargetCounts struct {
+	added   int
+	removed int
+	total   int
+}
+
 func (sg *scraperGroup) update(sws []*ScrapeWork) {
 	sg.mLock.Lock()
 	defer sg.mLock.Unlock()
+
+	var byServer map[string]*consulTargetCounts
+	if sg.name == "consul_sd_configs" {
+		byServer = make(map[string]*consulTargetCounts)
+	}
+	countsFor := func(server string) *consulTargetCounts {
+		c := byServer[server]
+		if c == nil {
+			c = &consulTargetCounts{}
+			byServer[server] = c
+		}
+		return c
+	}
 
 	additionsCount := 0
 	deletionsCount := 0
@@ -392,8 +411,18 @@ func (sg *scraperGroup) update(sws []*ScrapeWork) {
 			continue
 		}
 		swsMap[key] = sw.OriginalLabels
-		if sg.m[key] != nil {
+		if sc := sg.m[key]; sc != nil {
 			// The scraper for the given key already exists.
+			if byServer != nil {
+				c := countsFor(sw.consulServer)
+				c.total++
+				if sc.consulServer != sw.consulServer {
+					// Ownership changed without restarting the scraper.
+					countsFor(sc.consulServer).removed++
+					c.added++
+					sc.consulServer = sw.consulServer
+				}
+			}
 			continue
 		}
 		swsToStart = append(swsToStart, sw)
@@ -408,6 +437,9 @@ func (sg *scraperGroup) update(sws []*ScrapeWork) {
 			stoppedChs = append(stoppedChs, sc.stoppedCh)
 			delete(sg.m, key)
 			deletionsCount++
+			if byServer != nil {
+				countsFor(sc.consulServer).removed++
+			}
 		}
 	}
 	// Wait until all the deleted scrapers are stopped before starting new scrapers.
@@ -437,16 +469,33 @@ func (sg *scraperGroup) update(sws []*ScrapeWork) {
 		key := sw.key()
 		sg.m[key] = sc
 		additionsCount++
+		if byServer != nil {
+			sc.consulServer = sw.consulServer
+			c := countsFor(sc.consulServer)
+			c.added++
+			c.total++
+		}
 	}
 
 	if additionsCount > 0 || deletionsCount > 0 {
 		sg.changesCount.Add(additionsCount + deletionsCount)
-		logger.Infof("%s: added targets: %d, removed targets: %d; total targets: %d", sg.name, additionsCount, deletionsCount, len(sg.m))
+		if byServer == nil {
+			logger.Infof("%s: added targets: %d, removed targets: %d; total targets: %d", sg.name, additionsCount, deletionsCount, len(sg.m))
+		}
+	}
+	for server, c := range byServer {
+		if c.added > 0 || c.removed > 0 {
+			logger.Infof("%s: server: %s, added targets: %d, removed targets: %d; total targets: %d", sg.name, server, c.added, c.removed, c.total)
+		}
 	}
 }
 
 type scraper struct {
 	sw scrapeWork
+
+	// Protected by scraperGroup.mLock. Ownership can change while the scraper
+	// continues running with its original ScrapeWork.
+	consulServer string
 
 	ctx    context.Context
 	cancel context.CancelFunc
