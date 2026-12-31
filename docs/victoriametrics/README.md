@@ -528,7 +528,7 @@ Additionally, VictoriaMetrics provides the following handlers:
   For example, `/api/v1/series/count?match[]=up&match[]=process_cpu_seconds_total` counts both metrics.
   The optional `start` and `end` parameters apply only with a selector or an extra filter (`extra_label`, `extra_filters`, or the deprecated `extra_filters[]`).
   Filtered counts use the same time range defaults and day granularity as `/api/v1/series`.
-  The request returns an error if the number of matching series exceeds `-search.maxSeries`.
+  When `-search.maxSeries` is positive, filtered requests return an error if the number of matching series exceeds this limit.
   The `limit` parameter doesn't truncate the count.
 
   For unfiltered requests:

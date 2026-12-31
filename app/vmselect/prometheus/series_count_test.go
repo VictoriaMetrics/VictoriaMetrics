@@ -3,6 +3,7 @@ package prometheus
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -30,6 +31,9 @@ func (a *seriesCountAPI) SearchMetricNames(_ context.Context, _ *querytracer.Tra
 }
 
 func TestSeriesCountHandler(t *testing.T) {
+	oldLimit := *maxSeriesLimit
+	defer func() { *maxSeriesLimit = oldLimit }()
+	*maxSeriesLimit = 3
 	old := vmstorage.VMSelectAPI
 	defer func() { vmstorage.VMSelectAPI = old }()
 	api := &seriesCountAPI{}
@@ -53,7 +57,7 @@ func TestSeriesCountHandler(t *testing.T) {
 			t.Fatalf("got %d searches; want 1", len(api.searches))
 		}
 		sq := api.searches[0]
-		if len(sq.TagFilterss) != groups || (*maxSeriesLimit > 0 && sq.MaxMetrics != *maxSeriesLimit+1) {
+		if len(sq.TagFilterss) != groups {
 			t.Fatalf("unexpected search: %+v", sq)
 		}
 	}
@@ -78,17 +82,31 @@ func TestSeriesCountHandler(t *testing.T) {
 	f("end=1700000010", SeriesCountResponse(42), 0)
 	f("start=bad", SeriesCountResponse(42), 0)
 	f("match[]=%7B", "", 0)
-	oldLimit := *maxSeriesLimit
-	defer func() { *maxSeriesLimit = oldLimit }()
-	*maxSeriesLimit = 3
-	f("match[]=up&limit=1", SeriesCountResponse(2), 1)
-	*maxSeriesLimit = 2
-	f("match[]=up", SeriesCountResponse(2), 1)
-	*maxSeriesLimit = 1
-	f("match[]=up", "", 1)
+	checkLimit := func(limit, wantMaxMetrics int, want string) {
+		t.Helper()
+		*maxSeriesLimit = limit
+		f("match[]=up&limit=1", want, 1)
+		if got := api.searches[0].MaxMetrics; got != wantMaxMetrics {
+			t.Fatalf("-search.maxSeries=%d: got MaxMetrics=%d; want %d", limit, got, wantMaxMetrics)
+		}
+	}
+	checkLimit(3, 4, SeriesCountResponse(2))
+	checkLimit(2, 3, SeriesCountResponse(2))
+	checkLimit(1, 2, "")
 
-	*maxSeriesLimit = 0
-	f("match[]=up", SeriesCountResponse(2), 1)
+	// The extra metric must fit both a native int and the uint32 wire field.
+	upper := int(min(int64(math.MaxInt), int64(math.MaxUint32)))
+	checkLimit(upper-1, upper, SeriesCountResponse(2))
+	checkLimit(upper, upper, SeriesCountResponse(2))
+	if upper < math.MaxInt {
+		checkLimit(upper+1, upper+1, SeriesCountResponse(2))
+		checkLimit(math.MaxInt, math.MaxInt, SeriesCountResponse(2))
+	}
+
+	for _, limit := range []int{0, -1} {
+		*maxSeriesLimit = limit
+		f("match[]=up", SeriesCountResponse(2), 1)
+	}
 	*maxSeriesLimit = oldLimit
 	api.err = errors.New("too many series")
 	f("match[]=up", "", 1)

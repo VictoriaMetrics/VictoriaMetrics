@@ -58,7 +58,7 @@ var (
 		"In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage")
 	maxSeriesLimit = flag.Int("search.maxSeries", 30e3, "The maximum number of unique time series the storage can return for /api/v1/series and filtered /api/v1/series/count requests. "+
 		"In cluster version the limit applies to each vmstorage node separately. "+
-		"Filtered /api/v1/series/count requests also fail if the combined result exceeds this limit. This option allows limiting memory usage")
+		"When the limit is positive, filtered /api/v1/series/count requests also fail if the combined result exceeds it. This option allows limiting memory usage")
 	maxDeleteSeries = flag.Int("search.maxDeleteSeries", 1e6, "The maximum number of unique time series the storage can delete for a request to the /api/v1/admin/tsdb/delete_series API. "+
 		"In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage")
 	maxTSDBStatusTopNSeries = flag.Int("search.maxTSDBStatusTopNSeries", 1000, "The maximum value of 'topN' argument that can be passed to /api/v1/status/tsdb API. This option allows limiting memory usage. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#tsdb-stats")
