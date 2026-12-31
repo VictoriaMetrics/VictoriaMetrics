@@ -205,7 +205,7 @@ func (tu *tagsUnmarshaler) unmarshalTags(o *fastjson.Object) error {
 		tag := tu.addTag()
 		tag.Key = tu.addBytes(key)
 		sb, err := v.StringBytes()
-		if err != nil && tu.err != nil {
+		if err != nil && tu.err == nil {
 			tu.err = fmt.Errorf("cannot parse value for tag %q: %w", tag.Key, err)
 		}
 		tag.Value = tu.addBytes(sb)
