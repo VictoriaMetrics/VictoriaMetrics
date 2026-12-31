@@ -523,7 +523,14 @@ provides approximate number of series, it is not recommended to rely on it in te
 Additionally, VictoriaMetrics provides the following handlers:
 
 * `/vmui` - Basic Web UI. See [these docs](#vmui).
-* `/api/v1/series/count` - returns the total number of time series in the database. Some notes:
+* `/api/v1/series/count` - returns the total number of time series in the database by default.
+  Pass `match[]` or `match` {{% available_from "#" %}} to count unique series matching any of the supplied selectors.
+  For example, `/api/v1/series/count?match[]=up&match[]=process_cpu_seconds_total` counts both metrics.
+  The optional `start` and `end` parameters apply only with a selector or an extra filter (`extra_label` or `extra_filters`).
+  Filtered counts use the same time range defaults, day granularity and `-search.maxSeries` limit as `/api/v1/series`.
+  The `limit` parameter doesn't truncate the count.
+
+  For unfiltered requests:
   * the handler scans all [IndexDBs](#indexdb) entirely, so it can be slow if the database contains tens of millions of time series;
   * it can return an inflated value if the same time series is stored in more than one IndexDB.
   * the handler may count [deleted time series](#how-to-delete-time-series) additionally to normal time series due to internal implementation restrictions;

@@ -56,7 +56,7 @@ var (
 		"In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on vmstorage or vmsingle side. This option allows limiting memory usage")
 	maxTSDBStatusSeries = flag.Int("search.maxTSDBStatusSeries", 10e6, "The maximum number of unique time series the storage can process when applying filters to a request to the /api/v1/status/tsdb API. "+
 		"In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage")
-	maxSeriesLimit = flag.Int("search.maxSeries", 30e3, "The maximum number of unique time series the storage can return for a request to the /api/v1/series API. "+
+	maxSeriesLimit = flag.Int("search.maxSeries", 30e3, "The maximum number of unique time series the storage can return for /api/v1/series and filtered /api/v1/series/count requests. "+
 		"In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage")
 	maxDeleteSeries = flag.Int("search.maxDeleteSeries", 1e6, "The maximum number of unique time series the storage can delete for a request to the /api/v1/admin/tsdb/delete_series API. "+
 		"In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage")
@@ -751,12 +751,9 @@ var labelsDuration = metrics.NewSummary(`vm_request_duration_seconds{path="/api/
 // SeriesCountHandler processes /api/v1/series/count request.
 func SeriesCountHandler(startTime time.Time, w http.ResponseWriter, r *http.Request) error {
 	defer seriesCountDuration.UpdateDuration(startTime)
-	ctx, cancel := searchutil.GetContextForStatusRequest(r, startTime)
-	defer cancel()
-
-	n, err := netstorage.SeriesCount(ctx, nil)
+	n, err := getSeriesCount(r, startTime)
 	if err != nil {
-		return fmt.Errorf("cannot obtain series count: %w", err)
+		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
 	bw := bufferedwriter.Get(w)
@@ -766,6 +763,44 @@ func SeriesCountHandler(startTime time.Time, w http.ResponseWriter, r *http.Requ
 		return fmt.Errorf("cannot send series count response to remote client: %w", err)
 	}
 	return nil
+}
+
+func getSeriesCount(r *http.Request, startTime time.Time) (uint64, error) {
+	if err := r.ParseForm(); err != nil {
+		return 0, httpserver.InvalidParamError(err)
+	}
+	if r.Form.Has("match[]") || r.Form.Has("match") || r.Form.Has("extra_label") || r.Form.Has("extra_filters") || r.Form.Has("extra_filters[]") {
+		cp, err := getCommonParams(r, startTime, false)
+		if err != nil {
+			return 0, httpserver.InvalidParamError(err)
+		}
+		if len(cp.filterss) > 0 {
+			return countMatchingSeries(r, startTime, cp)
+		}
+	}
+
+	// Without filters, keep returning the total regardless of start and end.
+	ctx, cancel := searchutil.GetContextForStatusRequest(r, startTime)
+	defer cancel()
+	n, err := netstorage.SeriesCount(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("cannot obtain series count: %w", err)
+	}
+	return n, nil
+}
+
+func countMatchingSeries(r *http.Request, startTime time.Time, cp *commonParams) (uint64, error) {
+	if cp.start == 0 {
+		cp.start = cp.end - defaultStep
+	}
+	ctx, cancel := searchutil.GetContextForLabelsAPI(r, startTime)
+	defer cancel()
+	sq := storage.NewSearchQuery(cp.start, cp.end, cp.filterss, *maxSeriesLimit)
+	metricNames, err := netstorage.SearchMetricNames(ctx, nil, sq)
+	if err != nil {
+		return 0, fmt.Errorf("cannot fetch time series for %q: %w", sq, err)
+	}
+	return uint64(len(metricNames)), nil
 }
 
 var seriesCountDuration = metrics.NewSummary(`vm_request_duration_seconds{path="/api/v1/series/count"}`)
