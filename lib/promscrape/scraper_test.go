@@ -18,25 +18,22 @@ import (
 )
 
 func TestConsulServerForLog(t *testing.T) {
-	for _, tc := range []struct {
-		server string
-		want   string
-	}{
-		{"", "localhost:8500"},
-		{"consul-a:8500", "consul-a:8500"},
-		{"https://user:password@consul-b:8501/private?token=secret#fragment", "consul-b:8501"},
-		{"user:password@consul-a:8500/path?token=secret", "consul-a:8500"},
-		{"http://[::1]:8500/path", "[::1]:8500"},
-		{"https://user:password@/private", "<invalid>"},
-		{"http://user:password@bad host/private", "<invalid>"},
-		{"http://consul-a:bad/private", "<invalid>"},
-		{"http://%zz:secret@consul-a", "<invalid>"},
-		{"ftp://user:password@consul-a/private", "<invalid>"},
-	} {
-		if got := consulServerForLog(tc.server); got != tc.want {
-			t.Errorf("unexpected server for %q; got %q; want %q", tc.server, got, tc.want)
+	f := func(server, want string) {
+		t.Helper()
+		if got := consulServerForLog(server); got != want {
+			t.Fatalf("unexpected server for %q; got %q; want %q", server, got, want)
 		}
 	}
+	f("", "localhost:8500")
+	f("consul-a:8500", "consul-a:8500")
+	f("https://user:password@consul-b:8501/private?token=secret#fragment", "consul-b:8501")
+	f("user:password@consul-a:8500/path?token=secret", "consul-a:8500")
+	f("http://[::1]:8500/path", "[::1]:8500")
+	f("https://user:password@/private", "<invalid>")
+	f("http://user:password@bad host/private", "<invalid>")
+	f("http://consul-a:bad/private", "<invalid>")
+	f("http://%zz:secret@consul-a", "<invalid>")
+	f("ftp://user:password@consul-a/private", "<invalid>")
 }
 
 func TestConsulTargetChanges(t *testing.T) {
@@ -103,36 +100,51 @@ func TestConsulTargetChanges(t *testing.T) {
 		scrapersStopped: &metrics.Counter{},
 	}
 	defer sg.stop()
-	// Both servers now discover the first target. When the first server drops
-	// it, the scraper should stay running, with its new owner used on removal.
-	moved := *sws[0]
-	moved.consulServer = sws[1].consulServer
-	sg.update(append(sws, &moved))
-	sg.update([]*ScrapeWork{&moved, sws[1]})
-	if sg.changesCount.Get() != 2 {
-		t.Fatalf("unexpected number of scraper changes: %d", sg.changesCount.Get())
+	offset := 0
+	update := func(targets []*ScrapeWork, wantChanges int) string {
+		t.Helper()
+		sg.update(targets)
+		data, err := os.ReadFile(output.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		logs := string(data[offset:])
+		offset = len(data)
+		if got := strings.Count(logs, "added targets:"); got != wantChanges {
+			t.Fatalf("unexpected number of target change logs; got %d; want %d; logs: %s", got, wantChanges, logs)
+		}
+		return logs
 	}
-	sg.update(sws[1:])
-	sg.update(nil)
-
-	logs, err := os.ReadFile(output.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	check := func(s *httptest.Server, added, removed, total int) {
+	check := func(logs string, s *httptest.Server, added, removed, total int) {
 		t.Helper()
 		want := fmt.Sprintf("consul_sd_configs: server: %s, added targets: %d, removed targets: %d; total targets: %d", s.Listener.Addr(), added, removed, total)
-		if !strings.Contains(string(logs), want) {
+		if !strings.Contains(logs, want) {
 			t.Fatalf("missing %q in logs: %s", want, logs)
 		}
 	}
-	check(a, 1, 0, 1)
-	check(b, 1, 0, 1)
-	check(b, 0, 1, 1)
-	check(b, 0, 1, 0)
-	if strings.Count(string(logs), "added targets:") != 4 {
-		t.Fatalf("unexpected target changes in logs: %s", logs)
+	logs := update(sws, 2)
+	check(logs, a, 1, 0, 1)
+	check(logs, b, 1, 0, 1)
+
+	// The first server keeps ownership while both discover the same target.
+	moved := *sws[0]
+	moved.consulServer = sws[1].consulServer
+	update(append(sws, &moved), 0)
+	update(sws, 0)
+
+	// Only ownership changes when the first server drops the target.
+	targets := []*ScrapeWork{&moved, sws[1]}
+	logs = update(targets, 2)
+	check(logs, a, 0, 1, 0)
+	check(logs, b, 1, 0, 2)
+	update(targets, 0)
+	if sg.changesCount.Get() != 2 || sg.activeScrapers.Get() != 2 || sg.scrapersStarted.Get() != 2 || sg.scrapersStopped.Get() != 0 {
+		t.Fatalf("unexpected scraper counters; changes=%d, active=%d, started=%d, stopped=%d",
+			sg.changesCount.Get(), sg.activeScrapers.Get(), sg.scrapersStarted.Get(), sg.scrapersStopped.Get())
 	}
+
+	check(update(sws[1:], 1), b, 0, 1, 1)
+	check(update(nil, 1), b, 0, 1, 0)
 }
 
 func TestScraperReload(t *testing.T) {

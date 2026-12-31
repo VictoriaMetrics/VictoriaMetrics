@@ -414,8 +414,14 @@ func (sg *scraperGroup) update(sws []*ScrapeWork) {
 		if sc := sg.m[key]; sc != nil {
 			// The scraper for the given key already exists.
 			if byServer != nil {
-				sc.consulServer = sw.consulServer
-				countsFor(sc.consulServer).total++
+				c := countsFor(sw.consulServer)
+				c.total++
+				if sc.consulServer != sw.consulServer {
+					// Ownership changed without restarting the scraper.
+					countsFor(sc.consulServer).removed++
+					c.added++
+					sc.consulServer = sw.consulServer
+				}
 			}
 			continue
 		}
@@ -476,10 +482,10 @@ func (sg *scraperGroup) update(sws []*ScrapeWork) {
 		if byServer == nil {
 			logger.Infof("%s: added targets: %d, removed targets: %d; total targets: %d", sg.name, additionsCount, deletionsCount, len(sg.m))
 		}
-		for server, c := range byServer {
-			if c.added > 0 || c.removed > 0 {
-				logger.Infof("%s: server: %s, added targets: %d, removed targets: %d; total targets: %d", sg.name, server, c.added, c.removed, c.total)
-			}
+	}
+	for server, c := range byServer {
+		if c.added > 0 || c.removed > 0 {
+			logger.Infof("%s: server: %s, added targets: %d, removed targets: %d; total targets: %d", sg.name, server, c.added, c.removed, c.total)
 		}
 	}
 }
