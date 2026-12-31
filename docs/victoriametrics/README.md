@@ -799,6 +799,11 @@ of time series data. This enables gzip compression for the exported data. Exampl
 curl -H 'Accept-Encoding: gzip' http://localhost:8428/api/v1/export -d 'match[]={__name__!=""}' > data.jsonl.gz
 ```
 
+Pass `trace=1` {{% available_from "#" %}} to `/api/v1/export` to write one JSON trace per request to the server's standard output.
+The trace shows time spent parsing parameters, querying and exporting series, and flushing the response.
+Failed requests include only the phases reached. Tracing leaves the export format unchanged and omits request values and error messages.
+Set `-denyQueryTracing` to disable tracing.
+
 The maximum duration for each request to `/api/v1/export` is limited by `-search.maxExportDuration` command-line flag.
 
 Exported data can be imported via POST'ing it to [/api/v1/import](#how-to-import-data-in-json-line-format).
