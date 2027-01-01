@@ -1,5 +1,5 @@
 ---
-weight: 5
+weight: 6
 title: Year 2023
 description: "Release history for all VictoriaMetrics components (YEAR 2023)"
 search:
@@ -8,7 +8,7 @@ menu:
   docs:
     identifier: vm-changelog-2023
     parent: vm-changelog
-    weight: 5
+    weight: 6
 tags:
   - metrics
 aliases:
