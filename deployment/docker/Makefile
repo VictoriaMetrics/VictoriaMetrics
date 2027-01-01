@@ -76,8 +76,10 @@ app-via-docker-windows: package-builder
 			-o bin/$(APP_NAME)-windows$(APP_SUFFIX)-prod.exe $(PKG_PREFIX)/app/$(APP_NAME)
 
 DOCKERFILE_DEPLOYMENT := app/$(APP_NAME)/deployment/Dockerfile
+DOCKERFILE_MULTIARCH := app/$(APP_NAME)/multiarch/Dockerfile
 ifeq ($(ROOT_IMAGE),scratch)
 DOCKERFILE_DEPLOYMENT := app/$(APP_NAME)/deployment/Dockerfile.scratch
+DOCKERFILE_MULTIARCH := app/$(APP_NAME)/multiarch/Dockerfile.scratch
 endif
 
 package-via-docker:
@@ -130,7 +132,7 @@ publish-via-docker-alpine: docker-builder
 		) \
 		--provenance=false \
 		--sbom=true \
-		-f app/$(APP_NAME)/multiarch/Dockerfile \
+		-f $(DOCKERFILE_MULTIARCH) \
 		bin
 
 publish-via-docker-scratch: docker-builder
