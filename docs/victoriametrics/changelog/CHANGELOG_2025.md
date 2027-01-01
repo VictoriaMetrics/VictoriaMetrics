@@ -1,5 +1,5 @@
 ---
-weight: 3
+weight: 4
 title: Year 2025
 description: "Release history for all VictoriaMetrics components (YEAR 2025)"
 search:
@@ -8,7 +8,7 @@ menu:
   docs:
     identifier: vm-changelog-2025
     parent: vm-changelog
-    weight: 3
+    weight: 4
 tags:
   - metrics
 aliases:

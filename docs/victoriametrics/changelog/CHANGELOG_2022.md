@@ -1,5 +1,5 @@
 ---
-weight: 6
+weight: 7
 title: Year 2022
 description: "Release history for all VictoriaMetrics components (YEAR 2022)"
 search:
@@ -8,7 +8,7 @@ menu:
   docs:
     identifier: vm-changelog-2022
     parent: vm-changelog
-    weight: 6
+    weight: 7
 tags:
   - metrics
 aliases:

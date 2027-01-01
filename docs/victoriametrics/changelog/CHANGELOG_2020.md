@@ -1,5 +1,5 @@
 ---
-weight: 8
+weight: 9
 title: Year 2020
 description: "Release history for all VictoriaMetrics components (YEAR 2020)"
 search:
@@ -8,7 +8,7 @@ menu:
   docs:
     identifier: vm-changelog-2020
     parent: vm-changelog
-    weight: 8
+    weight: 9
 tags:
   - metrics
 aliases:

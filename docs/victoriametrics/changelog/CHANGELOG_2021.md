@@ -1,5 +1,5 @@
 ---
-weight: 7
+weight: 8
 title: Year 2021
 description: "Release history for all VictoriaMetrics components (YEAR 2021)"
 search:
@@ -8,7 +8,7 @@ menu:
   docs:
     identifier: vm-changelog-2021
     parent: vm-changelog
-    weight: 7
+    weight: 8
 tags:
   - metrics
 aliases:
