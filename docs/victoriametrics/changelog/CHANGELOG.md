@@ -26,6 +26,10 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+**Update Note 1:** all VictoriaMetrics components: responses are now limited in size when files are read from `http://` and `https://` urls. The limit is 16KiB for secrets such as `password_file`, `bearer_token_file` and password command-line flags, and 16MiB for other files such as configs, TLS certificates and [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/) rules. Bigger responses are rejected with an error. If you serve bigger files over HTTP, split them into smaller files or read them from the local filesystem before upgrading. Local files aren't limited. See [#12286](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12286).
+
+* BUGFIX: all VictoriaMetrics components: limit the duration and the response size when reading secrets, configs and [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/) rules from `http://` and `https://` urls, and limit the duration of AWS API and credentials requests. Secrets are limited to 5 seconds and 16KiB, configs and rules are limited to 30 seconds and 16MiB, AWS credentials and metadata requests are limited to 5 seconds, other AWS API requests are limited to 30 seconds. Previously, a server that accepted the connection and stopped responding could block scraping, service discovery, startup and graceful shutdown forever. See [#12286](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12286).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21
