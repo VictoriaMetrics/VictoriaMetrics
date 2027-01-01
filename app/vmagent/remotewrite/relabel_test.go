@@ -58,6 +58,19 @@ func TestAppendExtraLabels(t *testing.T) {
 	*usePromCompatibleNaming = true
 	f([]prompb.Label{{Name: "foo.bar", Value: "baz"}}, "up", `up{foo.bar="baz"}`)
 	*usePromCompatibleNaming = oldVal
+
+	oldSortLabels := *sortLabels
+	t.Cleanup(func() { *sortLabels = oldSortLabels })
+	extraLabels := []prompb.Label{
+		{Name: "device", Value: "test_1"},
+		{Name: "env", Value: "prod"},
+	}
+	*sortLabels = false
+	f(extraLabels, `up{env="dev",job="node"}`, `up{env="prod",job="node",device="test_1"}`)
+	*sortLabels = true
+	f(extraLabels, `up{env="dev",job="node"}`, `up{device="test_1",env="prod",job="node"}`)
+	// Per-URL relabeling can append a label after the initial sort.
+	f(extraLabels, `up{env="dev",job="node",cluster="edge"}`, `up{cluster="edge",device="test_1",env="prod",job="node"}`)
 }
 
 func parseSeries(data string) []prompb.TimeSeries {
