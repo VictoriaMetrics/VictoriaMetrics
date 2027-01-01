@@ -26,6 +26,8 @@ See also [LTS releases](https://docs.victoriametrics.com/victoriametrics/lts-rel
 
 ## tip
 
+* BUGFIX: [vmagent](https://docs.victoriametrics.com/victoriametrics/vmagent/): preserve label order when `-sortLabels` and `-remoteWrite.label` are used together, so receivers such as Thanos accept the samples. See [#3875](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/3875).
+
 ## [v1.159.0](https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.159.0)
 
 Released at 2026-12-21

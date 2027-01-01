@@ -18,6 +18,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/promrelabel"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/promutil"
 )
 
 var (
@@ -278,6 +279,11 @@ func (rctx *relabelCtx) appendExtraLabels(tss []prompb.TimeSeries, extraLabels [
 			}
 		}
 		ts.Labels = labels[labelsLen:]
+		if *sortLabels {
+			// Sort after applying overrides so extra labels keep taking precedence.
+			labelSet := promutil.Labels{Labels: ts.Labels}
+			labelSet.SortStable()
+		}
 	}
 	rctx.labels = labels
 }
