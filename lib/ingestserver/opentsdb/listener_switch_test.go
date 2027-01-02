@@ -84,7 +84,10 @@ func TestListenerSwitchStopWithPendingConnection(t *testing.T) {
 				case <-time.After(time.Second):
 				}
 				select {
-				case <-done:
+				case err := <-done:
+					if err != nil {
+						t.Errorf("cleanup listener stop: %v", err)
+					}
 				case <-time.After(time.Second):
 				}
 				t.Fatal("listener switch failed to stop with an unaccepted classified connection")
@@ -228,7 +231,10 @@ func TestListenerSwitchHTTPShutdown(t *testing.T) {
 		case <-time.After(time.Second):
 		}
 		select {
-		case <-stopped:
+		case err := <-stopped:
+			if err != nil {
+				t.Errorf("cleanup HTTP shutdown: %v", err)
+			}
 		case <-time.After(3 * time.Second):
 		}
 		t.Fatal("HTTP Shutdown did not return while a classified connection was pending")
