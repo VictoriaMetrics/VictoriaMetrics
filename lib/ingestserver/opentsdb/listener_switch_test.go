@@ -44,65 +44,71 @@ func (ln *switchTestListener) Addr() net.Addr {
 
 // Stop must not wait for a consumer to accept a connection that has already
 // been classified as HTTP or telnet.
-func TestListenerSwitchStopWithPendingConnection(t *testing.T) {
-	for _, first := range []byte{'P', 'p'} {
-		t.Run(string(first), func(t *testing.T) {
-			ln := newSwitchTestListener()
-			ls := newListenerSwitch(ln)
-			client, server := net.Pipe()
-			defer client.Close()
-			ln.conns <- server
-			if err := client.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := client.Write([]byte{first}); err != nil {
-				t.Fatal(err)
-			}
+func TestListenerSwitchStopWithPendingConnectionHTTP(t *testing.T) {
+	testListenerSwitchStopWithPendingConnection(t, 'P')
+}
 
-			if err := client.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-				t.Fatal(err)
+func TestListenerSwitchStopWithPendingConnectionTelnet(t *testing.T) {
+	testListenerSwitchStopWithPendingConnection(t, 'p')
+}
+
+func testListenerSwitchStopWithPendingConnection(t *testing.T, first byte) {
+	t.Helper()
+
+	ln := newSwitchTestListener()
+	ls := newListenerSwitch(ln)
+	client, server := net.Pipe()
+	defer client.Close()
+	ln.conns <- server
+	if err := client.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Write([]byte{first}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := client.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- ls.stop() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		// Release the blocked handoff to avoid leaking a goroutine
+		// when the regression is run against an unfixed build.
+		ch := ls.httpConnsCh
+		if first == 'p' {
+			ch = ls.telnetConnsCh
+		}
+		select {
+		case c, ok := <-ch:
+			if ok {
+				_ = c.Close()
 			}
-			done := make(chan error, 1)
-			go func() { done <- ls.stop() }()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Fatal(err)
-				}
-			case <-time.After(2 * time.Second):
-				// Release the blocked handoff to avoid leaking a goroutine
-				// when the regression is run against an unfixed build.
-				ch := ls.httpConnsCh
-				if first == 'p' {
-					ch = ls.telnetConnsCh
-				}
-				select {
-				case c, ok := <-ch:
-					if ok {
-						_ = c.Close()
-					}
-				case <-time.After(time.Second):
-				}
-				select {
-				case err := <-done:
-					if err != nil {
-						t.Errorf("cleanup listener stop: %v", err)
-					}
-				case <-time.After(time.Second):
-				}
-				t.Fatal("listener switch failed to stop with an unaccepted classified connection")
+		case <-time.After(time.Second):
+		}
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("cleanup listener stop: %v", err)
 			}
-			if _, err := ls.newHTTPListener().Accept(); !errors.Is(err, net.ErrClosed) {
-				t.Errorf("HTTP Accept after stop: got %v; want net.ErrClosed", err)
-			}
-			if _, err := ls.newTelnetListener().Accept(); !errors.Is(err, net.ErrClosed) {
-				t.Errorf("telnet Accept after stop: got %v; want net.ErrClosed", err)
-			}
-			var b [1]byte
-			if _, err := client.Read(b[:]); !errors.Is(err, io.EOF) {
-				t.Errorf("pending connection wasn't closed: got %v; want EOF", err)
-			}
-		})
+		case <-time.After(time.Second):
+		}
+		t.Fatal("listener switch failed to stop with an unaccepted classified connection")
+	}
+	if _, err := ls.newHTTPListener().Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("HTTP Accept after stop: got %v; want net.ErrClosed", err)
+	}
+	if _, err := ls.newTelnetListener().Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("telnet Accept after stop: got %v; want net.ErrClosed", err)
+	}
+	var b [1]byte
+	if _, err := client.Read(b[:]); !errors.Is(err, io.EOF) {
+		t.Errorf("pending connection wasn't closed: got %v; want EOF", err)
 	}
 }
 
@@ -247,88 +253,98 @@ func TestListenerSwitchHTTPShutdown(t *testing.T) {
 // Routing a connection to a live consumer preserves every byte including
 // the first byte used for classification. Closing either consumer also ends
 // the underlying listener switch.
-func TestListenerSwitchDispatch(t *testing.T) {
-	for _, payload := range []string{"POST", "put", "GET"} {
-		t.Run(payload, func(t *testing.T) {
-			ln := newSwitchTestListener()
-			ls := newListenerSwitch(ln)
-			client, server := net.Pipe()
-			defer client.Close()
-			defer server.Close()
-			ln.conns <- server
+func TestListenerSwitchDispatchPOST(t *testing.T) {
+	testListenerSwitchDispatch(t, "POST")
+}
 
-			if err := client.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
-				t.Fatal(err)
-			}
-			written := make(chan error, 1)
-			go func() {
-				_, err := io.WriteString(client, payload)
-				written <- err
-			}()
-			listener := ls.newHTTPListener()
-			if payload[0] == 'p' {
-				listener = ls.newTelnetListener()
-			}
-			accepted := make(chan net.Conn, 1)
-			go func() {
-				c, _ := listener.Accept()
-				accepted <- c
-			}()
-			var c net.Conn
-			select {
-			case c = <-accepted:
-				if c == nil {
-					t.Fatal("expected an accepted connection")
-				}
-			case <-time.After(2 * time.Second):
-				t.Fatal("expected the classified connection on the selected listener")
-			}
-			defer c.Close()
+func TestListenerSwitchDispatchTelnet(t *testing.T) {
+	testListenerSwitchDispatch(t, "put")
+}
 
-			got := make([]byte, len(payload))
-			if _, err := io.ReadFull(c, got); err != nil {
+func TestListenerSwitchDispatchGET(t *testing.T) {
+	testListenerSwitchDispatch(t, "GET")
+}
+
+func testListenerSwitchDispatch(t *testing.T, payload string) {
+	t.Helper()
+
+	ln := newSwitchTestListener()
+	ls := newListenerSwitch(ln)
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	ln.conns <- server
+
+	if err := client.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	written := make(chan error, 1)
+	go func() {
+		_, err := io.WriteString(client, payload)
+		written <- err
+	}()
+	listener := ls.newHTTPListener()
+	if payload[0] == 'p' {
+		listener = ls.newTelnetListener()
+	}
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, _ := listener.Accept()
+		accepted <- c
+	}()
+	var c net.Conn
+	select {
+	case c = <-accepted:
+		if c == nil {
+			t.Fatal("expected an accepted connection")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected the classified connection on the selected listener")
+	}
+	defer c.Close()
+
+	got := make([]byte, len(payload))
+	if _, err := io.ReadFull(c, got); err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != payload {
+		t.Fatalf("received %q; want %q", got, payload)
+	}
+	if err := <-written; err != nil {
+		t.Fatal(err)
+	}
+	// Simultaneous calls to either logical listener's Close
+	// must not double-close the shared cancellation channel.
+	stopped := make(chan error, 2)
+	go func() { stopped <- ls.newHTTPListener().Close() }()
+	go func() { stopped <- ls.newTelnetListener().Close() }()
+	for range 2 {
+		select {
+		case err := <-stopped:
+			if err != nil {
 				t.Fatal(err)
 			}
-			if string(got) != payload {
-				t.Fatalf("received %q; want %q", got, payload)
-			}
-			if err := <-written; err != nil {
-				t.Fatal(err)
-			}
-			// Simultaneous calls to either logical listener's Close
-			// must not double-close the shared cancellation channel.
-			stopped := make(chan error, 2)
-			go func() { stopped <- ls.newHTTPListener().Close() }()
-			go func() { stopped <- ls.newTelnetListener().Close() }()
-			for range 2 {
-				select {
-				case err := <-stopped:
-					if err != nil {
-						t.Fatal(err)
-					}
-				case <-time.After(2 * time.Second):
-					t.Fatal("listener close did not finish")
-				}
-			}
-			// A connection already owned by a consumer is not abandoned:
-			// stopping the listener does not close the accepted socket.
-			if err := client.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
-				t.Fatal(err)
-			}
-			if err := c.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
-				t.Fatal(err)
-			}
-			go func() {
-				_, err := io.WriteString(client, "!")
-				written <- err
-			}()
-			var b [1]byte
-			if _, err := io.ReadFull(c, b[:]); err != nil || b[0] != '!' {
-				t.Errorf("accepted connection after stop: got %q, %v; want !", b, err)
-			}
-			if err := <-written; err != nil {
-				t.Fatal(err)
-			}
-		})
+		case <-time.After(2 * time.Second):
+			t.Fatal("listener close did not finish")
+		}
+	}
+	// A connection already owned by a consumer is not abandoned:
+	// stopping the listener does not close the accepted socket.
+	if err := client.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_, err := io.WriteString(client, "!")
+		written <- err
+	}()
+	var b [1]byte
+	if _, err := io.ReadFull(c, b[:]); err != nil || b[0] != '!' {
+		t.Errorf("accepted connection after stop: got %q, %v; want !", b, err)
+	}
+	if err := <-written; err != nil {
+		t.Fatal(err)
 	}
 }
