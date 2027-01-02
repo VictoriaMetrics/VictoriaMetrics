@@ -20,6 +20,7 @@ type listenerSwitch struct {
 
 	telnetConnsCh chan net.Conn
 	httpConnsCh   chan net.Conn
+	done          chan struct{}
 
 	closeLock sync.Mutex
 	closed    bool
@@ -33,6 +34,7 @@ func newListenerSwitch(ln net.Listener) *listenerSwitch {
 	}
 	ls.telnetConnsCh = make(chan net.Conn)
 	ls.httpConnsCh = make(chan net.Conn)
+	ls.done = make(chan struct{})
 	ls.wg.Go(func() {
 		ls.worker()
 		close(ls.telnetConnsCh)
@@ -60,7 +62,12 @@ func (ls *listenerSwitch) stop() error {
 
 func (ls *listenerSwitch) worker() {
 	wg := sync.WaitGroup{}
-	defer wg.Wait()
+	defer func() {
+		// The accept loop is exiting. Release classifiers waiting for a
+		// consumer before waiting for them to finish.
+		close(ls.done)
+		wg.Wait()
+	}()
 	for {
 		c, err := ls.ln.Accept()
 		if err != nil {
@@ -103,12 +110,15 @@ func (ls *listenerSwitch) worker() {
 				Conn:      c,
 				firstChar: buf[0],
 			}
+			connsCh := ls.httpConnsCh
 			if buf[0] == 'p' {
-				// Assume the request starts with `put`.
-				ls.telnetConnsCh <- pc
-			} else {
-				// Assume the request starts with `POST`.
-				ls.httpConnsCh <- pc
+				// Assume the request starts with `put`, not `POST`.
+				connsCh = ls.telnetConnsCh
+			}
+			select {
+			case connsCh <- pc:
+			case <-ls.done:
+				_ = c.Close()
 			}
 		})
 	}
